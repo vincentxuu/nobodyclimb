@@ -176,6 +176,16 @@ AI_GATEWAY_SLUG = "nobodyclimb"
 
 ANALYTICS_DATASET = "nobodyclimb_access_logs"
 
+# 後台網站流量報表（docs/backend/site-analytics.md）：公開 ID 放這裡，憑證用 wrangler secret
+# CF_WEB_ANALYTICS_SITE_TAG = ""
+# GA_PROPERTY_ID = ""
+# POSTHOG_PROJECT_ID = ""
+# POSTHOG_API_HOST = "https://us.posthog.com"
+# CLARITY_PROJECT_ID = ""
+# wrangler secret put GA_SERVICE_ACCOUNT_JSON --env production < key.json
+# wrangler secret put POSTHOG_PERSONAL_API_KEY --env production
+# wrangler secret put CLARITY_API_TOKEN --env production
+
 # Google OAuth - Set via wrangler secret or environment variable
 # GOOGLE_CLIENT_ID = "your-google-client-id.apps.googleusercontent.com"
 

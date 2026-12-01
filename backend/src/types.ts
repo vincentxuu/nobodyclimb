@@ -260,6 +260,15 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID?: string
   CLOUDFLARE_API_TOKEN?: string
   ANALYTICS_DATASET?: string
+  // 後台網站流量報表（docs/backend/site-analytics.md）；Cloudflare 另沿用上面的帳號 ID 與 token
+  CF_WEB_ANALYTICS_SITE_TAG?: string
+  GA_PROPERTY_ID?: string
+  GA_SERVICE_ACCOUNT_JSON?: string
+  POSTHOG_PROJECT_ID?: string
+  POSTHOG_API_HOST?: string
+  POSTHOG_PERSONAL_API_KEY?: string
+  CLARITY_PROJECT_ID?: string
+  CLARITY_API_TOKEN?: string
   // AI 相關 bindings
   AI: AI
   VECTOR_INDEX: VectorizeIndex

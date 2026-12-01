@@ -17,6 +17,7 @@ import { adminSectorsRoutes } from './routes/admin-areas'
 import { adminCragsRoutes } from './routes/admin-crags'
 import { adminImportRoutes } from './routes/admin-import'
 import { adminQuestionsRoutes } from './routes/admin-questions'
+import { adminSiteAnalyticsRoutes } from './routes/admin-site-analytics'
 import { aiRoutes } from './routes/ai'
 import { ascentsRoutes } from './routes/ascents'
 // Import routes
@@ -133,6 +134,7 @@ v1.route('/ascents', ascentsRoutes)
 v1.route('/goals', goalsRoutes)
 v1.route('/route-stories', routeStoriesRoutes)
 v1.route('/admin/import', adminImportRoutes)
+v1.route('/admin/site-analytics', adminSiteAnalyticsRoutes)
 v1.route('/admin/ai', adminAiRoutes)
 v1.route('/admin/ai/quality', adminAiQualityRoutes)
 v1.route('/admin/ai', adminAiToolsRoutes)
@@ -245,16 +247,26 @@ app.onError((err, c) => {
 
 import { processEvolutionBatch } from './services/domain/evolution'
 import { recalculateAllRanks, resetDailyUsage } from './services/rank'
+import { runClarityDailySnapshot } from './services/site-analytics/clarity'
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext) {
+  async scheduled(event: ScheduledEvent, env: Env, _ctx: ExecutionContext) {
     try {
       await resetDailyUsage(env.DB)
 
       await recalculateAllRanks(env.DB)
     } catch (err) {
       console.error('[cron] 每日等級任務失敗:', err)
+    }
+
+    // Clarity 每日快照：只跟每日 cron 跑（API 每天 10 次上限）；沒設 CLARITY_API_TOKEN 就跳過
+    if (event.cron === '0 16 * * *') {
+      try {
+        await runClarityDailySnapshot(env)
+      } catch (err) {
+        console.error('[cron] Clarity 快照失敗:', err)
+      }
     }
 
     // 每週一執行人格演化批次（UTC 週一 00:00 = 台灣週一 08:00）
