@@ -169,7 +169,8 @@ describe('mergePages', () => {
       clarity_scroll_depth: 55,
     })
     expect(rows.some((r) => r.path === '/only-clarity')).toBe(false)
-    expect(rows[0].path).toBe('/a')
+    // 排序依 Cloudflare → GA4 → PostHog 第一個有值的數字：/c 只有 PostHog 50，排在 /a（Cloudflare 12）前
+    expect(rows.map((r) => r.path)).toEqual(['/c', '/a', '/b'])
   })
 })
 
