@@ -18,6 +18,7 @@ import {
   makeRange,
   parseServiceAccount,
   type Range,
+  type ServiceAccount,
 } from './sources'
 
 const CACHE_TTL = 3600
@@ -46,6 +47,19 @@ async function cached<T>(
     await kv.put(CACHE_PREFIX + key, JSON.stringify(entry), { expirationTtl: ttl }).catch(() => {})
   }
   return entry
+}
+
+// GA access token 只留在 isolate 記憶體，不寫進共用的 KV（避免憑證落地）。
+// token 有效 1 小時，留 55 分鐘；isolate 回收後重簽一次即可。
+const GA_TOKEN_TTL_MS = 55 * 60 * 1000
+const gaTokenCache = new Map<string, { token: string; expiresAt: number }>()
+
+async function gaAccessToken(sa: ServiceAccount, fetcher: typeof fetch): Promise<string> {
+  const hit = gaTokenCache.get(sa.client_email)
+  if (hit && hit.expiresAt > Date.now()) return hit.token
+  const token = await googleAccessToken(sa, fetcher)
+  gaTokenCache.set(sa.client_email, { token, expiresAt: Date.now() + GA_TOKEN_TTL_MS })
+  return token
 }
 
 async function section<T>(
@@ -179,13 +193,7 @@ export async function buildSiteAnalyticsReport(
     ),
     section(status.ga, kv, key('ga'), async () => {
       const sa = parseServiceAccount(String(env.GA_SERVICE_ACCOUNT_JSON))
-      // access token 有效 1 小時，存 55 分鐘避免每次報表都重簽
-      const { value: token } = await cached(
-        kv,
-        `ga-token:${sa.client_email}`,
-        () => googleAccessToken(sa, fetcher),
-        55 * 60
-      )
+      const token = await gaAccessToken(sa, fetcher)
       return fetchGa({ propertyId: str('GA_PROPERTY_ID'), token }, range, fetcher)
     }),
     section(status.posthog, kv, key('posthog'), () =>

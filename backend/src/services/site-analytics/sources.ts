@@ -352,8 +352,12 @@ export async function fetchPosthog(
   range: Range,
   fetcher: typeof fetch = fetch
 ): Promise<PosthogTrafficData> {
+  // 直接比較 timestamp 才用得到 events 的時間分區；日期一律以 UTC 計，與其他工具的 Range 一致。
   // start／end 由 makeRange 產生（固定 YYYY-MM-DD），可直接內插
-  const where = `event = '$pageview' AND toDate(timestamp) >= toDate('${range.start}') AND toDate(timestamp) <= toDate('${range.end}')`
+  const endExclusive = new Date(Date.parse(`${range.end}T00:00:00Z`) + 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  const where = `event = '$pageview' AND timestamp >= toDateTime('${range.start} 00:00:00', 'UTC') AND timestamp < toDateTime('${endExclusive} 00:00:00', 'UTC')`
   const [totals, trend, pages] = await Promise.all([
     hogql(
       opts,
@@ -364,7 +368,7 @@ export async function fetchPosthog(
     hogql(
       opts,
       'nc-admin-trend',
-      `SELECT toString(toDate(timestamp)) AS day, count() AS pageviews FROM events WHERE ${where} GROUP BY day ORDER BY day LIMIT 400`,
+      `SELECT toString(toDate(toTimeZone(timestamp, 'UTC'))) AS day, count() AS pageviews FROM events WHERE ${where} GROUP BY day ORDER BY day LIMIT 400`,
       fetcher
     ),
     hogql(

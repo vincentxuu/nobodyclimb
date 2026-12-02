@@ -63,17 +63,52 @@ export function parseSiteBlocks(blocks: ClarityBlock[]): ClarityMetrics {
   return site
 }
 
+// 計數類欄位（例如 totalSessionCount）直接加總，其餘（平均、百分比）依 session 數加權平均
+const isCountField = (k: string) => /count|total/i.test(k)
+const rowWeight = (m: Record<string, number>) =>
+  m.sessionsCount ?? m.totalSessionCount ?? m.SessionsCount ?? m.TotalSessionCount ?? 1
+
+/** 同一路徑的多列（例如不同 query string 的網址）合併成一列 */
+function mergeRows(rows: Record<string, number>[]): Record<string, number> {
+  if (rows.length === 1) return rows[0]
+  const sums: Record<string, number> = {}
+  const weights: Record<string, number> = {}
+  for (const r of rows) {
+    const w = rowWeight(r)
+    for (const [k, v] of Object.entries(r)) {
+      if (isCountField(k)) {
+        sums[k] = (sums[k] ?? 0) + v
+      } else {
+        sums[k] = (sums[k] ?? 0) + v * w
+        weights[k] = (weights[k] ?? 0) + w
+      }
+    }
+  }
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(sums)) {
+    out[k] = isCountField(k) ? v : weights[k] ? v / weights[k] : 0
+  }
+  return out
+}
+
 export function parseUrlBlocks(blocks: ClarityBlock[]): Record<string, ClarityMetrics> {
-  const urls: Record<string, ClarityMetrics> = {}
+  // Clarity 的 Url 是完整網址（含 query），正規化後同一路徑可能有多列，先收集再合併
+  const grouped: Record<string, Record<string, Record<string, number>[]>> = {}
   for (const b of blocks) {
     if (!b.metricName) continue
     for (const row of b.information ?? []) {
       const urlKey = Object.keys(row).find((k) => /^url$/i.test(k))
       if (!urlKey || typeof row[urlKey] !== 'string') continue
       const path = normalizePath(row[urlKey] as string)
-      urls[path] ??= {}
-      urls[path][b.metricName] = toMetrics(row, urlKey)
+      grouped[path] ??= {}
+      grouped[path][b.metricName] ??= []
+      grouped[path][b.metricName].push(toMetrics(row, urlKey))
     }
+  }
+  const urls: Record<string, ClarityMetrics> = {}
+  for (const [path, metrics] of Object.entries(grouped)) {
+    urls[path] = {}
+    for (const [name, rows] of Object.entries(metrics)) urls[path][name] = mergeRows(rows)
   }
   return urls
 }

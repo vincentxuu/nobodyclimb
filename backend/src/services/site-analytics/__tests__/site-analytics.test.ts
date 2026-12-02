@@ -92,6 +92,31 @@ describe('Clarity 解析', () => {
     expect(urls['/crag/a'].ScrollDepth).toEqual({ averageScrollDepth: 60 })
   })
 
+  it('同路徑不同 query 的列依 session 數加權合併、計數加總', () => {
+    const urls = parseUrlBlocks([
+      {
+        metricName: 'ScrollDepth',
+        information: [
+          {
+            Url: 'https://nobodyclimb.cc/crag/a?tab=1',
+            averageScrollDepth: '80',
+            sessionsCount: '1',
+          },
+          { Url: 'https://nobodyclimb.cc/crag/a', averageScrollDepth: '40', sessionsCount: '3' },
+        ],
+      },
+      {
+        metricName: 'Traffic',
+        information: [
+          { Url: 'https://nobodyclimb.cc/crag/a?tab=1', totalSessionCount: '1' },
+          { Url: 'https://nobodyclimb.cc/crag/a', totalSessionCount: '3' },
+        ],
+      },
+    ])
+    expect(urls['/crag/a'].ScrollDepth.averageScrollDepth).toBe(50)
+    expect(urls['/crag/a'].Traffic.totalSessionCount).toBe(4)
+  })
+
   it('快照日期是台灣的前一天', () => {
     // UTC 16:00＝台灣隔天 00:00，前 24 小時是台灣的 12/01
     expect(previousTaipeiDate(new Date('2026-12-01T16:00:00Z'))).toBe('2026-12-01')
