@@ -605,7 +605,7 @@ function ContentAnalyticsPanel({ data }: { data: ContentAnalytics }) {
 }
 
 // 統計卡片組件
-function StatCard({
+export function StatCard({
   title,
   value,
   icon: Icon,
@@ -662,7 +662,7 @@ function ActivityBreakdownCard({
 }
 
 // 簡易趨勢圖表
-function SimpleTrendChart({
+export function SimpleTrendChart({
   data,
   color,
 }: {

@@ -12,7 +12,6 @@ export {
   useFeaturedCrags,
   useRouteDetail,
 } from './useCrags'
-
 // Gym hooks
 export {
   useAdjacentGyms,
@@ -23,3 +22,5 @@ export {
   useRelatedGyms,
   useSearchGyms,
 } from './useGyms'
+// 後台網站流量
+export { useSiteAnalytics } from './useSiteAnalytics'
