@@ -47,6 +47,11 @@ crons = ["0 16 * * *", "0 0 * * 1"]  # UTC 16:00 = 台灣 00:00 每日重置；U
 
 name = "nobodyclimb-api-preview"
 
+# Preview 送 Langfuse trace 到同帳號 workers.dev 上的 gatelane 時，Worker 對 Worker 的
+# fetch 會被 Cloudflare 擋下（error 1042），需要這個旗標才會走公網路徑。
+# env 內的 compatibility_flags 會覆寫最上層設定，所以要連 nodejs_compat 一起列出。
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
 routes = [
   { pattern = "api-preview.nobodyclimb.cc/*", zone_name = "nobodyclimb.cc" }
 ]
@@ -54,6 +59,9 @@ routes = [
  
 
 [env.preview.vars]
+
+# Langfuse/gatelane 的 environment 欄位，用來在同一個專案裡區分正式與測試資料
+LANGFUSE_TRACING_ENVIRONMENT = "preview"
 
 CORS_ORIGIN = "https://preview.nobodyclimb.cc,http://localhost:3000"
 
@@ -162,9 +170,16 @@ routes = [
 
 ]
 
+# Langfuse trace 送到同帳號 workers.dev 上的 gatelane；沒有這個旗標 fetch 會被擋（error 1042）。
+# env 內的 compatibility_flags 會覆寫最上層設定，所以要連 nodejs_compat 一起列出。
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
  
 
 [env.production.vars]
+
+# Langfuse/gatelane 的 environment 欄位，用來在同一個專案裡區分正式與測試資料
+LANGFUSE_TRACING_ENVIRONMENT = "production"
 
 CORS_ORIGIN = "https://nobodyclimb.cc"
 
@@ -175,6 +190,16 @@ R2_PUBLIC_URL = "https://storage.nobodyclimb.cc"
 AI_GATEWAY_SLUG = "nobodyclimb"
 
 ANALYTICS_DATASET = "nobodyclimb_access_logs"
+
+# 後台網站流量報表（docs/backend/site-analytics.md）：公開 ID 放這裡，憑證用 wrangler secret
+# CF_WEB_ANALYTICS_SITE_TAG = ""
+# GA_PROPERTY_ID = ""
+# POSTHOG_PROJECT_ID = ""
+# POSTHOG_API_HOST = "https://us.posthog.com"
+# CLARITY_PROJECT_ID = ""
+# wrangler secret put GA_SERVICE_ACCOUNT_JSON --env production < key.json
+# wrangler secret put POSTHOG_PERSONAL_API_KEY --env production
+# wrangler secret put CLARITY_API_TOKEN --env production
 
 # Google OAuth - Set via wrangler secret or environment variable
 # GOOGLE_CLIENT_ID = "your-google-client-id.apps.googleusercontent.com"

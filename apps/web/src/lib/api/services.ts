@@ -1,3 +1,4 @@
+import type { SiteAnalyticsRangeDays, SiteAnalyticsReport } from '@nobodyclimb/types'
 import {
   AdminArea,
   AdminCrag,
@@ -3091,6 +3092,17 @@ export const adminAnalyticsService = {
    */
   getContentAnalytics: async () => {
     const response = await apiClient.get<ApiResponse<ContentAnalytics>>('/stats/admin/content')
+    return response.data
+  },
+
+  /**
+   * 網站流量報表：Cloudflare、GA4、PostHog、Clarity（需要 admin 權限）
+   */
+  getSiteAnalytics: async (days: SiteAnalyticsRangeDays) => {
+    const response = await apiClient.get<ApiResponse<SiteAnalyticsReport>>(
+      '/admin/site-analytics',
+      { params: { days } }
+    )
     return response.data
   },
 }

@@ -14,6 +14,7 @@ export function createLangfuseClient(env: Env): Langfuse | null {
     publicKey: env.LANGFUSE_PUBLIC_KEY,
     secretKey: env.LANGFUSE_SECRET_KEY,
     baseUrl: env.LANGFUSE_BASEURL ?? 'https://cloud.langfuse.com',
+    environment: env.LANGFUSE_TRACING_ENVIRONMENT,
     flushAt: 10,
     flushInterval: 5000,
   })
