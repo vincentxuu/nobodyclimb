@@ -277,6 +277,7 @@ export interface Env {
   LANGFUSE_PUBLIC_KEY?: string
   LANGFUSE_SECRET_KEY?: string
   LANGFUSE_BASEURL?: string
+  LANGFUSE_TRACING_ENVIRONMENT?: string
   OPENAI_API_KEY?: string
   ANTHROPIC_API_KEY?: string
   GOOGLE_AI_API_KEY?: string
