@@ -60,6 +60,9 @@ routes = [
 
 [env.preview.vars]
 
+# Langfuse/gatelane 的 environment 欄位，用來在同一個專案裡區分正式與測試資料
+LANGFUSE_TRACING_ENVIRONMENT = "preview"
+
 CORS_ORIGIN = "https://preview.nobodyclimb.cc,http://localhost:3000"
 
 JWT_ISSUER = "nobodyclimb-api"
@@ -167,9 +170,16 @@ routes = [
 
 ]
 
+# Langfuse trace 送到同帳號 workers.dev 上的 gatelane；沒有這個旗標 fetch 會被擋（error 1042）。
+# env 內的 compatibility_flags 會覆寫最上層設定，所以要連 nodejs_compat 一起列出。
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
  
 
 [env.production.vars]
+
+# Langfuse/gatelane 的 environment 欄位，用來在同一個專案裡區分正式與測試資料
+LANGFUSE_TRACING_ENVIRONMENT = "production"
 
 CORS_ORIGIN = "https://nobodyclimb.cc"
 
