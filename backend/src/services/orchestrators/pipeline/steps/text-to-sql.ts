@@ -161,6 +161,7 @@ async function handleSqlPath(
       .replace('{count}', String(result.rows.length))
       .replace('{results}', formattedRows)
 
+    const assemblyStartedAt = new Date()
     const llmResult = (await env.AI.run(
       pipelineConfig.lightweight_model,
       { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
@@ -173,6 +174,7 @@ async function handleSqlPath(
       parseSuggestedQuestions(answer)
     logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
       name: 'text-to-sql',
+      startTime: assemblyStartedAt,
       model: pipelineConfig.lightweight_model,
       input: [{ role: 'user', content: assemblyPrompt }],
       output: cleanedAnswer,

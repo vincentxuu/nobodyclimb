@@ -266,6 +266,7 @@ export async function rewriteFollowUpQuery(
       inputs: Record<string, unknown>,
       options?: { gateway: { id: string } }
     ) => Promise<LLMResponse>
+    const rewriteStartedAt = new Date()
     const result = await withTimeout(
       run(
         model,
@@ -279,6 +280,7 @@ export async function rewriteFollowUpQuery(
     const rewritten = sanitizeRewrittenQuery(raw, query)
     logGeneration(params.langfuseParent ?? null, {
       name: 'followup-rewrite',
+      startTime: rewriteStartedAt,
       model,
       input: [{ role: 'user', content: prompt }],
       output: raw,

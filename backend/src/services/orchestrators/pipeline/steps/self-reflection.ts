@@ -63,6 +63,7 @@ export const selfReflectionStep: PipelineStep = {
         ;(trace.generation as Record<string, unknown>).regen_triggered = true
       }
 
+      const regenStartedAt = new Date()
       const retryResult = (await (env.AI.run as Function)(
         effectiveLlmModel,
         { messages: llmMessages, max_tokens: pipelineConfig.max_tokens_generation },
@@ -71,6 +72,7 @@ export const selfReflectionStep: PipelineStep = {
 
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'self-reflection-regen',
+        startTime: regenStartedAt,
         model: effectiveLlmModel,
         input: llmMessages,
         output: retryResult.response ?? '',

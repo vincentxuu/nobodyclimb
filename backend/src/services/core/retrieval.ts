@@ -215,6 +215,7 @@ async function decideNextAction(
     const gatewayOptions = env.AI_GATEWAY_SLUG
       ? { gateway: { id: env.AI_GATEWAY_SLUG } }
       : undefined
+    const decisionStartedAt = new Date()
     const result = (await env.AI.run(
       model,
       { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
@@ -224,6 +225,7 @@ async function decideNextAction(
     const raw = extractResponseText(result)
     logGeneration(langfuseParent ?? null, {
       name: 'agentic-decision',
+      startTime: decisionStartedAt,
       model,
       input: [{ role: 'user', content: prompt }],
       output: raw,
