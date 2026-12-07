@@ -122,6 +122,7 @@ export const selfReflectionStep: PipelineStep = {
           contextTruncate:
             pipelineConfig.judge_context_truncate + (ctx.carryOverContext?.length ?? 0),
           promptTemplate: prompts['JUDGE_PROMPT'],
+          scoreNamePrefix: 'judge.regen',
         }
       )
       if (regenJudge.usage) {

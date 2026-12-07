@@ -913,6 +913,7 @@ export class QueryService {
       timeoutMs?: number
       contextTruncate?: number
       promptTemplate?: string
+      scoreNamePrefix?: string
     }
   ) {
     return runJudge(this.env, query, context, response, opts, this.langfuseParent)

@@ -6,7 +6,7 @@ import {
   TOOL_SELECTION_PROMPT,
 } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
-import { logGeneration } from '../../utils/langfuse'
+import { logGeneration, logJudgeScores } from '../../utils/langfuse'
 import { buildThinkingParams } from '../orchestrators/ai-graph/providers/cloudflare'
 import type { TokenUsageInfo } from '../orchestrators/pipeline/types'
 import toolRegistry from '../orchestrators/tool-registry'
@@ -353,6 +353,8 @@ export async function runJudge(
     timeoutMs?: number
     contextTruncate?: number
     promptTemplate?: string
+    /** Langfuse score 名稱前綴；self-reflection 的第二次 judge 用 judge.regen 與首次區隔 */
+    scoreNamePrefix?: string
   } = {},
   langfuseParent?: LangfuseParent | null
 ): Promise<{
@@ -364,7 +366,13 @@ export async function runJudge(
   contextTruncated: boolean
   usage?: TokenUsageInfo
 }> {
-  const { model: judgeModel, timeoutMs = 8000, contextTruncate = 2000, promptTemplate } = opts
+  const {
+    model: judgeModel,
+    timeoutMs = 8000,
+    contextTruncate = 2000,
+    promptTemplate,
+    scoreNamePrefix,
+  } = opts
   const truncatedContext = context.slice(0, contextTruncate)
   const judgePrompt = (promptTemplate ?? JUDGE_PROMPT)
     .replace('{context}', truncatedContext)
@@ -410,6 +418,12 @@ export async function runJudge(
           }
         : undefined,
     })
+    // 只有 judge 成功回應才送 score；timeout / 錯誤走下面的 catch，不送
+    logJudgeScores(
+      langfuseParent ?? null,
+      { ...scores, rawResponse },
+      { model, namePrefix: scoreNamePrefix }
+    )
     const usage: TokenUsageInfo = judgeResult.usage
       ? { ...judgeResult.usage, estimated: false }
       : { ...estimateTokens(judgePrompt, rawResponse), estimated: true }
