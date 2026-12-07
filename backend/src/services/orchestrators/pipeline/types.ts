@@ -451,6 +451,7 @@ export interface QueryServiceStepMethods {
       timeoutMs?: number
       contextTruncate?: number
       promptTemplate?: string
+      scoreNamePrefix?: string
     }
   ): Promise<{
     groundedness: number | null
