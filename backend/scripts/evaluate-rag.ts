@@ -145,7 +145,7 @@ function parseArgs(): {
   }
 
   const usage = [
-    'Usage: tsx evaluate-rag.ts --api-url <url> --token <jwt> [--strategy <name>] [--category <cat>] [--ci] [--delay <ms>] [--output <path>] [--baseline <path>] [--red-team] [--cf-access-client-id <id>] [--cf-access-client-secret <secret>]',
+    'Usage: tsx evaluate-rag.ts --api-url <url> --token <jwt> [--strategy <name>] [--eval-mode <pipeline|agent>] [--category <cat>] [--ci] [--delay <ms>] [--output <path>] [--baseline <path>] [--red-team] [--cf-access-client-id <id>] [--cf-access-client-secret <secret>]',
     '',
     'Langfuse dataset run (optional, golden evaluation only; enabled when public + secret key are set):',
     '  --langfuse-public-key <pk>   or env LANGFUSE_PUBLIC_KEY',
@@ -166,6 +166,7 @@ function parseArgs(): {
   }
 
   const apiUrl = (parsed['api-url'] as string).replace(/\/$/, '')
+  if (typeof parsed['eval-mode'] === 'string') process.env.EVAL_MODE = parsed['eval-mode'] as string
   const publicKey = (parsed['langfuse-public-key'] as string) || process.env.LANGFUSE_PUBLIC_KEY
   const secretKey = (parsed['langfuse-secret-key'] as string) || process.env.LANGFUSE_SECRET_KEY
   const baseUrl =
@@ -261,12 +262,16 @@ async function callAskApi(
   try {
     const body: Record<string, unknown> = { query, include_sources: true, no_cache: true }
     if (ragStrategy) body.rag_strategy = ragStrategy
+    // --eval-mode／EVAL_MODE：只對評估請求強制 orchestrator（需 X-Eval-Mode header），不動共用設定
+    const evalMode = process.env.EVAL_MODE
+    if (evalMode) body.eval_mode = evalMode
 
     const res = await fetch(`${apiUrl}/api/v1/ai/ask`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
+        ...(process.env.EVAL_MODE && { 'X-Eval-Mode': 'true' }),
         ...(cfAccessClientId &&
           cfAccessClientSecret && {
             'CF-Access-Client-Id': cfAccessClientId,
