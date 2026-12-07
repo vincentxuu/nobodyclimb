@@ -306,6 +306,18 @@ export class QueryService {
       },
     })
 
+    // 回應後才跑的背景工作（post_response 的 judge 等）也會寫 Langfuse：
+    // 記下這些 promise，最後的 flush 等它們結束再送一次，避免 span 與分數遺失
+    const backgroundWork: Promise<unknown>[] = []
+    const trackedCtx = ctx
+      ? {
+          waitUntil(promise: Promise<unknown>) {
+            backgroundWork.push(promise)
+            ctx.waitUntil(promise)
+          },
+        }
+      : undefined
+
     const controller = new AbortController()
     // client 中斷（SSE 連線關閉）→ 連動中止 pipeline / agent
     const clientSignal = streamOpts?.signal
@@ -396,7 +408,7 @@ export class QueryService {
       personalityType,
       streamingMode,
       onToken,
-      waitUntilCtx: ctx,
+      waitUntilCtx: trackedCtx,
       extraTrace,
       abortSignal: controller.signal,
       circuitBreaker,
@@ -441,7 +453,7 @@ export class QueryService {
               env: this.env,
               locale: request.locale,
               langfuseTrace,
-              waitUntilCtx: ctx,
+              waitUntilCtx: trackedCtx,
               stream: streamingMode,
               onToken,
               onTokenReset: streamOpts?.onTokenReset,
@@ -487,6 +499,18 @@ export class QueryService {
           // 解析 suggested_questions（與 pipeline 路徑一致）
           const { answer: parsedReactAnswer, suggested_questions: reactSuggestions } =
             parseSuggestedQuestions(reactResult.answer)
+
+          // Langfuse trace 最終更新（與 pipeline 路徑一致）：記錄回答與 metadata
+          langfuseTrace?.update({
+            output: parsedReactAnswer,
+            metadata: {
+              latency_ms: Date.now() - startTime,
+              strategy: 'agent',
+              turn_count: reactResult.turnCount,
+              tool_call_count: reactResult.toolCallCount,
+              query_id: queryId,
+            },
+          })
 
           // KV cache 寫入
           const response: AIAskResponse = this.finalizeResponse(
@@ -551,7 +575,11 @@ export class QueryService {
     } finally {
       // Langfuse flush：不阻塞回應，在 waitUntil 中執行
       if (langfuseClient && ctx) {
-        ctx.waitUntil(flushLangfuse(langfuseClient))
+        ctx.waitUntil(
+          flushLangfuse(langfuseClient)
+            .then(() => Promise.allSettled(backgroundWork))
+            .then(() => flushLangfuse(langfuseClient))
+        )
       }
     }
   }
