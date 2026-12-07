@@ -488,6 +488,18 @@ export class QueryService {
           const { answer: parsedReactAnswer, suggested_questions: reactSuggestions } =
             parseSuggestedQuestions(reactResult.answer)
 
+          // Langfuse trace 最終更新（與 pipeline 路徑一致）：記錄回答與 metadata
+          langfuseTrace?.update({
+            output: parsedReactAnswer,
+            metadata: {
+              latency_ms: Date.now() - startTime,
+              strategy: 'agent',
+              turn_count: reactResult.turnCount,
+              tool_call_count: reactResult.toolCallCount,
+              query_id: queryId,
+            },
+          })
+
           // KV cache 寫入
           const response: AIAskResponse = this.finalizeResponse(
             {
