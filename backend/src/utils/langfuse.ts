@@ -107,6 +107,60 @@ export function logGeneration(
   })
 }
 
+/** judge 分數的量尺，放進 score metadata 方便在 Langfuse 篩選時對照 */
+const JUDGE_SCORE_SCALES = {
+  groundedness: '0-1',
+  quality: '1-4',
+  constraint_ok: 'boolean',
+} as const
+
+const JUDGE_COMMENT_MAX = 500
+
+/**
+ * 把 judge 結果送成 trace 層級的 Langfuse score，讓回答品質能篩選、看趨勢。
+ * 掛在 trace 上（不掛在當下的 span），同一個請求不論從哪個 span 呼叫都落在同一處。
+ * groundedness 與 quality 都解析失敗時視為 judge 沒給出可用結果，整組不送。
+ * 任何錯誤都吞掉：觀測失敗不能影響回答。
+ */
+export function logJudgeScores(
+  parent: LangfuseParent | null,
+  result: {
+    groundedness: number | null
+    quality: number | null
+    constraint_ok: boolean
+    rawResponse: string | null
+  },
+  opts: { model: string; namePrefix?: string }
+): void {
+  if (!parent) return
+  if (result.groundedness === null && result.quality === null) return
+  try {
+    const prefix = opts.namePrefix ?? 'judge'
+    const comment = result.rawResponse ? result.rawResponse.slice(0, JUDGE_COMMENT_MAX) : undefined
+    const send = (
+      dim: keyof typeof JUDGE_SCORE_SCALES,
+      value: number,
+      dataType: 'NUMERIC' | 'BOOLEAN'
+    ) =>
+      parent.client.score({
+        traceId: parent.traceId,
+        name: `${prefix}.${dim}`,
+        value,
+        dataType,
+        comment,
+        metadata: { model: opts.model, scale: JUDGE_SCORE_SCALES[dim] },
+      })
+    if (result.groundedness !== null) send('groundedness', result.groundedness, 'NUMERIC')
+    if (result.quality !== null) send('quality', result.quality, 'NUMERIC')
+    send('constraint_ok', result.constraint_ok ? 1 : 0, 'BOOLEAN')
+  } catch (err) {
+    console.error(
+      '[langfuse] judge score failed:',
+      err instanceof Error ? err.message : String(err)
+    )
+  }
+}
+
 /** 強制 flush，在 Cloudflare Workers waitUntil 中呼叫 */
 export async function flushLangfuse(langfuse: Langfuse | null): Promise<void> {
   if (!langfuse) return

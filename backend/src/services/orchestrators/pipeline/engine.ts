@@ -3,6 +3,7 @@ import { endSpan, startSpan } from '../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../utils/timeout'
 import { extractMemoriesFromQuery } from '../../domain/memory'
 import { getDefaultStepConfigs, STEP_REGISTRY } from './registry'
+import { getStepTimeout } from './step-timeout'
 import { crossEncoderStep } from './steps/cross-encoder'
 import { embeddingStep } from './steps/embedding'
 import { filterBuildStep } from './steps/filter-build'
@@ -22,7 +23,6 @@ import { toolSelectionStep } from './steps/tool-selection'
 import {
   BranchConfig,
   PHASE_ORDER,
-  PipelineConfig,
   PipelineContext,
   PipelinePhase,
   PipelineStep,
@@ -59,38 +59,6 @@ function sumTokenBreakdown(tb: Record<string, unknown>): number {
     }
   }
   return total
-}
-
-function getStepTimeout(stepId: StepId, config: PipelineConfig, ctx?: PipelineContext): number {
-  switch (stepId) {
-    case 'hyde':
-      return config.hyde_timeout_ms
-    case 'multi-query':
-      return config.multi_query_timeout_ms
-    case 'embedding':
-      return config.embedding_timeout_ms
-    case 'hybrid-search': {
-      // Plan-and-Execute 路徑需要更多時間（planning + execution + synthesis）
-      const strategy =
-        config.rag_strategy === 'auto' ? (ctx?.strategyHint ?? 'baseline') : config.rag_strategy
-      if (strategy === 'plan-execute') {
-        return (
-          config.planning_timeout_ms +
-          config.synthesis_timeout_ms +
-          config.plan_execute_max_steps * config.plan_step_timeout_ms
-        )
-      }
-      return config.search_timeout_ms
-    }
-    case 'llm-generation':
-      return config.generation_timeout_ms
-    case 'judge':
-      return config.judge_timeout_ms
-    case 'self-reflection':
-      return config.judge_timeout_ms
-    default:
-      return 0
-  }
 }
 
 export class PipelineEngine {
@@ -517,6 +485,20 @@ export class PipelineEngine {
               break
             case 'llm-generation':
               ctx.answer = '抱歉，AI 回答生成超時，請稍後再試。'
+              break
+            case 'text-to-sql':
+              // 與停用 text-to-sql 時一致：sql/hybrid/clarification 回復為 complex 走 RAG，
+              // 否則 queryType 停在 'sql' 會讓 retrieval steps 全被 skipWhen 跳過、generation 沒有 context
+              if (
+                ctx.queryType &&
+                ['sql', 'hybrid', 'clarification-needed'].includes(ctx.queryType)
+              ) {
+                ctx.queryType = 'complex'
+                ctx.trace.sql_fallback = true
+                ctx.trace.sql_fallback_reason = 'step_timeout'
+              }
+              ctx.sqlCandidates = undefined
+              ctx.sqlContext = undefined
               break
             case 'judge':
             case 'self-reflection':
