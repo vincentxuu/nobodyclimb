@@ -1,6 +1,7 @@
 import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
+import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
 import { formatSqlRowForLLM } from '../../../core/documents'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
@@ -162,11 +163,26 @@ async function handleSqlPath(
       .replace('{results}', formattedRows)
 
     const assemblyStartedAt = new Date()
-    const llmResult = (await env.AI.run(
-      pipelineConfig.lightweight_model,
-      { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
-      gatewayOptions
-    )) as LLMResponse
+    // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
+    // 這裡以 generation_timeout_ms 為上限，逾時改用程式化格式化結果，使用者仍拿得到答案。
+    let llmResult: Partial<LLMResponse>
+    let assemblyTimedOut = false
+    try {
+      llmResult = (await withTimeout(
+        env.AI.run(
+          pipelineConfig.lightweight_model,
+          { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
+          gatewayOptions
+        ) as Promise<LLMResponse>,
+        pipelineConfig.generation_timeout_ms,
+        'text-to-sql-assembly'
+      )) as LLMResponse
+    } catch (err) {
+      if (!(err instanceof TimeoutError)) throw err
+      assemblyTimedOut = true
+      llmResult = {}
+      trace.sql_assembly_timeout = true
+    }
 
     const answer = llmResult.response || formatFallback(query, result.rows, template)
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
@@ -185,6 +201,16 @@ async function handleSqlPath(
             totalTokens: llmResult.usage.total_tokens,
           }
         : undefined,
+      ...(assemblyTimedOut
+        ? {
+            level: 'WARNING' as const,
+            metadata: {
+              timeout: true,
+              timeout_ms: pipelineConfig.generation_timeout_ms,
+              fallback: 'format',
+            },
+          }
+        : {}),
     })
 
     // 追蹤 token 使用
@@ -196,7 +222,7 @@ async function handleSqlPath(
       }
     } else {
       const estP = Math.ceil(assemblyPrompt.length / 2)
-      const estC = Math.ceil(answer.length / 2)
+      const estC = assemblyTimedOut ? 0 : Math.ceil(answer.length / 2)
       ctx.tokenBreakdown.text_to_sql = {
         prompt_tokens: estP,
         completion_tokens: estC,
@@ -210,6 +236,7 @@ async function handleSqlPath(
       template,
       row_count: result.rows.length,
       path: 'sql',
+      ...(assemblyTimedOut ? { assembly_timeout: true } : {}),
     }
 
     // 將 tokenBreakdown 寫入 trace（earlyReturn 不經過 engine 的 postPipelineProcessing）
@@ -245,8 +272,8 @@ async function handleSqlPath(
       suggested_questions: sqlSuggestions,
       query_route: 'sql' as const,
     }
-    // 個人模板不快取（資料因使用者不同）
-    if (!TextToSqlService.isPersonalTemplate(template)) {
+    // 個人模板不快取（資料因使用者不同）；組答案逾時的降級結果也不快取，下次再試 LLM
+    if (!TextToSqlService.isPersonalTemplate(template) && !assemblyTimedOut) {
       await env.CACHE.put(ctx.cacheKey, JSON.stringify(response), { expirationTtl: ctx.cacheTtl })
     }
 
