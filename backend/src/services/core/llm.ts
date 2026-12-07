@@ -33,6 +33,7 @@ export async function parseQueryWithLLM(
     .replace('{query}', query)
 
   let rawResult: LLMResponse | undefined
+  const toolSelectionStartedAt = new Date()
   try {
     rawResult = (await env.AI.run(
       llmModel,
@@ -46,6 +47,7 @@ export async function parseQueryWithLLM(
   const text = extractResponseText(rawResult)
   logGeneration(langfuseParent ?? null, {
     name: 'tool-selection',
+    startTime: toolSelectionStartedAt,
     model: llmModel,
     input: [{ role: 'user', content: prompt }],
     output: text,
@@ -129,6 +131,7 @@ export async function generateHyDE(
 ): Promise<{ doc: string; usage?: TokenUsageInfo }> {
   const prompt = (promptTemplate ?? HYDE_PROMPT).replace('{query}', query)
   try {
+    const hydeStartedAt = new Date()
     const result = (await env.AI.run(
       llmModel,
       { messages: [{ role: 'user', content: prompt }] },
@@ -138,6 +141,7 @@ export async function generateHyDE(
     const doc = extractResponseText(result)
     logGeneration(langfuseParent ?? null, {
       name: 'hyde',
+      startTime: hydeStartedAt,
       model: llmModel,
       input: [{ role: 'user', content: prompt }],
       output: doc,
@@ -172,6 +176,7 @@ export async function generateMultipleQueries(
     .replace(/\{count\}/g, String(count))
     .replace('{query}', query)
   try {
+    const multiQueryStartedAt = new Date()
     const result = (await (env.AI.run as Function)(
       model,
       { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
@@ -180,6 +185,7 @@ export async function generateMultipleQueries(
     const text = extractResponseText(result)
     logGeneration(langfuseParent ?? null, {
       name: 'multi-query',
+      startTime: multiQueryStartedAt,
       model,
       input: [{ role: 'user', content: prompt }],
       output: text,
@@ -217,6 +223,7 @@ export async function streamLLMGeneration(
   langfuseParent?: LangfuseParent | null
 ): Promise<string> {
   // 生成一律關 thinking，參數依模型家族由 buildThinkingParams 統一決定（與非串流路徑一致）
+  const streamStartedAt = new Date()
   const stream = (await (env.AI.run as Function)(
     model,
     { messages, max_tokens: maxTokens, stream: true, ...buildThinkingParams(model, false) },
@@ -276,6 +283,7 @@ export async function streamLLMGeneration(
 
   logGeneration(langfuseParent ?? null, {
     name: 'llm-generation-stream',
+    startTime: streamStartedAt,
     model,
     input: messages,
     output: fullText,
@@ -369,6 +377,7 @@ export async function runJudge(
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('judge timeout')), timeoutMs)
     )
+    const judgeStartedAt = new Date()
     const judgePromise = (env.AI.run as Function)(model, {
       messages: [
         {
@@ -386,6 +395,7 @@ export async function runJudge(
     const scores = parseJudgeResponse(rawResponse)
     logGeneration(langfuseParent ?? null, {
       name: 'judge',
+      startTime: judgeStartedAt,
       model,
       input: [
         { role: 'system', content: '只回傳 JSON，不含任何說明文字。' },
