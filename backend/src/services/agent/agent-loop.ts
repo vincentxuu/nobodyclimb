@@ -390,6 +390,7 @@ export async function runAgentLoop(
 
     logGeneration(finalSpan, {
       name: 'orchestrator-final-answer',
+      startTime: new Date(finalCallStart),
       model: ctx.models.orchestrator.model,
       input: finalMessages[finalMessages.length - 1],
       output: finalContent,

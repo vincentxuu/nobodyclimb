@@ -62,6 +62,7 @@ export const llmGenerationStep: PipelineStep = {
         max_tokens: pipelineConfig.max_tokens_gk,
         ...thinkingOffParams,
       }
+      const gkStartedAt = new Date()
       const llmResult = (await env.AI.run(
         effectiveLlmModel,
         gkParams,
@@ -70,6 +71,7 @@ export const llmGenerationStep: PipelineStep = {
       const rawAnswer = extractLLMResponse(llmResult) || '抱歉，無法生成回答，請稍後再試。'
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-gk',
+        startTime: gkStartedAt,
         model: effectiveLlmModel,
         input: gkParams.messages,
         output: rawAnswer,
@@ -228,6 +230,7 @@ export const llmGenerationStep: PipelineStep = {
         max_tokens: pipelineConfig.max_tokens_generation,
         ...thinkingOffParams,
       }
+      const ragStartedAt = new Date()
       const llmResult = (await (env.AI.run as Function)(
         effectiveLlmModel,
         ragParams,
@@ -238,6 +241,7 @@ export const llmGenerationStep: PipelineStep = {
       llmUsage = llmResult.usage
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-rag',
+        startTime: ragStartedAt,
         model: effectiveLlmModel,
         input: llmMessages,
         output: rawLLMAnswer,

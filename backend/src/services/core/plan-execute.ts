@@ -71,6 +71,7 @@ export async function planQuery(
     .replace('{max_steps}', String(cfg.plan_execute_max_steps))
 
   let rawResult: LLMResponse | undefined
+  const planningStartedAt = new Date()
   try {
     const planPromise = env.AI.run(
       cfg.llm_model,
@@ -91,6 +92,7 @@ export async function planQuery(
   const text = extractResponseText(rawResult)
   logGeneration(langfuseParent ?? null, {
     name: 'planning',
+    startTime: planningStartedAt,
     model: cfg.llm_model,
     input: [{ role: 'user', content: prompt }],
     output: text,
@@ -305,6 +307,7 @@ async function adaptiveReplan(
 請生成一個替代子任務，放寬條件或換用其他工具。只輸出 JSON：
 {"id":${newId},"query":"...","tool":"search_routes|search_crags|sql_query","filters":{},"depends_on":[]}`
 
+    const replanStartedAt = new Date()
     const replanPromise = env.AI.run(
       cfg.lightweight_model,
       { messages: [{ role: 'user', content: prompt }] },
@@ -321,6 +324,7 @@ async function adaptiveReplan(
     const text = extractResponseText(result)
     logGeneration(langfuseParent ?? null, {
       name: 'adaptive-replan',
+      startTime: replanStartedAt,
       model: cfg.lightweight_model,
       input: [{ role: 'user', content: prompt }],
       output: text,
@@ -513,6 +517,7 @@ export async function synthesize(
   const prompt = template.replace('{query}', query).replace('{step_results}', stepResultsText)
 
   let rawResult: LLMResponse | undefined
+  const synthesisStartedAt = new Date()
   try {
     const synthPromise = env.AI.run(
       cfg.llm_model,
@@ -533,6 +538,7 @@ export async function synthesize(
   const text = extractResponseText(rawResult)
   logGeneration(langfuseParent ?? null, {
     name: 'synthesis',
+    startTime: synthesisStartedAt,
     model: cfg.llm_model,
     input: [{ role: 'user', content: prompt }],
     output: text,
