@@ -87,6 +87,13 @@ export function logGeneration(
   }
 ): void {
   if (!parent) return
+  // 呼叫端在 LLM 回應後才記錄：沒給時間時以現在為結束時間，
+  // 有 metadata.duration_ms 時往回推開始時間，讓 generation 有延遲
+  const endTime = opts.endTime ?? new Date()
+  const durationMs = opts.metadata?.duration_ms
+  const startTime =
+    opts.startTime ??
+    (typeof durationMs === 'number' ? new Date(endTime.getTime() - durationMs) : undefined)
   parent.generation({
     name: opts.name,
     model: opts.model,
@@ -94,8 +101,8 @@ export function logGeneration(
     output: opts.output,
     usage: opts.usage,
     metadata: opts.metadata,
-    startTime: opts.startTime,
-    endTime: opts.endTime,
+    startTime,
+    endTime,
     level: opts.level,
   })
 }
