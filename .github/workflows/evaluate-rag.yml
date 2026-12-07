@@ -37,6 +37,13 @@ on:
         required: false
       CF_ACCESS_CLIENT_SECRET:
         required: false
+      # gatelane（Langfuse 相容）憑證：有設定時 golden 評估會記成 dataset run，未設定則略過
+      GATELANE_PUBLIC_KEY:
+        required: false
+      GATELANE_SECRET_KEY:
+        required: false
+      GATELANE_HOST:
+        required: false
 
 jobs:
   golden-evaluation:
@@ -86,6 +93,10 @@ jobs:
           EXIT_CODE: ${{ job.status }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          # Langfuse dataset run（選用）：兩把 key 都有值才啟用，寫入失敗不影響評估
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
 
       - name: Check evaluation result
         run: |

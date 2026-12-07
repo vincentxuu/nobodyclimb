@@ -118,6 +118,7 @@ export class QueryService {
   }
 
   private lastTokenCount: number | null = null
+  private lastTraceId: string | null = null
 
   constructor(private env: Env) {
     this.embeddingService = new EmbeddingService(env)
@@ -305,6 +306,8 @@ export class QueryService {
         cache_key: cacheKey,
       },
     })
+    // 路由層以 X-Trace-Id 回給呼叫端（eval 腳本據此把回答連到 Langfuse dataset run）
+    this.lastTraceId = langfuseTrace?.id ?? null
 
     // 回應後才跑的背景工作（post_response 的 judge 等）也會寫 Langfuse：
     // 記下這些 promise，最後的 flush 等它們結束再送一次，避免 span 與分數遺失
@@ -950,6 +953,11 @@ export class QueryService {
   /** 本次 ask() 實際消耗的 token 數（尚未寫過 query log 時為 null），供路由層修正配額預扣量 */
   getLastTokenCount(): number | null {
     return this.lastTokenCount
+  }
+
+  /** 本次 ask() 建立的 Langfuse trace id（未啟用 Langfuse 或快取命中時為 null） */
+  getLastTraceId(): string | null {
+    return this.lastTraceId
   }
   flagResponse(
     queryLogId: string,

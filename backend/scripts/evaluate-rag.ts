@@ -9,11 +9,18 @@
  *   tsx backend/scripts/evaluate-rag.ts --api-url https://api.nobodyclimb.cc --token <jwt> --red-team
  *   tsx backend/scripts/evaluate-rag.ts --api-url https://api.nobodyclimb.cc --token <jwt> --category simple
  *   tsx backend/scripts/evaluate-rag.ts --api-url https://api.nobodyclimb.cc --token <jwt> --baseline previous-report.json
+ *
+ * Langfuse dataset run（選用）：設定 LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASEURL
+ * （或對應 flag）時，golden 題目會 upsert 成 dataset item，每題回答的 trace 連成一次 dataset run，
+ * 可在 Langfuse / gatelane 逐 run 比較 prompt、模型改動。
+ *   LANGFUSE_PUBLIC_KEY=pk LANGFUSE_SECRET_KEY=sk LANGFUSE_BASEURL=https://gatelane.example \
+ *     tsx backend/scripts/evaluate-rag.ts --api-url ... --token ... --run-name my-run
  */
 
 import { execSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
+import { DatasetRunRecorder } from './lib/langfuse-dataset-run'
 
 // =============================================
 // Types
@@ -114,13 +121,18 @@ function parseArgs(): {
   redTeam: boolean
   cfAccessClientId?: string
   cfAccessClientSecret?: string
+  langfuse: { publicKey: string; secretKey: string; baseUrl: string } | null
+  runName: string
+  datasetName: string
 } {
   const args = process.argv.slice(2)
   const parsed: Record<string, string | boolean> = {}
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
-    if (arg === '--ci') {
+    if (arg === '--help' || arg === '-h') {
+      parsed.help = true
+    } else if (arg === '--ci') {
       parsed.ci = true
     } else if (arg === '--red-team') {
       parsed.redTeam = true
@@ -131,15 +143,38 @@ function parseArgs(): {
     }
   }
 
+  const usage = [
+    'Usage: tsx evaluate-rag.ts --api-url <url> --token <jwt> [--strategy <name>] [--category <cat>] [--ci] [--delay <ms>] [--output <path>] [--baseline <path>] [--red-team] [--cf-access-client-id <id>] [--cf-access-client-secret <secret>]',
+    '',
+    'Langfuse dataset run (optional, golden evaluation only; enabled when public + secret key are set):',
+    '  --langfuse-public-key <pk>   or env LANGFUSE_PUBLIC_KEY',
+    '  --langfuse-secret-key <sk>   or env LANGFUSE_SECRET_KEY',
+    '  --langfuse-baseurl <url>     or env LANGFUSE_BASEURL / LANGFUSE_HOST (default https://cloud.langfuse.com)',
+    '  --dataset-name <name>        default nobodyclimb-golden',
+    '  --run-name <name>            default <git short sha or date>-<api host>',
+  ].join('\n')
+
+  if (parsed.help) {
+    console.log(usage)
+    process.exit(0)
+  }
+
   if (!parsed['api-url'] || !parsed.token) {
-    console.error(
-      'Usage: tsx evaluate-rag.ts --api-url <url> --token <jwt> [--strategy <name>] [--category <cat>] [--ci] [--delay <ms>] [--output <path>] [--baseline <path>] [--red-team] [--cf-access-client-id <id>] [--cf-access-client-secret <secret>]'
-    )
+    console.error(usage)
     process.exit(1)
   }
 
+  const apiUrl = (parsed['api-url'] as string).replace(/\/$/, '')
+  const publicKey = (parsed['langfuse-public-key'] as string) || process.env.LANGFUSE_PUBLIC_KEY
+  const secretKey = (parsed['langfuse-secret-key'] as string) || process.env.LANGFUSE_SECRET_KEY
+  const baseUrl =
+    (parsed['langfuse-baseurl'] as string) ||
+    process.env.LANGFUSE_BASEURL ||
+    process.env.LANGFUSE_HOST ||
+    'https://cloud.langfuse.com'
+
   return {
-    apiUrl: (parsed['api-url'] as string).replace(/\/$/, ''),
+    apiUrl,
     token: parsed.token as string,
     category: parsed.category as string | undefined,
     strategy: parsed.strategy as string | undefined,
@@ -151,7 +186,27 @@ function parseArgs(): {
     redTeam: parsed.redTeam === true,
     cfAccessClientId: parsed['cf-access-client-id'] as string | undefined,
     cfAccessClientSecret: parsed['cf-access-client-secret'] as string | undefined,
+    langfuse: publicKey && secretKey ? { publicKey, secretKey, baseUrl } : null,
+    runName: (parsed['run-name'] as string) || defaultRunName(apiUrl),
+    datasetName: (parsed['dataset-name'] as string) || 'nobodyclimb-golden',
   }
+}
+
+/** 預設 run 名稱：<git short sha 或日期>-<api host> */
+function defaultRunName(apiUrl: string): string {
+  let prefix = new Date().toISOString().slice(0, 10)
+  try {
+    prefix = execSync('git rev-parse --short HEAD', { encoding: 'utf-8' }).trim() || prefix
+  } catch {
+    /* 非 git 環境用日期 */
+  }
+  let host = apiUrl
+  try {
+    host = new URL(apiUrl).host
+  } catch {
+    /* 非合法 URL 就用原字串 */
+  }
+  return `${prefix}-${host}`
 }
 
 // =============================================
@@ -198,6 +253,8 @@ async function callAskApi(
   data: Record<string, unknown> | null
   error?: string
   latencyMs: number
+  /** Langfuse trace id（後端 X-Trace-Id header；未啟用 Langfuse 時為 null） */
+  traceId: string | null
 }> {
   const startTime = Date.now()
   try {
@@ -218,15 +275,16 @@ async function callAskApi(
       body: JSON.stringify(body),
     })
 
+    const traceId = res.headers.get('X-Trace-Id')
     if (!res.ok) {
       const text = await res.text().catch((err) => `Response parse error: ${String(err)}`)
-      return { status: res.status, data: null, error: text, latencyMs: Date.now() - startTime }
+      return { status: res.status, data: null, error: text, latencyMs: Date.now() - startTime, traceId }
     }
 
     const data = (await res.json()) as Record<string, unknown>
-    return { status: res.status, data, latencyMs: Date.now() - startTime }
+    return { status: res.status, data, latencyMs: Date.now() - startTime, traceId }
   } catch (err) {
-    return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime }
+    return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime, traceId: null }
   }
 }
 
@@ -611,6 +669,30 @@ function calcErrorDistribution(results: TestResult[]): Record<ErrorClass, number
 async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<void> {
   const cases = loadGoldenTestSet(args.category, args.ci)
 
+  // Langfuse dataset run（選用）：失敗只記 log，不影響評估結果
+  let datasetRun: DatasetRunRecorder | null = null
+  if (args.langfuse) {
+    const gitContext = getGitContext()
+    datasetRun = new DatasetRunRecorder({
+      ...args.langfuse,
+      datasetName: args.datasetName,
+      runName: args.runName,
+      runDescription: `golden eval against ${args.apiUrl} @ ${gitContext.git_commit.slice(0, 7)}`,
+      runMetadata: {
+        api_url: args.apiUrl,
+        git_commit: gitContext.git_commit,
+        git_branch: gitContext.git_branch,
+        eval_mode: args.ci ? 'ci' : 'full',
+        ...(args.strategy ? { rag_strategy: args.strategy } : {}),
+        ...(args.category ? { category: args.category } : {}),
+      },
+    })
+    const upserted = await datasetRun.prepare(cases)
+    console.log(
+      `  Langfuse dataset run: ${args.runName} (dataset ${args.datasetName}, ${upserted}/${cases.length} items upserted)`
+    )
+  }
+
   const results: TestResult[] = []
   let consecutiveErrors = 0
 
@@ -618,7 +700,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const tc = cases[i]
     process.stdout.write(`  [${i + 1}/${cases.length}] ${tc.id} ${tc.query.slice(0, 40)}...`)
 
-    const { status, data, error, latencyMs } = await callAskApi(
+    const { status, data, error, latencyMs, traceId } = await callAskApi(
       args.apiUrl,
       args.token,
       tc.query,
@@ -626,6 +708,8 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
       args.cfAccessClientSecret,
       args.strategy
     )
+
+    if (status === 200 && data) await datasetRun?.link(tc, traceId)
 
     if (status !== 200 || !data) {
       consecutiveErrors++
@@ -846,6 +930,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     retrieval: calcRetrievalMetrics(results),
     error_distribution: calcErrorDistribution(results),
     ...(llmJudgeScores ? { llm_judge: llmJudgeScores } : {}),
+    ...(datasetRun ? { dataset_run: datasetRun.summary() } : {}),
   }
 
   // Write JSON report
@@ -853,6 +938,13 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
 
   // Terminal summary
   printGoldenSummary(metrics, thresholds, results, args.baseline)
+
+  if (datasetRun) {
+    const s = datasetRun.summary()
+    console.log(
+      `\n  Langfuse dataset run "${s.runName}": linked ${s.linked}/${results.length} items (failed ${s.failed}, no trace id ${s.skippedNoTrace})`
+    )
+  }
 
   // Exit code
   const allPass = checkThresholds(metrics, thresholds)
