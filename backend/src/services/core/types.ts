@@ -34,6 +34,8 @@ export function extractResponseText(
 ): string {
   const r = result?.response
   if (typeof r === 'string') return r.trim()
+  // 部分模型（如 llama-4-scout）回 JSON 時 response 已是物件，String() 會變成 "[object Object]"
+  if (r != null && typeof r === 'object') return JSON.stringify(r)
   if (r != null) return String(r).trim()
   return ''
 }
