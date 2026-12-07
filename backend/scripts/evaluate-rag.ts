@@ -21,6 +21,7 @@ import { execSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { DatasetRunRecorder } from './lib/langfuse-dataset-run'
+import { unwrapAskResponse } from './lib/ask-response'
 
 // =============================================
 // Types
@@ -281,7 +282,7 @@ async function callAskApi(
       return { status: res.status, data: null, error: text, latencyMs: Date.now() - startTime, traceId }
     }
 
-    const data = (await res.json()) as Record<string, unknown>
+    const data = unwrapAskResponse(await res.json())
     return { status: res.status, data, latencyMs: Date.now() - startTime, traceId }
   } catch (err) {
     return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime, traceId: null }
@@ -609,7 +610,7 @@ async function llmJudge(
       body: JSON.stringify({ query: prompt, no_cache: true }),
     })
     if (!res.ok) return null
-    const data = (await res.json()) as { answer?: string }
+    const data = unwrapAskResponse(await res.json()) as { answer?: string }
     const answer = data.answer ?? ''
     const match = answer.match(/\{[\s\S]*\}/)
     if (!match) return null
