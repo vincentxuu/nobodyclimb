@@ -195,6 +195,10 @@ export interface PipelineConfig {
   reranker_min_keep: number
   // Tool Selection 信心
   tool_confidence_threshold: number
+  /** Tool selection 由誰做（ai_config router_model）；缺省視為 llm */
+  router_model?: 'llm' | 'clef' | 'clef-flash'
+  /** Shadow judge 模型（ai_config judge_shadow_model）；空字串 / 缺省 = 關 */
+  judge_shadow_model?: '' | 'clef' | 'clef-flash'
   // Pipeline 超時
   pipeline_timeout_ms: number
   embedding_timeout_ms: number
@@ -277,6 +281,18 @@ export interface QueryServiceStepMethods {
     gatewayOptions?: { gateway: { id: string } },
     promptTemplate?: string
   ): Promise<{ result: ParsedQuery | null; usage?: TokenUsageInfo }>
+  /** Clef router（router_model = clef*）；未實作時 parseQuery 直接走 LLM */
+  routeWithClef?(
+    query: string,
+    model: 'clef' | 'clef-flash',
+    crags: string[],
+    areas: string[],
+    regions: string[]
+  ): Promise<{
+    result: import('../../tools/parse-query').ParsedQueryResult | null
+    fallbackReason?: string
+    meta: Record<string, unknown>
+  }>
   generateHyDE(
     query: string,
     llmModel: string,

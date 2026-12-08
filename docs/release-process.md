@@ -199,6 +199,34 @@ production 的模型選擇、prompt、門檻存在 D1 `ai_config`，後台改完
 
 快照存在 `backups/ai-config/`（已被 `.gitignore` 排除）。repo 是公開的，**不要**把完整快照 commit 或附到 GitHub Release（裡面有 guardrail 規則與 prompt）；CHANGELOG 只寫模型名稱、門檻這類可公開的差異。建議把快照另外備份到私人位置（例如 R2 私有 bucket 或個人雲端）。
 
+### 實驗性 key：`router_model`、`judge_shadow_model`（Clef）
+
+兩個 key 都預設關閉；不設定時 production 行為與之前相同。用 Clef（Cloudflare 決策模型 `@cf/cloudflare/clef`，回傳各選項機率、不生成文字）取代或對照現有 LLM 呼叫。
+
+| key | 值 | 作用 |
+| --- | --- | --- |
+| `router_model` | `llm`（預設）／`clef`／`clef-flash` | tool selection 由誰做。`clef*`：一次呼叫問工具、複雜度、SQL 模板，params 仍由既有規則（`inferSqlQuery`、`extractRouteFilters`、岩場／區域／地區清單）補；`strategy_hint` 固定 `baseline`；不套「信心 < `tool_confidence_threshold` 改走通識」的規則。Clef 選 `multi_tool`、選了需要路線名稱的模板（FA／路線資訊／影片）、回應無效、失敗或超過 2 秒 → 退回原本的 LLM 路徑。regex 安全網、`correctSqlTemplate`、未知地點防護照常套用。 |
+| `judge_shadow_model` | 空（預設，關）／`clef`／`clef-flash` | 原 judge 跑完後，在 `waitUntil` 用同一份輸入另跑 Clef judge，只送 Langfuse／gatelane score，不影響回答、免責聲明與 DB 分數，也不增加回應時間。重生成後的第二次 judge（`judge.regen.*`）與 agent 模式不跑。 |
+
+`judge_shadow.*` score（皆為 NUMERIC）：
+
+| score | 值 |
+| --- | --- |
+| `judge_shadow.groundedness` | 5 級期望值 ÷ 4，0–1（與 `judge.groundedness` 同量尺） |
+| `judge_shadow.quality` | 4 級期望值 + 1，1–4（與 `judge.quality` 同量尺） |
+| `judge_shadow.constraint_ok` | 答「是」（滿足排除條件）的機率 0–1 |
+| `judge_shadow.hallucinated` | 答「是」（有捏造事實）的機率 0–1；離線評測 ≥ 0.3 時精確率 0.75、召回 0.86 |
+
+各 score 的 metadata 帶各級機率與延遲。Clef judge 的題目文字在 `backend/src/services/core/clef-judge.ts`，與離線評測一字不差；**不要改寫**（把 hallucinated 改成反向問法，62% 的判斷會翻轉）。
+
+Router 的 trace：`query_parsing.router`（實際選工具的是 `llm` 或 `clef*`）、`query_parsing.clef`（Clef 選的工具、最高機率 `tool_top_prob`、模板、`latency_ms`）、退回 LLM 時的 `query_parsing.clef_fallback`（`multi_tool`／`route_name_template`／`invalid_tool`／`invalid_template`／`error`／`timeout`）；Langfuse 另有 `tool-selection-clef` generation。
+
+上線步驟（每一步都照上面「流程」：preview 先試、production 改之前快照）：
+
+1. **preview shadow**：preview 設 `judge_shadow_model=clef`，跑一次 golden（`llm_judge=true`），在 gatelane 比對同一 trace 的 `judge.*` 與 `judge_shadow.*`；累積幾天真實流量後再看 `judge_shadow.hallucinated` 高的回答。
+2. **preview router**：preview 設 `router_model=clef`，跑 golden（`run_name=cfg-<日期>-router-clef`、`compare_with=auto`）。看 tool 準確率、`clef_fallback` 比例與 tool-selection 延遲；閘門規則與發布相同，不通過就設回 `llm`。
+3. **production**：依「流程」快照 → 後台改 `router_model`（以及要的話 `judge_shadow_model`）→ 再快照與 diff → 寫進 CHANGELOG「設定變更」→ 冒煙。回滾：`router_model=llm`、`judge_shadow_model` 清空，或 `restore` 快照。
+
 ## 自動化對照
 
 | 檔案 | 作用 |

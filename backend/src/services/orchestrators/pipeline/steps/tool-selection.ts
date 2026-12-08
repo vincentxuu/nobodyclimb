@@ -111,7 +111,12 @@ export const toolSelectionStep: PipelineStep = {
     ] as string[]
 
     const result = await parseQuery(
-      { parseQueryWithLLM: ctx.queryService.parseQueryWithLLM.bind(ctx.queryService) },
+      {
+        parseQueryWithLLM: ctx.queryService.parseQueryWithLLM.bind(ctx.queryService),
+        ...(ctx.queryService.routeWithClef
+          ? { routeWithClef: ctx.queryService.routeWithClef.bind(ctx.queryService) }
+          : {}),
+      },
       {
         query,
         llmModel,
@@ -125,6 +130,7 @@ export const toolSelectionStep: PipelineStep = {
           simple_model: pipelineConfig.simple_model,
           rag_strategy: pipelineConfig.rag_strategy,
           tool_confidence_threshold: pipelineConfig.tool_confidence_threshold,
+          router_model: pipelineConfig.router_model,
         },
       }
     )

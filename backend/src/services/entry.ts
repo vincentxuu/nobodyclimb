@@ -25,7 +25,12 @@ import {
 } from '../utils/ai-prompts'
 import { CircuitBreaker } from '../utils/circuit-breaker'
 import type { LangfuseParent } from '../utils/langfuse'
-import { createLangfuseClient, createTrace, flushLangfuse } from '../utils/langfuse'
+import {
+  createLangfuseClient,
+  createTrace,
+  flushLangfuse,
+  settleBackgroundWork,
+} from '../utils/langfuse'
 import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
 import type { ProgressEvent } from './agent/types'
@@ -36,6 +41,9 @@ import {
   logQuery,
   storeSemanticCache,
 } from './core/cache-log'
+import { type ClefModel, isClefModel } from './core/clef'
+import { runClefJudgeShadow } from './core/clef-judge'
+import { routeWithClef } from './core/clef-router'
 import { DEFAULT_TOP_K, loadPipelineConfig, loadPrompts, resolvePrompt } from './core/config'
 import {
   buildCarryOverContext,
@@ -98,18 +106,20 @@ export interface AskStreamOptions {
   onTokenReset?: () => Promise<void>
 }
 
+/** QueryService 從 pipeline context 讀的欄位（Langfuse parent、shadow judge 開關、waitUntil） */
+interface QueryServicePipelineCtx {
+  currentLfSpan?: import('../utils/langfuse').LangfuseSpanClient | null
+  langfuseTrace?: import('../utils/langfuse').LangfuseTraceClient | null
+  pipelineConfig?: { judge_shadow_model?: string }
+  waitUntilCtx?: { waitUntil(promise: Promise<unknown>): void }
+}
+
 export class QueryService {
   private embeddingService: EmbeddingService
 
-  private _pipelineCtx: {
-    currentLfSpan?: import('../utils/langfuse').LangfuseSpanClient | null
-    langfuseTrace?: import('../utils/langfuse').LangfuseTraceClient | null
-  } | null = null
+  private _pipelineCtx: QueryServicePipelineCtx | null = null
 
-  setPipelineCtx(pipelineCtx: {
-    currentLfSpan?: import('../utils/langfuse').LangfuseSpanClient | null
-    langfuseTrace?: import('../utils/langfuse').LangfuseTraceClient | null
-  }): void {
+  setPipelineCtx(pipelineCtx: QueryServicePipelineCtx): void {
     this._pipelineCtx = pipelineCtx
   }
 
@@ -580,7 +590,7 @@ export class QueryService {
       if (langfuseClient && ctx) {
         ctx.waitUntil(
           flushLangfuse(langfuseClient)
-            .then(() => Promise.allSettled(backgroundWork))
+            .then(() => settleBackgroundWork(backgroundWork))
             .then(() => flushLangfuse(langfuseClient))
         )
       }
@@ -698,6 +708,15 @@ export class QueryService {
       promptTemplate,
       this.langfuseParent
     )
+  }
+  routeWithClef(
+    query: string,
+    model: ClefModel,
+    crags: string[],
+    areas: string[],
+    regions: string[]
+  ) {
+    return routeWithClef(this.env, query, model, crags, areas, regions, {}, this.langfuseParent)
   }
   generateHyDE(
     query: string,
@@ -919,7 +938,28 @@ export class QueryService {
       scoreNamePrefix?: string
     }
   ) {
-    return runJudge(this.env, query, context, response, opts, this.langfuseParent)
+    const parent = this.langfuseParent
+    const primary = runJudge(this.env, query, context, response, opts, parent)
+    // Shadow judge（ai_config judge_shadow_model）：原 judge 結束後才跑、不改它的結果；
+    // 在呼叫當下就註冊 waitUntil（trackedCtx），ask() 最後的 flushLangfuse 一定等得到它（#468）。
+    // 重生成後的第二次 judge（scoreNamePrefix = judge.regen）不跑，shadow 只對照首次 judge。
+    const shadowModel = this._pipelineCtx?.pipelineConfig?.judge_shadow_model
+    const waitUntilCtx = this._pipelineCtx?.waitUntilCtx
+    if (isClefModel(shadowModel) && waitUntilCtx && !opts?.scoreNamePrefix) {
+      waitUntilCtx.waitUntil(
+        primary
+          .catch(() => null)
+          .then(() =>
+            runClefJudgeShadow(
+              this.env,
+              shadowModel,
+              { query, context, response, contextTruncate: opts?.contextTruncate },
+              parent
+            )
+          )
+      )
+    }
+    return primary
   }
 
   // 日誌
