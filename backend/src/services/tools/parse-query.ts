@@ -8,6 +8,7 @@
  */
 
 import toolRegistry from '../orchestrators/tool-registry'
+import { detectUnknownPlace } from './unknown-place-guard'
 
 // ---------------------------------------------------------------------------
 // 共用 regex + helper（原本在兩個檔案各複製一份）
@@ -296,5 +297,49 @@ export async function parseQuery(
     }
   }
 
+  applyUnknownPlaceGuard(output, query, [...cragNames, ...areaNames, ...regionNames], config)
+
   return output
+}
+
+// ---------------------------------------------------------------------------
+// 未知地點防護：指名資料庫沒有的地點時，不讓 GK 路徑憑空回答路線 / 難度
+// ---------------------------------------------------------------------------
+
+function applyUnknownPlaceGuard(
+  output: ParseQueryOutput,
+  query: string,
+  knownNames: string[],
+  config: ParseQueryInput['config']
+): void {
+  const unknownPlace = detectUnknownPlace(query, knownNames)
+  if (!unknownPlace) return
+
+  const guardTrace: Record<string, unknown> = { place: unknownPlace }
+
+  // 1) 已落到 GK（LLM 直接選或信心 fallback）→ 改走 search_crags，讓 RAG 回報「找不到」
+  if (output.queryType === 'general-knowledge') {
+    guardTrace.rerouted_from = output.parsedQuery?.tool ?? 'general_knowledge'
+    output.queryType = 'simple'
+    output.effectiveLlmModel = config.simple_model
+    output.parsedQuery = {
+      ...(output.parsedQuery ?? {}),
+      tool: 'search_crags',
+      query_type: 'simple',
+      params: { crag_name: unknownPlace },
+    }
+    output.fallbackEnabled = false
+  }
+
+  // 2) 空結果時的備援工具若是 GK，也一併關掉，避免檢索空了又繞回 GK 編造
+  if (output.alternativeTool === 'general_knowledge') {
+    guardTrace.alternative_dropped = 'general_knowledge'
+    output.alternativeTool = undefined
+    output.fallbackEnabled = false
+  }
+
+  output.trace.query_parsing = {
+    ...output.trace.query_parsing,
+    unknown_place_guard: guardTrace,
+  }
 }
