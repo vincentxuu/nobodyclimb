@@ -3,7 +3,7 @@ import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
-import { formatSqlRowForLLM } from '../../../core/documents'
+import { formatSqlFallback, formatSqlRowForLLM } from '../../../core/documents'
 import {
   type NormalizedLLMResult,
   normalizeAIResult,
@@ -197,7 +197,7 @@ async function handleSqlPath(
       trace.sql_assembly_timeout = true
     }
 
-    const answer = llmNorm.text || formatFallback(query, result.rows, template)
+    const answer = llmNorm.text || formatSqlFallback(result.rows, template)
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
     const { answer: cleanedAnswer, suggested_questions: sqlSuggestions } =
       parseSuggestedQuestions(answer)
@@ -499,36 +499,6 @@ async function emptyPersonalResponse(
     query_route: 'sql' as const,
   }
   return ctx
-}
-
-// 程式化格式化 fallback（LLM 組裝失敗時使用）
-const ROUTE_TYPE_ZH: Record<string, string> = {
-  sport: '運攀',
-  trad: '傳攀',
-  boulder: '抱石',
-  mixed: '混合攀登',
-}
-function formatFallback(query: string, rows: Record<string, unknown>[], template: string): string {
-  if (rows.length === 0) return '找不到符合條件的資料。'
-
-  // 計數模板
-  if (template === 'COUNT_ROUTES_AT_CRAG') {
-    const count = (rows[0] as { count?: number })?.count ?? rows.length
-    return `共有 ${count} 條路線。`
-  }
-
-  // 清單模板：格式化為 markdown 列表
-  const lines = rows.map((r) => {
-    const name = r.name as string
-    const grade = r.grade as string | null
-    const type = ROUTE_TYPE_ZH[(r.route_type as string) ?? ''] ?? ''
-    const parts = [name]
-    if (grade) parts.push(`(${grade})`)
-    if (type) parts.push(`(${type})`)
-    return `- ${parts.join(' ')}`
-  })
-
-  return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
 }
 
 // Fallback：回復為 complex，讓 pipeline 繼續走 RAG

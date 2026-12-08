@@ -1,6 +1,7 @@
 import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import { formatSqlFallback } from '../../../core/documents'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { GraphState } from '../state'
 
@@ -151,7 +152,7 @@ async function handleSqlPath(
         thinking: false,
         maxTokens: assemblyMaxTokens,
       })
-      answer = llmResult.content || formatFallback(query, result.rows, template)
+      answer = llmResult.content || formatSqlFallback(result.rows, template)
       if (llmResult.usage) {
         tokenBreakdownUpdate = {
           text_to_sql: {
@@ -174,7 +175,7 @@ async function handleSqlPath(
         }
       }
     } else {
-      answer = formatFallback(query, result.rows, template)
+      answer = formatSqlFallback(result.rows, template)
       const estP = Math.ceil(assemblyPrompt.length / 2)
       const estC = Math.ceil(answer.length / 2)
       tokenBreakdownUpdate = {
@@ -519,36 +520,6 @@ async function handleEmptyPersonalResponse(
     },
     trace: traceUpdate,
   }
-}
-
-// 程式化格式化 fallback（LLM 組裝失敗時使用）
-const ROUTE_TYPE_ZH: Record<string, string> = {
-  sport: '運攀',
-  trad: '傳攀',
-  boulder: '抱石',
-  mixed: '混合攀登',
-}
-function formatFallback(query: string, rows: Record<string, unknown>[], template: string): string {
-  if (rows.length === 0) return '找不到符合條件的資料。'
-
-  // 計數模板
-  if (template === 'COUNT_ROUTES_AT_CRAG') {
-    const count = (rows[0] as { count?: number })?.count ?? rows.length
-    return `共有 ${count} 條路線。`
-  }
-
-  // 清單模板：格式化為 markdown 列表
-  const lines = rows.map((r) => {
-    const name = r.name as string
-    const grade = r.grade as string | null
-    const type = ROUTE_TYPE_ZH[(r.route_type as string) ?? ''] ?? ''
-    const parts = [name]
-    if (grade) parts.push(`(${grade})`)
-    if (type) parts.push(`(${type})`)
-    return `- ${parts.join(' ')}`
-  })
-
-  return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
 }
 
 // Fallback：回復為 complex，讓 pipeline 繼續走 RAG

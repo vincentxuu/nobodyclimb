@@ -18,35 +18,88 @@ import { detectUnknownPlace } from './unknown-place-guard'
 export const PERSONAL_QUERY_PATTERN =
   /我.{0,6}(爬過|完攀|攀了|爬了|評了)|我(有幾條|的路線|的紀錄|的完攀|最高|最難)/
 
-const SQL_COUNT_PATTERN = /有幾條|幾條路線|多少條|共有幾/
+const SQL_COUNT_PATTERN = /有幾條|幾條路線|多少條|共有幾|路線數量|路線數|數量統計/
 const SQL_LIST_PATTERN = /有哪些.*路線|列出.*路線|有什麼.*路線|路線有哪些|路線有什麼/
+/** 跨岩場統計（「各岩場」「每個岩場」「哪個岩場最多」）→ 不綁單一岩場，改用 RANK_CRAGS_BY_ROUTES */
+const CROSS_CRAG_PATTERN =
+  /各(個)?岩場|每(一)?個岩場|所有岩場|哪(一)?個岩場.*(最多|最少)|岩場.*排名/
+const CROSS_CRAG_STAT_PATTERN = /幾條|多少|數量|統計|最多|最少|排名/
+const GRADE_DISTRIBUTION_PATTERN = /各難度|難度分佈|難度分布|每個難度/
 
 /** 推薦/類似意圖偵測 */
 export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下一條|下一個|suggest/i
+
+/** 從 query 擷取難度 / 類型條件；「5.11 以上」→ grade_min、「5.10 以下」→ grade_max */
+function extractRouteFilters(query: string): Record<string, unknown> {
+  const params: Record<string, unknown> = {}
+  const gradeMatch = query.match(/(5\.\d+[a-d]?)\s*\+?\s*(含|及|或)?(以上|以下)?/i)
+  if (gradeMatch) {
+    const grade = gradeMatch[1].toLowerCase()
+    if (gradeMatch[3] === '以上') params.grade_min = grade
+    else if (gradeMatch[3] === '以下') params.grade_max = grade
+    else params.grade = grade
+  }
+  if (/運攀|sport/i.test(query)) params.route_type = 'sport'
+  else if (/傳攀|trad/i.test(query)) params.route_type = 'trad'
+  else if (/抱石|boulder/i.test(query)) params.route_type = 'boulder'
+  return params
+}
 
 /** 從 query + 岩場名稱推斷 SQL 模板（regex 安全網） */
 export function inferSqlQuery(
   query: string,
   cragNames: string[]
 ): { template: string; params: Record<string, unknown> } | null {
+  const sorted = [...cragNames].sort((a, b) => b.length - a.length)
+  const cragName = sorted.find((name) => query.includes(name))
+
+  // 跨岩場統計：「各岩場 5.11 以上的路線數量統計」
+  if (!cragName && CROSS_CRAG_PATTERN.test(query) && CROSS_CRAG_STAT_PATTERN.test(query)) {
+    return {
+      template: 'RANK_CRAGS_BY_ROUTES',
+      params: { ...extractRouteFilters(query), limit: 20 },
+    }
+  }
+
   const isCount = SQL_COUNT_PATTERN.test(query)
   const isList = SQL_LIST_PATTERN.test(query)
   if (!isCount && !isList) return null
-
-  const sorted = [...cragNames].sort((a, b) => b.length - a.length)
-  const cragName = sorted.find((name) => query.includes(name))
   if (!cragName) return null
 
-  const params: Record<string, unknown> = { crag_name: cragName }
-  const gradeMatch = query.match(/5\.\d+[a-d]?/)
-  if (gradeMatch) params.grade = gradeMatch[0]
-  if (/運攀|sport/i.test(query)) params.route_type = 'sport'
-  else if (/傳攀|trad/i.test(query)) params.route_type = 'trad'
-  else if (/抱石|boulder/i.test(query)) params.route_type = 'boulder'
+  const params: Record<string, unknown> = { crag_name: cragName, ...extractRouteFilters(query) }
 
+  if (isCount && GRADE_DISTRIBUTION_PATTERN.test(query))
+    return { template: 'GRADE_DISTRIBUTION', params }
   if (isCount) return { template: 'COUNT_ROUTES_AT_CRAG', params }
-  if (!params.grade && !params.route_type) return { template: 'GRADE_DISTRIBUTION', params }
+  if (!params.grade && !params.grade_min && !params.grade_max && !params.route_type)
+    return { template: 'GRADE_DISTRIBUTION', params }
   return { template: 'LIST_ROUTES_BY_CRITERIA', params }
+}
+
+/** 需要單一岩場的模板：LLM 對跨岩場問題選了這些模板時，缺 crag 會直接失敗退回 RAG */
+const SINGLE_CRAG_TEMPLATES = new Set([
+  'COUNT_ROUTES_AT_CRAG',
+  'GRADE_DISTRIBUTION',
+  'ROUTE_TYPE_DISTRIBUTION',
+  'LIST_ROUTES_BY_CRITERIA',
+  'LIST_ROUTES_AT_GRADE',
+])
+
+/**
+ * 校正 LLM 選的 SQL 模板：跨岩場統計問題卻選了單一岩場模板（如 GRADE_DISTRIBUTION 沒有 crag_name），
+ * 改用 regex 推斷的 RANK_CRAGS_BY_ROUTES；其餘情況維持 LLM 的選擇。
+ */
+export function correctSqlTemplate(
+  query: string,
+  cragNames: string[],
+  template: string | undefined,
+  params: Record<string, unknown> | undefined
+): { template: string; params: Record<string, unknown> } | null {
+  if (template && !SINGLE_CRAG_TEMPLATES.has(template)) return null
+  if (params?.crag_name || params?.crag_id) return null
+  const inferred = inferSqlQuery(query, cragNames)
+  if (inferred?.template !== 'RANK_CRAGS_BY_ROUTES') return null
+  return inferred
 }
 
 /** 從個人查詢推斷 SQL 模板 */
@@ -199,6 +252,16 @@ export async function parseQuery(
     output.queryType = parsedQuery.query_type ?? 'sql'
     output.sqlTemplate = parsedQuery.template
     output.sqlParams = parsedQuery.params as Record<string, unknown>
+    const corrected = correctSqlTemplate(query, cragNames, parsedQuery.template, output.sqlParams)
+    if (corrected) {
+      output.queryType = 'sql'
+      output.sqlTemplate = corrected.template
+      output.sqlParams = corrected.params
+      output.trace.query_parsing = {
+        ...output.trace.query_parsing,
+        sql_template_corrected: { from: parsedQuery.template ?? null, to: corrected.template },
+      }
+    }
     output.clarificationType = parsedQuery.clarification_type
     output.effectiveLlmModel = config.lightweight_model
   } else if (parsedQuery?.tool === 'hybrid') {

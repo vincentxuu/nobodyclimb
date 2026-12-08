@@ -46,6 +46,99 @@ const ASCENT_TYPE_MAP: Record<string, string> = {
   重複: 'repeat',
 }
 
+// ========================================
+// YDS 難度比較（數值感知）
+// ========================================
+// routes.grade 是 TEXT（如 5.9、5.10a、5.11d/5.12a、5.??、V5），直接用字串比較會出錯：
+// '5.9' >= '5.11' 在字典序成立，「5.11 以上」會把 5.6～5.9 全算進去。
+// 這裡把「5.」後面的數字取出成整數比大小，再用字尾字母（a-d）比同級內的高低。
+
+const YDS_GRADE_PATTERN = /^5\.(\d+)([a-d])?$/
+
+// 解析 YDS 難度字串，失敗回傳 null（如 'V5'、'5.??'）
+export function parseYdsGrade(grade: string): { major: number; letter?: string } | null {
+  const m = grade.trim().toLowerCase().match(YDS_GRADE_PATTERN)
+  if (!m) return null
+  return { major: Number(m[1]), letter: m[2] }
+}
+
+// 將 grade 參數正規化：「5.11以上」「5.11+以上」「>=5.11」→ grade_min；「5.10以下」「<=5.10」→ grade_max
+// 只改寫明確帶「以上 / 以下 / 比較符號」的寫法；DB 裡真實存在的 5.10+ 這類等級維持原樣
+export function normalizeGradeParams(params: Record<string, unknown>): Record<string, unknown> {
+  const grade = params.grade
+  if (typeof grade !== 'string') return params
+  const g = grade.replace(/\s+/g, '').toLowerCase()
+  const min =
+    g.match(/^(?:>=|≥)?(5\.\d+[a-d]?)\+?(?:以上|含以上|及以上|或以上)$/) ??
+    g.match(/^(?:>=|≥)(5\.\d+[a-d]?)$/)
+  if (min) {
+    const { grade: _grade, ...rest } = params
+    return { ...rest, grade_min: rest.grade_min ?? min[1] }
+  }
+  const max =
+    g.match(/^(?:<=|≤)?(5\.\d+[a-d]?)(?:以下|含以下|及以下|或以下)$/) ??
+    g.match(/^(?:<=|≤)(5\.\d+[a-d]?)$/)
+  if (max) {
+    const { grade: _grade, ...rest } = params
+    return { ...rest, grade_max: rest.grade_max ?? max[1] }
+  }
+  return params
+}
+
+// 產生「col 難度 >= / <= 指定難度」的 SQL 片段與 bind 參數；無法解析的難度回傳 null（不加條件）
+// 未帶字母的基礎難度：>= 5.11 含 5.11 全部，<= 5.11 也含 5.11a～5.11d
+// 非 YDS 或未定級（V5、5.??、TBD）一律排除
+export function gradeCompareSql(
+  col: string,
+  op: '>=' | '<=',
+  grade: string
+): { sql: string; binds: unknown[] } | null {
+  const parsed = parseYdsGrade(grade)
+  if (!parsed) return null
+  const major = `CAST(substr(${col}, 3) AS INTEGER)`
+  const isYds = `${col} LIKE '5.%' AND substr(${col}, 3, 1) BETWEEN '0' AND '9'`
+  const letter = `lower(substr(${col}, 3 + length(CAST(${major} AS TEXT)), 1))`
+  const cmp = op === '>=' ? '>' : '<'
+  if (!parsed.letter) return { sql: `(${isYds} AND ${major} ${op} ?)`, binds: [parsed.major] }
+  return {
+    sql: `(${isYds} AND (${major} ${cmp} ? OR (${major} = ? AND ${letter} ${op} ?)))`,
+    binds: [parsed.major, parsed.major, parsed.letter],
+  }
+}
+
+// 依 grade / grade_min / grade_max 產生 WHERE 條件（計數、清單、排名、候選集共用）
+export function buildGradeFilter(
+  col: string,
+  filter: { grade?: string; gradeMin?: string; gradeMax?: string }
+): { sql: string; binds: unknown[] } {
+  const clauses: string[] = []
+  const binds: unknown[] = []
+  const push = (frag: { sql: string; binds: unknown[] } | null) => {
+    if (!frag) return
+    clauses.push(frag.sql)
+    binds.push(...frag.binds)
+  }
+  const { grade, gradeMin, gradeMax } = filter
+  if (grade && grade.includes('-')) {
+    // 範圍（如 "5.10-5.12"）
+    const [min, max] = grade.split('-')
+    push(gradeCompareSql(col, '>=', min.trim()))
+    push(gradeCompareSql(col, '<=', max.trim()))
+  } else if (grade && /^5\.\d+$/.test(grade)) {
+    // 基礎難度（如 "5.10"）→ LIKE 前綴匹配 5.10/5.10a/5.10b/...
+    clauses.push(`${col} LIKE ?`)
+    binds.push(`${grade}%`)
+  } else if (grade) {
+    // 精確難度（如 "5.10a"）
+    clauses.push(`${col} = ?`)
+    binds.push(grade)
+  } else {
+    if (gradeMin) push(gradeCompareSql(col, '>=', gradeMin))
+    if (gradeMax) push(gradeCompareSql(col, '<=', gradeMax))
+  }
+  return { sql: clauses.map((c) => ` AND ${c}`).join(''), binds }
+}
+
 // 支援的模板清單
 const SUPPORTED_TEMPLATES = [
   'COUNT_ROUTES_AT_CRAG',
@@ -117,6 +210,8 @@ export class TextToSqlService {
       throw new SqlExecutionError(`不支援的 SQL 模板：${template}`)
     }
 
+    params = normalizeGradeParams(params)
+
     try {
       switch (template) {
         case 'COUNT_ROUTES_AT_CRAG':
@@ -169,6 +264,7 @@ export class TextToSqlService {
     params: Record<string, unknown>,
     excluded_ids?: string[]
   ): Promise<Record<string, unknown>[]> {
+    params = normalizeGradeParams(params)
     try {
       const cragId = params.crag_id as string | undefined
       const grade = params.grade as string | undefined
@@ -184,26 +280,9 @@ export class TextToSqlService {
         sql += ' AND r.crag_id = ?'
         binds.push(cragId)
       }
-      if (grade && grade.includes('-')) {
-        const [min, max] = grade.split('-')
-        sql += ' AND r.grade >= ? AND r.grade <= ?'
-        binds.push(min.trim(), max.trim())
-      } else if (grade && this.isBaseGrade(grade)) {
-        sql += ' AND r.grade LIKE ?'
-        binds.push(`${grade}%`)
-      } else if (grade) {
-        sql += ' AND r.grade = ?'
-        binds.push(grade)
-      } else {
-        if (gradeMin) {
-          sql += ' AND r.grade >= ?'
-          binds.push(gradeMin)
-        }
-        if (gradeMax) {
-          sql += ' AND r.grade <= ?'
-          binds.push(gradeMax)
-        }
-      }
+      const gradeFilter = buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
+      sql += gradeFilter.sql
+      binds.push(...gradeFilter.binds)
       if (routeType) {
         sql += ' AND r.route_type = ?'
         binds.push(routeType)
@@ -290,9 +369,26 @@ export class TextToSqlService {
     params: Record<string, unknown>
   ): Promise<Record<string, unknown>[]> {
     const cragId = this.requireParam(params, 'crag_id')
+    // 「墾丁有幾條 5.12」「龍洞有幾條 5.11 以上的運攀」要套用難度 / 類型條件，否則會回岩場總數
+    const routeType = this.normalizeRouteType(params.route_type as string | undefined)
+    const gradeFilter = buildGradeFilter('r.grade', {
+      grade: params.grade as string | undefined,
+      gradeMin: params.grade_min as string | undefined,
+      gradeMax: params.grade_max as string | undefined,
+    })
+    let sql =
+      'SELECT c.name as crag_name, COUNT(r.id) as count FROM crags c LEFT JOIN routes r ON r.crag_id = c.id'
+    sql += gradeFilter.sql
+    const binds: unknown[] = [...gradeFilter.binds]
+    if (routeType) {
+      sql += ' AND r.route_type = ?'
+      binds.push(routeType)
+    }
+    sql += ' WHERE c.id = ? GROUP BY c.id'
+    binds.push(cragId)
     const result = await this.db
-      .prepare('SELECT COUNT(*) as count FROM routes WHERE crag_id = ?')
-      .bind(cragId)
+      .prepare(sql)
+      .bind(...binds)
       .all<Record<string, unknown>>()
     return result.results || []
   }
@@ -311,30 +407,9 @@ export class TextToSqlService {
       'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name, a.name as area_name FROM routes r JOIN crags c ON r.crag_id = c.id LEFT JOIN areas a ON r.area_id = a.id WHERE r.crag_id = ?'
     const binds: unknown[] = [cragId]
 
-    // 處理 grade 篩選
-    if (grade && grade.includes('-')) {
-      // 範圍（如 "5.10-5.12"）
-      const [min, max] = grade.split('-')
-      sql += ' AND r.grade >= ? AND r.grade <= ?'
-      binds.push(min.trim(), max.trim())
-    } else if (grade && this.isBaseGrade(grade)) {
-      // 基礎難度（如 "5.10"）→ LIKE 前綴匹配 5.10/5.10a/5.10b/...
-      sql += ' AND r.grade LIKE ?'
-      binds.push(`${grade}%`)
-    } else if (grade) {
-      // 精確難度（如 "5.10a"）
-      sql += ' AND r.grade = ?'
-      binds.push(grade)
-    } else {
-      if (gradeMin) {
-        sql += ' AND r.grade >= ?'
-        binds.push(gradeMin)
-      }
-      if (gradeMax) {
-        sql += ' AND r.grade <= ?'
-        binds.push(gradeMax)
-      }
-    }
+    const gradeFilter = buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
+    sql += gradeFilter.sql
+    binds.push(...gradeFilter.binds)
     if (routeType) {
       sql += ' AND r.route_type = ?'
       binds.push(routeType)
@@ -410,11 +485,26 @@ export class TextToSqlService {
     params: Record<string, unknown>
   ): Promise<Record<string, unknown>[]> {
     const limit = this.safeLimit(params, 'limit', 5, 20)
+    // 「各岩場 5.11 以上的路線數量」：難度 / 類型條件放在 JOIN ON，沒有符合路線的岩場仍列出 0
+    const routeType = this.normalizeRouteType(params.route_type as string | undefined)
+    const gradeFilter = buildGradeFilter('r.grade', {
+      grade: params.grade as string | undefined,
+      gradeMin: params.grade_min as string | undefined,
+      gradeMax: params.grade_max as string | undefined,
+    })
+    let sql =
+      'SELECT c.name, c.region, COUNT(r.id) as route_count FROM crags c LEFT JOIN routes r ON c.id = r.crag_id'
+    sql += gradeFilter.sql
+    const binds: unknown[] = [...gradeFilter.binds]
+    if (routeType) {
+      sql += ' AND r.route_type = ?'
+      binds.push(routeType)
+    }
+    sql += ' GROUP BY c.id ORDER BY route_count DESC LIMIT ?'
+    binds.push(limit)
     const result = await this.db
-      .prepare(
-        'SELECT c.name, c.region, COUNT(r.id) as route_count FROM crags c LEFT JOIN routes r ON c.id = r.crag_id GROUP BY c.id ORDER BY route_count DESC LIMIT ?'
-      )
-      .bind(limit)
+      .prepare(sql)
+      .bind(...binds)
       .all<Record<string, unknown>>()
     return result.results || []
   }

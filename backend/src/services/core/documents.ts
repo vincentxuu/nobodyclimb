@@ -112,8 +112,68 @@ export function formatRouteForLLM(doc: AIDocument, videoUrl?: string): string {
 // 將 SQL 查詢單行結果格式化為與 pipeline/agent 共用的一段式描述
 // 輸入為 TextToSqlService 回傳的單筆路線資料（純物件，非 AIDocument）
 // 格式：◯ 路線名稱，難度等級：5.10a，類型：運攀，岩場：龍洞，路線長度：22m。描述。
+// 非路線欄位（計數、排名、分佈、岩場資訊、首攀、影片、個人完攀）不在路線摘要內，
+// 必須另外附上，否則 { count: 616 } 會被格式化成只剩「。」，LLM 只能照 prompt 範例或自己猜數字。
+const SQL_ROUTE_SUMMARY_KEYS = new Set([
+  'name',
+  'title',
+  'grade',
+  'grade_numeric',
+  'route_type',
+  'crag_name',
+  'area_name',
+  'height',
+  'route_length',
+  'description',
+])
+// 內部 id 不給 LLM（來源卡片另外處理）
+const SQL_HIDDEN_KEYS = new Set([
+  'id',
+  'crag_id',
+  'route_id',
+  'user_id',
+  'area_id',
+  'thumbnail_url',
+])
+const SQL_FIELD_LABELS: Record<string, string> = {
+  count: '數量',
+  total: '總數',
+  route_count: '路線數量',
+  area_count: '區域數量',
+  video_count: '影片數量',
+  bolt_count: 'bolt 數',
+  first_ascent: '首攀',
+  region: '地區',
+  climbing_types: '攀登類型',
+  difficulty_range: '難度範圍',
+  rock_type: '岩質',
+  best_seasons: '最佳季節',
+  access_info: '交通',
+  ascent_type: '完攀方式',
+  ascent_date: '完攀日期',
+  rating: '評分',
+  highest_grade: '最高難度',
+}
+
+function formatSqlExtraField(key: string, value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null
+  // GRADE_DISTRIBUTION 的 _summary / _ungraded 本身就是完整句子
+  if (key.startsWith('_')) return String(value)
+  if (key === 'youtube_id') return `影片連結：https://youtube.com/watch?v=${value}`
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return `${SQL_FIELD_LABELS[key] ?? key}：${text}`
+}
+
 export function formatSqlRowForLLM(row: Record<string, unknown>): string {
-  return formatRouteSummary(row)
+  const summary = formatRouteSummary(row)
+  const extras = Object.entries(row)
+    .filter(([key]) => !SQL_ROUTE_SUMMARY_KEYS.has(key) && !SQL_HIDDEN_KEYS.has(key))
+    .map(([key, value]) => formatSqlExtraField(key, value))
+    .filter((part): part is string => part !== null)
+  if (extras.length === 0) return summary
+  // formatRouteSummary 一律以「。」結尾；沒有路線欄位時只會是「。」
+  const head = summary.endsWith('。') ? summary.slice(0, -1) : summary
+  return [head, ...extras].filter(Boolean).join('，') + '。'
 }
 
 // 依文件類型建立 URL
@@ -201,4 +261,53 @@ export function normalizeResponseFormat(answer: string): string {
   result = result.replace(/\n{3,}/g, '\n\n')
 
   return result.trim()
+}
+
+// SQL 路徑的程式化回答（組答案 LLM 逾時、回空字串或無 LLM provider 時使用）
+// 依模板輸出：計數→一句話、排名/分佈→逐項數量、清單→路線列表；其餘逐筆列出欄位
+export function formatSqlFallback(rows: Record<string, unknown>[], template: string): string {
+  if (rows.length === 0) return '找不到符合條件的資料。'
+  const first = rows[0]
+
+  if (template === 'COUNT_ROUTES_AT_CRAG' || template === 'MY_ASCENT_COUNT') {
+    const count = Number(first.count ?? 0)
+    if (template === 'MY_ASCENT_COUNT') return `你共完攀了 ${count} 條路線。`
+    const cragName = typeof first.crag_name === 'string' ? first.crag_name : ''
+    return `${cragName}共有 ${count} 條路線。`
+  }
+
+  if (template === 'RANK_CRAGS_BY_ROUTES') {
+    const lines = rows.map((r, i) => `${i + 1}. ${r.name}：${Number(r.route_count ?? 0)} 條`)
+    return `各岩場路線數量：\n\n${lines.join('\n')}`
+  }
+
+  if (template === 'GRADE_DISTRIBUTION') {
+    const notes = rows.filter((r) => r._summary || r._ungraded)
+    const lines = rows.filter((r) => r.grade).map((r) => `- ${r.grade}：${Number(r.count ?? 0)} 條`)
+    const header = notes.map((r) => [r._summary, r._ungraded].filter(Boolean).join('，')).join('，')
+    return [header ? `${header}。` : '', lines.join('\n')].filter(Boolean).join('\n\n')
+  }
+
+  if (template === 'ROUTE_TYPE_DISTRIBUTION' || template === 'MY_ASCENT_BY_TYPE') {
+    const key = template === 'ROUTE_TYPE_DISTRIBUTION' ? 'route_type' : 'ascent_type'
+    const lines = rows.map((r) => {
+      const label =
+        key === 'route_type' ? routeTypeLabel(String(r[key] ?? '')) : String(r[key] ?? '')
+      return `- ${label || '未分類'}：${Number(r.count ?? 0)} 條`
+    })
+    return lines.join('\n')
+  }
+
+  // 路線清單：沿用原本的 markdown 列表
+  if (rows.every((r) => typeof r.name === 'string' && ('grade' in r || 'route_type' in r))) {
+    const lines = rows.map((r) => {
+      const parts = [r.name as string]
+      if (r.grade) parts.push(`(${r.grade})`)
+      if (r.route_type) parts.push(`(${routeTypeLabel(String(r.route_type))})`)
+      return `- ${parts.join(' ')}`
+    })
+    return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
+  }
+
+  return rows.map((r) => `- ${formatSqlRowForLLM(r)}`).join('\n')
 }
