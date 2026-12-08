@@ -20,6 +20,8 @@ import {
 import { buildThinkingParams } from './model-params'
 import type { LLMResponse } from './types'
 
+const TOOL_SELECTION_MAX_TOKENS = 512
+
 // LLM A：解析查詢意圖，選擇搜尋工具與參數
 // 失敗時回傳 null，由呼叫方 fallback 到 regex 方法
 export async function parseQueryWithLLM(
@@ -44,7 +46,13 @@ export async function parseQueryWithLLM(
   try {
     rawResult = (await (env.AI.run as Function)(
       llmModel,
-      { messages: [{ role: 'user', content: prompt }], ...buildThinkingParams(llmModel, false) },
+      {
+        messages: [{ role: 'user', content: prompt }],
+        // 明確設定：不設會套 Workers AI 預設 256，multi_tool 的 steps JSON 會被截斷、
+        // gpt-oss 無法關閉的推理也會把正文擠掉
+        max_tokens: TOOL_SELECTION_MAX_TOKENS,
+        ...buildThinkingParams(llmModel, false),
+      },
       gatewayOptions
     )) as LLMResponse
   } catch {
