@@ -73,6 +73,14 @@ describe('payloads', () => {
     })
   })
 
+  it('dataset item 帶上 forbidden_answer_keywords，方便在 gatelane 對照', () => {
+    const body = buildDatasetItemBody('nobodyclimb-golden', {
+      ...tc,
+      forbidden_answer_keywords: ['觸口'],
+    })
+    expect(body.expectedOutput).toMatchObject({ forbidden_answer_keywords: ['觸口'] })
+  })
+
   it('run item 連結 item id 與 trace id，帶 run 描述與 metadata', () => {
     expect(
       buildRunItemBody(
