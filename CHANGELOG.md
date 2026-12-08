@@ -1,0 +1,63 @@
+# Changelog
+
+本專案的發布紀錄。版本號採 CalVer `vYYYY.M.N`（N 為當月第幾次發布，從 0 起算），流程見 [docs/release-process.md](docs/release-process.md)。
+
+每個版本分「新增／修正／其他」三類；有改 production `ai_config`（模型、prompt、門檻）時另列「設定變更」，寫明 before → after。
+
+## [Unreleased]
+
+<!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
+
+### 新增
+
+- golden 評估把每題記成 gatelane dataset run（`nobodyclimb-golden`），可用 `--run-name` 指定 run 名稱，並在 gatelane 逐題比較兩次評估（a89815b0）
+- golden 評估可用 `--eval-mode pipeline|agent` 強制指定 orchestrator（c24037f7）
+
+### 修正
+
+- 統一解析各模型的回應格式，新模型不再被讀成空字串（b1c2b47b）
+- 所有非生成用途的模型呼叫都關閉 thinking，新推理模型可用於輕量步驟與 judge（4024dc6d）
+- golden 評估取出 `/ai/ask` 回應的 `data` 外層，修正分數全部失敗（03e7be8f）
+- 問到資料庫沒有的地點時不走通識路徑，避免編造路線與難度（#467，d3313567）
+- Langfuse flush 等完所有進行中的 ingestion，避免 judge score 遺失（#468，3adb967d）
+
+### 其他
+
+- 建立正式發布流程：CHANGELOG、CalVer 版本號、prepare-release／release workflow、golden 評估發布閘門、`ai_config` 快照與還原腳本
+
+## 正式發布流程建立前的上線紀錄
+
+以下是導入版本號前、以「merge to prod」PR（develop → main）上線的內容，沒有對應的 tag。
+
+### 2026-12-07（#456、#458、#461、#464）
+
+- 所有 workflow 的 Node 從 20 升到 26，並以 `.nvmrc` 鎖定版本（#456）
+- agent 模式的 Langfuse trace 記錄回答；最後一次 flush 等背景 judge 跑完，避免 span 與分數遺失（#456）
+- 每個 generation 帶開始時間，修正延遲顯示 0ms（#458）
+- judge 結果送成 Langfuse／gatelane score；text-to-sql 組答案的模型呼叫加 timeout（#461）
+- 模型回傳物件時序列化成 JSON，修正 judge 永遠解析失敗（#464）
+
+### 2026-12-06（#451）
+
+- 部落格文章改由部署時同步入庫，不再使用 migration；只在文章變動時同步並加上重試
+- web i18n 訊息檔依模組拆分，只把需要的 namespace 送進 client
+- pipeline／agent／SQL 三種 RAG 模式回覆格式統一
+- 後台新增網站流量報表（Cloudflare、GA4、PostHog、Clarity）
+- production 接上 gatelane，trace 標上 environment
+
+### 2026-10-12（#434）
+
+- AI 聊天支援串流中斷、agent 逐字串流與後端持久化，web／mobile 共用串流流程
+- 補齊 web 日文與英文在地化
+- 新增三語文章 skills 與 PR 品質閘門
+
+### 2026-09-20（#429）
+
+- 追問時帶入上一輪來源並改寫查詢，修正多輪對話失憶；後台新增追問改寫開關
+- 工具呼叫改用原生 tool 訊息格式
+
+### 2026-09-19（#425）
+
+- React Agent：核心架構、7 個 tools、韌性機制與成本追蹤、後台操作面板
+- 攀岩人格測驗系統
+- 全面改用 shadcn/ui 元件

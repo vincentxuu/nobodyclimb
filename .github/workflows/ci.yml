@@ -53,6 +53,16 @@ jobs:
       - run: node scripts/i18n/check-i18n.mjs
       - run: node scripts/i18n/analyze-namespaces.mjs verify
 
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node --test scripts/release/*.test.mjs
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest

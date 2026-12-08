@@ -25,7 +25,11 @@ jobs:
         run: |
           # opened: 只在 body 為空時產生（不覆蓋手寫的）
           # synchronize: 永遠更新（程式碼有改變）
-          if [ "$EVENT" = "opened" ] && [ -n "$BODY" ]; then
+          # 發布 PR 的內容由 prepare-release 產生（含 checklist），不覆寫
+          if [[ "$BODY" == *"<!-- release-pr"* ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "⏭️ Release PR body is managed by prepare-release"
+          elif [ "$EVENT" = "opened" ] && [ -n "$BODY" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "⏭️ PR already has description, skipping initial generation"
           else

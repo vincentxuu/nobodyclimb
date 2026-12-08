@@ -1,0 +1,191 @@
+name: Release
+# 發布 PR merge 進 main 後：依 package.json 版本建立 tag 與 GitHub Release（說明取自 CHANGELOG，
+# 附上發布閘門的 golden-report.json 供下一版比較），等 production 部署完跑冒煙測試；
+# main 有 develop 沒有的 commit（hotfix）時開回合併 PR。流程說明見 docs/release-process.md
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '補建 Release 的版本號（YYYY.M.N）；留空讀 main 的 package.json'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  release:
+    name: Tag & GitHub Release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      created: ${{ steps.version.outputs.create }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION#v}"
+          if [ -z "$version" ]; then
+            version=$(node -p "require('./package.json').version")
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if ! [[ "$version" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]; then
+            echo "::notice::package.json 版本 $version 不是 CalVer，這次上線沒有走 prepare-release，不建立 Release"
+            echo "create=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::notice::v$version 已發布過；這次 push 沒有 bump 版本，不建立新 Release"
+            echo "create=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "create=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build release notes
+        if: steps.version.outputs.create == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          previous=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          {
+            if ! node scripts/release/release.mjs notes "$VERSION"; then
+              echo "::warning::CHANGELOG.md 沒有 v$VERSION 段落，改列 commit" >&2
+              git log --no-merges --pretty='- %s (%h)' "${previous:-HEAD~20}..HEAD"
+            fi
+            echo
+            echo "---"
+            echo
+            if [ -n "$previous" ]; then
+              echo "完整差異：https://github.com/$GITHUB_REPOSITORY/compare/$previous...v$VERSION"
+            fi
+            echo "發布流程與回滾方式：docs/release-process.md"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Fetch release gate report
+        if: steps.version.outputs.create == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # prepare-release 的評估報告（artifact golden-evaluation-report-v<版本>，取最新一份）
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=golden-evaluation-report-v$VERSION&per_page=10" \
+            -q '[.artifacts[] | select(.expired == false)][0].id // empty')
+          if [ -z "$id" ]; then
+            echo "::warning::找不到 v$VERSION 的發布閘門報告，Release 不附 golden-report.json，下一版將無法自動比較"
+            exit 0
+          fi
+          mkdir -p gate
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > gate/report.zip
+          unzip -o -q gate/report.zip -d gate
+          ls -la gate
+
+      - name: Create tag and GitHub Release
+        if: steps.version.outputs.create == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          assets=()
+          if [ -s gate/golden-report.json ]; then assets+=(gate/golden-report.json); fi
+          gh release create "v$VERSION" ${assets[@]+"${assets[@]}"} \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest
+          echo "已建立 Release v$VERSION（${GITHUB_SHA:0:7}）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open back-merge PR (main → develop)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+        run: |
+          git fetch origin develop
+          # 只看非 merge commit：一般發布（develop → main）不會有，hotfix 才會有
+          if [ -z "$(git log --no-merges --oneline origin/develop..HEAD)" ]; then
+            echo "main 沒有 develop 缺少的 commit"
+            exit 0
+          fi
+          if [ -n "$(gh pr list --repo "$GITHUB_REPOSITORY" --base develop --head main --state open --json number -q '.[0].number')" ]; then
+            echo "回合併 PR 已存在"
+            exit 0
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base develop --head main \
+            --title "chore(release): main 回合併到 develop" \
+            --body "main 有 develop 沒有的 commit（通常是 hotfix），合回 develop 避免下次發布把修正蓋掉。見 docs/release-process.md「Hotfix」。" \
+            || echo "::warning::無法自動開回合併 PR（需要 RELEASE_PAT 或允許 Actions 建立 PR），請手動開 main → develop"
+
+  smoke:
+    name: Production smoke test
+    needs: release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Wait for production deploys
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 等這個 commit 觸發的 API 與 Web 部署跑完（最多 25 分鐘）；沒有觸發（路徑沒變）就直接測
+          for _ in $(seq 1 50); do
+            pending=0
+            for wf in deploy-api.yml deploy.yml; do
+              state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --commit "$GITHUB_SHA" \
+                --limit 1 --json status,conclusion \
+                -q 'if length == 0 then "" else (.[0] | "\(.status)/\(.conclusion)") end')
+              case "$state" in
+                "") ;;
+                completed/success) ;;
+                completed/*) echo "::error::$wf 部署失敗（$state），請看回滾步驟"; exit 1 ;;
+                *) pending=1 ;;
+              esac
+            done
+            if [ "$pending" == "0" ]; then
+              echo "部署完成"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::部署超過 25 分鐘沒結束"
+          exit 1
+
+      - name: Web responds
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://nobodyclimb.cc/)
+          if [ "$status" != "200" ]; then
+            echo "::error::https://nobodyclimb.cc/ 回應 HTTP $status"
+            exit 1
+          fi
+          echo "✅ web HTTP 200"
+
+      - name: API health, /ai/ask and gatelane scores
+        env:
+          SMOKE_JWT_TOKEN: ${{ secrets.PROD_SMOKE_JWT_TOKEN }}
+          GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
+          GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+        run: bash scripts/release/smoke-prod.sh https://api.nobodyclimb.cc
