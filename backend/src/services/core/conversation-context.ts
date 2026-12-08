@@ -25,8 +25,14 @@ import { logGeneration } from '../../utils/langfuse'
 import { toTraditionalChinese } from '../../utils/opencc'
 import { withTimeout } from '../../utils/timeout'
 import type { TokenUsageInfo } from '../orchestrators/pipeline/types'
+import {
+  normalizeAIResult,
+  toLangfuseUsage,
+  toTokenUsageInfo,
+  warnIfOutputStarved,
+} from './llm-response'
 import { isContextDependentQuery } from './nlp'
-import { estimateTokens, extractResponseText, type LLMResponse } from './types'
+import type { LLMResponse } from './types'
 
 // 追問常見的指代詞：這些 / 那條 / 其中 / 哪一條 / 上面 / 剛剛 / 它們 / 第二條 ...
 // 指代詞要帶對象才算：「哪個岩場適合新手」「這個週末」「5.11 以上」都是獨立問題，不收 bare 的 哪個／這個／以上
@@ -276,7 +282,9 @@ export async function rewriteFollowUpQuery(
       REWRITE_TIMEOUT_MS,
       'followup-rewrite'
     )
-    const raw = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'followup-rewrite', model)
+    const raw = resultNorm.text
     const rewritten = sanitizeRewrittenQuery(raw, query)
     logGeneration(params.langfuseParent ?? null, {
       name: 'followup-rewrite',
@@ -284,18 +292,10 @@ export async function rewriteFollowUpQuery(
       model,
       input: [{ role: 'user', content: prompt }],
       output: raw,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
     if (!rewritten) return null
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, raw), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
     return { rewritten, usage }
   } catch {
     return null

@@ -2,7 +2,7 @@ import { D1Database } from '@cloudflare/workers-types'
 import { upsertMemory } from '../../repositories/memory'
 import { AI } from '../../types'
 import { toTraditionalChinese } from '../../utils/opencc'
-import { extractResponseText } from '../core/types'
+import { normalizeAIResult, warnIfOutputStarved } from '../core/llm-response'
 
 const LIGHTWEIGHT_MODEL = '@cf/meta/llama-3.1-8b-instruct'
 
@@ -63,7 +63,9 @@ export async function extractMemoriesFromQuery(
       gatewayOptions
     )) as { response?: string }
 
-    const raw = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'memory-extraction', LIGHTWEIGHT_MODEL)
+    const raw = resultNorm.text
     if (!raw) return
 
     // Task 4.3: 解析 LLM 回傳 JSON，跳過解析失敗或 content 為空的項目

@@ -11,7 +11,14 @@ import { buildThinkingParams } from '../orchestrators/ai-graph/providers/cloudfl
 import type { TokenUsageInfo } from '../orchestrators/pipeline/types'
 import toolRegistry from '../orchestrators/tool-registry'
 import { DEFAULT_LIGHTWEIGHT_MODEL } from './config'
-import { estimateTokens, extractResponseText, type LLMResponse } from './types'
+import {
+  normalizeAIResult,
+  streamChunkText,
+  toLangfuseUsage,
+  toTokenUsageInfo,
+  warnIfOutputStarved,
+} from './llm-response'
+import type { LLMResponse } from './types'
 
 // LLM A：解析查詢意圖，選擇搜尋工具與參數
 // 失敗時回傳 null，由呼叫方 fallback 到 regex 方法
@@ -44,24 +51,18 @@ export async function parseQueryWithLLM(
     return { result: null }
   }
 
-  const text = extractResponseText(rawResult)
+  const rawResultNorm = normalizeAIResult(rawResult)
+  warnIfOutputStarved(rawResultNorm, 'tool-selection', llmModel)
+  const text = rawResultNorm.text
   logGeneration(langfuseParent ?? null, {
     name: 'tool-selection',
     startTime: toolSelectionStartedAt,
     model: llmModel,
     input: [{ role: 'user', content: prompt }],
     output: text,
-    usage: rawResult.usage
-      ? {
-          promptTokens: rawResult.usage.prompt_tokens,
-          completionTokens: rawResult.usage.completion_tokens,
-          totalTokens: rawResult.usage.total_tokens,
-        }
-      : undefined,
+    usage: toLangfuseUsage(rawResultNorm.usage),
   })
-  const usage: TokenUsageInfo = rawResult.usage
-    ? { ...rawResult.usage, estimated: false }
-    : { ...estimateTokens(prompt, text), estimated: true }
+  const usage: TokenUsageInfo = toTokenUsageInfo(rawResultNorm, prompt)
 
   try {
     const jsonText = text
@@ -138,24 +139,18 @@ export async function generateHyDE(
       gatewayOptions
     )) as LLMResponse
 
-    const doc = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'hyde', llmModel)
+    const doc = resultNorm.text
     logGeneration(langfuseParent ?? null, {
       name: 'hyde',
       startTime: hydeStartedAt,
       model: llmModel,
       input: [{ role: 'user', content: prompt }],
       output: doc,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, doc), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
     return { doc, usage }
   } catch {
     return { doc: '' }
@@ -182,29 +177,23 @@ export async function generateMultipleQueries(
       { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
       gatewayOptions
     )) as LLMResponse
-    const text = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'multi-query', model)
+    const text = resultNorm.text
     logGeneration(langfuseParent ?? null, {
       name: 'multi-query',
       startTime: multiQueryStartedAt,
       model,
       input: [{ role: 'user', content: prompt }],
       output: text,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
     const queries = text
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l.length > 0)
       .slice(0, count)
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, text), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
     return { queries, usage }
   } catch {
     return { queries: [] }
@@ -252,13 +241,13 @@ export async function streamLLMGeneration(
         const payload = line.slice(6).trim()
         if (payload === '[DONE]') break
         try {
-          const parsed = JSON.parse(payload) as { response?: string }
-          if (!parsed.response) continue
+          const token = streamChunkText(JSON.parse(payload))
+          if (!token) continue
 
-          fullText += parsed.response
+          fullText += token
           if (suggestionsStarted) continue
 
-          slideBuffer += parsed.response
+          slideBuffer += token
           const markerIdx = slideBuffer.indexOf(MARKER)
           if (markerIdx !== -1) {
             const beforeMarker = slideBuffer.slice(0, markerIdx)
@@ -399,7 +388,9 @@ export async function runJudge(
     }) as Promise<LLMResponse>
 
     const judgeResult = await Promise.race([judgePromise, timeoutPromise])
-    const rawResponse = extractResponseText(judgeResult)
+    const judgeResultNorm = normalizeAIResult(judgeResult)
+    warnIfOutputStarved(judgeResultNorm, 'judge', model)
+    const rawResponse = judgeResultNorm.text
     const scores = parseJudgeResponse(rawResponse)
     logGeneration(langfuseParent ?? null, {
       name: 'judge',
@@ -410,13 +401,7 @@ export async function runJudge(
         { role: 'user', content: judgePrompt },
       ],
       output: rawResponse,
-      usage: judgeResult.usage
-        ? {
-            promptTokens: judgeResult.usage.prompt_tokens,
-            completionTokens: judgeResult.usage.completion_tokens,
-            totalTokens: judgeResult.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(judgeResultNorm.usage),
     })
     // 只有 judge 成功回應才送 score；timeout / 錯誤走下面的 catch，不送
     logJudgeScores(
@@ -424,9 +409,7 @@ export async function runJudge(
       { ...scores, rawResponse },
       { model, namePrefix: scoreNamePrefix }
     )
-    const usage: TokenUsageInfo = judgeResult.usage
-      ? { ...judgeResult.usage, estimated: false }
-      : { ...estimateTokens(judgePrompt, rawResponse), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(judgeResultNorm, judgePrompt)
     return {
       ...scores,
       rawResponse,
