@@ -17,6 +17,7 @@ export interface GoldenCaseLike {
   ci?: boolean
   expected_tool?: string
   expected_answer_keywords?: string[]
+  forbidden_answer_keywords?: string[]
   expected_filters?: Record<string, string>
   expected_min_results?: number
   expected_source_ids?: string[]
@@ -63,6 +64,7 @@ export function buildDatasetItemBody(datasetName: string, tc: GoldenCaseLike) {
   const expectedKeys = [
     'expected_tool',
     'expected_answer_keywords',
+    'forbidden_answer_keywords',
     'ground_truth_answer',
     'expected_filters',
     'expected_source_ids',

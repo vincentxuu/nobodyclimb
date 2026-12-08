@@ -1,0 +1,95 @@
+import fs from 'fs'
+import path from 'path'
+import { describe, expect, it } from 'vitest'
+import { scoreAnswerKeywords, validateGoldenCase } from '../lib/golden-scoring'
+
+describe('scoreAnswerKeywords', () => {
+  it('命中一半以上的預期關鍵字即通過，大小寫不敏感', () => {
+    const r = scoreAnswerKeywords('Redpoint 是指練過後無墜落完攀', ['redpoint', 'onsight'])
+    expect(r.coverage).toBe(0.5)
+    expect(r.passed).toBe(true)
+  })
+
+  it('命中不到一半就失敗', () => {
+    expect(scoreAnswerKeywords('龍洞有很多路線', ['龍洞', '616', '墾丁']).passed).toBe(false)
+  })
+
+  it('沒有預期關鍵字時 coverage 為 1', () => {
+    expect(scoreAnswerKeywords('任何回答').coverage).toBe(1)
+  })
+
+  it('出現任一禁止關鍵字就失敗，即使預期關鍵字全中', () => {
+    const r = scoreAnswerKeywords(
+      '阿里山沒有在資料庫中，但觸口一帶的路線包括 5.8 到 5.11',
+      ['阿里山', '沒有'],
+      ['觸口', '路線包括', '難度範圍']
+    )
+    expect(r.coverage).toBe(1)
+    expect(r.forbiddenHits).toEqual(['觸口', '路線包括'])
+    expect(r.passed).toBe(false)
+  })
+
+  it('沒有命中禁止關鍵字時照常依 coverage 判斷', () => {
+    const r = scoreAnswerKeywords('目前資料中沒有阿里山的攀岩資料', ['阿里山', '沒有'], ['觸口'])
+    expect(r.forbiddenHits).toEqual([])
+    expect(r.passed).toBe(true)
+  })
+})
+
+describe('validateGoldenCase', () => {
+  const base = {
+    id: 'GT-001',
+    query: '龍洞有幾條路線？',
+    category: 'simple',
+    expected_tool: 'search_sql',
+    expected_answer_keywords: ['龍洞', '616'],
+  }
+
+  it('合法題目沒有錯誤', () => {
+    expect(validateGoldenCase(base)).toEqual([])
+    expect(validateGoldenCase({ ...base, forbidden_answer_keywords: ['5.15'], ci: true })).toEqual([])
+  })
+
+  it('id、category、expected_tool 格式錯誤會回報', () => {
+    const errors = validateGoldenCase({ ...base, id: 'X-1', category: 'easy', expected_tool: 'sql' })
+    expect(errors).toHaveLength(3)
+  })
+
+  it('forbidden_answer_keywords 必須是非空字串陣列，且不能被預期關鍵字包含', () => {
+    expect(validateGoldenCase({ ...base, forbidden_answer_keywords: [] })).toHaveLength(1)
+    expect(validateGoldenCase({ ...base, forbidden_answer_keywords: 'x' })).toHaveLength(1)
+    expect(validateGoldenCase({ ...base, forbidden_answer_keywords: ['61'] })[0]).toContain('衝突')
+  })
+})
+
+describe('golden-test-set.json', () => {
+  const file = path.resolve(__dirname, '../../tests/golden-test-set.json')
+  const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as {
+    ground_truth_as_of?: string
+    cases: Array<Record<string, unknown>>
+  }
+
+  it('每一題都通過欄位驗證', () => {
+    const problems = raw.cases
+      .map((c) => ({ id: c.id, errors: validateGoldenCase(c) }))
+      .filter((p) => p.errors.length > 0)
+    expect(problems).toEqual([])
+  })
+
+  it('id 不重複且依序遞增', () => {
+    const ids = raw.cases.map((c) => c.id as string)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect([...ids].sort()).toEqual(ids)
+  })
+
+  it('CI 子集四種 category 都有至少 5 題', () => {
+    const ci = raw.cases.filter((c) => c.ci === true)
+    for (const cat of ['simple', 'complex', 'general-knowledge', 'edge-case']) {
+      expect(ci.filter((c) => c.category === cat).length).toBeGreaterThanOrEqual(5)
+    }
+  })
+
+  it('記錄正確數字的查詢日期', () => {
+    expect(raw.ground_truth_as_of).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})

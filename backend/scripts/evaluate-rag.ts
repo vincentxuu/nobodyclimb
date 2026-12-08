@@ -22,6 +22,7 @@ import fs from 'fs'
 import path from 'path'
 import { DatasetRunRecorder } from './lib/langfuse-dataset-run'
 import { unwrapAskResponse } from './lib/ask-response'
+import { scoreAnswerKeywords, validateGoldenCase } from './lib/golden-scoring'
 
 // =============================================
 // Types
@@ -33,6 +34,8 @@ interface GoldenTestCase {
   category: 'simple' | 'complex' | 'general-knowledge' | 'edge-case'
   expected_tool: string
   expected_answer_keywords: string[]
+  /** 回答出現任一個即判失敗（抓編造答案）；選填 */
+  forbidden_answer_keywords?: string[]
   ci?: boolean
   expected_filters?: Record<string, string>
   expected_min_results?: number
@@ -324,35 +327,22 @@ async function getQueryLog(
 // Test Set Loading
 // =============================================
 
-const VALID_TOOLS = ['search_routes', 'search_crags', 'general_knowledge', 'search_sql', 'hybrid']
-
 function loadGoldenTestSet(category?: string, ciOnly?: boolean): GoldenTestCase[] {
   const filePath = path.resolve(__dirname, '../tests/golden-test-set.json')
   const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
   let cases: GoldenTestCase[] = raw.cases
 
-  // Validate required fields
-  const invalid = cases.filter((c, i) => {
-    if (!c.id || !c.query || !c.category || !c.expected_tool || !c.expected_answer_keywords) {
+  // Validate fields（規則見 lib/golden-scoring.ts validateGoldenCase）
+  cases = cases.filter((c, i) => {
+    const errors = validateGoldenCase(c as unknown as Record<string, unknown>)
+    if (errors.length > 0) {
       console.warn(
-        `${YELLOW}Warning: Test case at index ${i} missing required fields, skipping${RESET}`
+        `${YELLOW}Warning: ${c.id ?? `index ${i}`} invalid (${errors.join('; ')}), skipping${RESET}`
       )
-      return true
+      return false
     }
-    if (!VALID_TOOLS.includes(c.expected_tool)) {
-      console.warn(
-        `${YELLOW}Warning: ${c.id} has invalid expected_tool '${c.expected_tool}', skipping${RESET}`
-      )
-      return true
-    }
-    return false
+    return true
   })
-  if (invalid.length > 0) {
-    cases = cases.filter(
-      (c) =>
-        c.id && c.query && c.category && c.expected_tool && VALID_TOOLS.includes(c.expected_tool)
-    )
-  }
 
   if (ciOnly) {
     cases = cases.filter((c) => c.ci === true)
@@ -642,6 +632,10 @@ function classifyError(result: TestResult): ErrorClass {
   const toolMatch = result.details.actual_tool === result.details.expected_tool
   if (!toolMatch) return 'tool_miss'
 
+  // 回答出現禁止關鍵字＝編造內容，屬生成錯誤（即使檢索為 0 筆）
+  const forbiddenHits = (result.details.forbidden_hits as string[] | undefined) ?? []
+  if (forbiddenHits.length > 0) return 'generation_miss'
+
   const kwCoverage = (result.details.keyword_coverage as number) ?? 1
   const groundedness = result.details.groundedness_score as number | null
   const candidates = result.details.retrieval_candidates as number | undefined
@@ -775,12 +769,10 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     // Determine pass/fail
     const toolMatch = actualTool === tc.expected_tool
     const keywords = tc.expected_answer_keywords ?? []
-    const keywordHits = keywords.filter((kw) =>
-      answer.toLowerCase().includes(kw.toLowerCase())
-    ).length
-    const keywordCoverage = keywords.length > 0 ? keywordHits / keywords.length : 1
+    const keywordScore = scoreAnswerKeywords(answer, keywords, tc.forbidden_answer_keywords)
+    const keywordCoverage = keywordScore.coverage
 
-    const passed = toolMatch && keywordCoverage >= 0.5
+    const passed = toolMatch && keywordScore.passed
 
     const tokenCount = (traceData?.token_count as number | null) ?? null
 
@@ -794,6 +786,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         actual_tool: actualTool,
         expected_keywords: keywords,
         keyword_coverage: keywordCoverage,
+        ...(tc.forbidden_answer_keywords ? { forbidden_hits: keywordScore.forbiddenHits } : {}),
         expected_filters: tc.expected_filters,
         actual_filters: actualFilters,
         expected_source_ids: tc.expected_source_ids,
