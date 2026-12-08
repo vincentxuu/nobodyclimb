@@ -5,11 +5,15 @@ import { logGeneration } from '../../utils/langfuse'
 import type { PipelineConfig, TokenUsageInfo } from '../orchestrators/pipeline/types'
 import { buildExcerpt, buildUrl, extractTitle, getDocuments } from './documents'
 import { EmbeddingService } from './embedding'
+import {
+  normalizeAIResult,
+  toLangfuseUsage,
+  toTokenUsageInfo,
+  warnIfOutputStarved,
+} from './llm-response'
 import { mergeResults, searchBM25 } from './retrieval'
 import {
   type ExecutionPlan,
-  estimateTokens,
-  extractResponseText,
   type LLMResponse,
   type PlanStep,
   type SearchResult,
@@ -89,24 +93,18 @@ export async function planQuery(
     return { plan: null, failureReason: 'timeout' }
   }
 
-  const text = extractResponseText(rawResult)
+  const rawResultNorm = normalizeAIResult(rawResult)
+  warnIfOutputStarved(rawResultNorm, 'planning', cfg.llm_model)
+  const text = rawResultNorm.text
   logGeneration(langfuseParent ?? null, {
     name: 'planning',
     startTime: planningStartedAt,
     model: cfg.llm_model,
     input: [{ role: 'user', content: prompt }],
     output: text,
-    usage: rawResult?.usage
-      ? {
-          promptTokens: rawResult.usage.prompt_tokens,
-          completionTokens: rawResult.usage.completion_tokens,
-          totalTokens: rawResult.usage.total_tokens,
-        }
-      : undefined,
+    usage: toLangfuseUsage(rawResultNorm.usage),
   })
-  const usage: TokenUsageInfo = rawResult?.usage
-    ? { ...rawResult.usage, estimated: false }
-    : { ...estimateTokens(prompt, text), estimated: true }
+  const usage: TokenUsageInfo = toTokenUsageInfo(rawResultNorm, prompt)
 
   try {
     const jsonText = text
@@ -321,20 +319,16 @@ async function adaptiveReplan(
       ),
     ])
 
-    const text = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'adaptive-replan', cfg.lightweight_model)
+    const text = resultNorm.text
     logGeneration(langfuseParent ?? null, {
       name: 'adaptive-replan',
       startTime: replanStartedAt,
       model: cfg.lightweight_model,
       input: [{ role: 'user', content: prompt }],
       output: text,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
     const jsonText = text
       .replace(/^```(?:json)?\n?/, '')
@@ -535,24 +529,18 @@ export async function synthesize(
     return fallbackSynthesis(stepResults)
   }
 
-  const text = extractResponseText(rawResult)
+  const rawResultNorm = normalizeAIResult(rawResult)
+  warnIfOutputStarved(rawResultNorm, 'synthesis', cfg.llm_model)
+  const text = rawResultNorm.text
   logGeneration(langfuseParent ?? null, {
     name: 'synthesis',
     startTime: synthesisStartedAt,
     model: cfg.llm_model,
     input: [{ role: 'user', content: prompt }],
     output: text,
-    usage: rawResult?.usage
-      ? {
-          promptTokens: rawResult.usage.prompt_tokens,
-          completionTokens: rawResult.usage.completion_tokens,
-          totalTokens: rawResult.usage.total_tokens,
-        }
-      : undefined,
+    usage: toLangfuseUsage(rawResultNorm.usage),
   })
-  const usage: TokenUsageInfo = rawResult?.usage
-    ? { ...rawResult.usage, estimated: false }
-    : { ...estimateTokens(prompt, text), estimated: true }
+  const usage: TokenUsageInfo = toTokenUsageInfo(rawResultNorm, prompt)
 
   if (!text) {
     return { ...fallbackSynthesis(stepResults), usage }

@@ -49,6 +49,10 @@ export async function judgeNode(state: GraphState): Promise<Partial<GraphState>>
           system_prompt_leakage_patterns: pipelineConfig.system_prompt_leakage_patterns,
         },
         judgePromptTemplate: prompts['JUDGE_PROMPT'],
+        // self-reflection 低 groundedness loopBack 後重跑的 judge 評的是重生成回答
+        ...(state.loopBack?.reason === 'low-groundedness'
+          ? { scoreNamePrefix: 'judge.regen' }
+          : {}),
       }
     )
 

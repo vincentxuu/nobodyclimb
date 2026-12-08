@@ -336,7 +336,7 @@ export class IndexingService {
         messages: [{ role: 'user', content: prompt }],
         max_tokens: IndexingService.CONTEXTUAL_MAX_TOKENS[type] ?? 80,
       })
-      return extractResponseText(result as { response?: unknown })
+      return extractResponseText(result)
     } catch {
       return ''
     }

@@ -4,8 +4,14 @@ import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
 import { formatSqlRowForLLM } from '../../../core/documents'
+import {
+  type NormalizedLLMResult,
+  normalizeAIResult,
+  toLangfuseUsage,
+  warnIfOutputStarved,
+} from '../../../core/llm-response'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
-import { LLMResponse, PipelineContext, PipelineStep } from '../types'
+import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
 
 export const textToSqlStep: PipelineStep = {
@@ -165,26 +171,28 @@ async function handleSqlPath(
     const assemblyStartedAt = new Date()
     // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
     // 這裡以 generation_timeout_ms 為上限，逾時改用程式化格式化結果，使用者仍拿得到答案。
-    let llmResult: Partial<LLMResponse>
+    let llmNorm: NormalizedLLMResult
     let assemblyTimedOut = false
     try {
-      llmResult = (await withTimeout(
+      const llmResult = await withTimeout(
         env.AI.run(
           pipelineConfig.lightweight_model,
           { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
           gatewayOptions
-        ) as Promise<LLMResponse>,
+        ) as Promise<unknown>,
         pipelineConfig.generation_timeout_ms,
         'text-to-sql-assembly'
-      )) as LLMResponse
+      )
+      llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'text-to-sql', pipelineConfig.lightweight_model)
     } catch (err) {
       if (!(err instanceof TimeoutError)) throw err
       assemblyTimedOut = true
-      llmResult = {}
+      llmNorm = normalizeAIResult(undefined)
       trace.sql_assembly_timeout = true
     }
 
-    const answer = llmResult.response || formatFallback(query, result.rows, template)
+    const answer = llmNorm.text || formatFallback(query, result.rows, template)
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
     const { answer: cleanedAnswer, suggested_questions: sqlSuggestions } =
       parseSuggestedQuestions(answer)
@@ -194,13 +202,7 @@ async function handleSqlPath(
       model: pipelineConfig.lightweight_model,
       input: [{ role: 'user', content: assemblyPrompt }],
       output: cleanedAnswer,
-      usage: llmResult.usage
-        ? {
-            promptTokens: llmResult.usage.prompt_tokens,
-            completionTokens: llmResult.usage.completion_tokens,
-            totalTokens: llmResult.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(llmNorm.usage),
       ...(assemblyTimedOut
         ? {
             level: 'WARNING' as const,
@@ -214,9 +216,11 @@ async function handleSqlPath(
     })
 
     // 追蹤 token 使用
-    if (llmResult.usage) {
+    if (llmNorm.usage) {
       ctx.tokenBreakdown.text_to_sql = {
-        ...llmResult.usage,
+        prompt_tokens: llmNorm.usage.prompt_tokens,
+        completion_tokens: llmNorm.usage.completion_tokens,
+        total_tokens: llmNorm.usage.total_tokens,
         model: pipelineConfig.lightweight_model,
         estimated: false,
       }
@@ -256,7 +260,7 @@ async function handleSqlPath(
       response: answer,
       sources: [],
       latencyMs: Date.now() - ctx.startTime,
-      tokenCount: totalTokens > 0 ? totalTokens : (llmResult.usage?.total_tokens ?? null),
+      tokenCount: totalTokens > 0 ? totalTokens : (llmNorm.usage?.total_tokens ?? null),
       queryType: 'sql',
       modelUsed: pipelineConfig.lightweight_model,
       retrievalScore: 0,
