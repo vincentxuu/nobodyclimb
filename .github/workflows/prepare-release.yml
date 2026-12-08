@@ -1,0 +1,194 @@
+name: Prepare Release
+# 準備發布：在 develop 上 bump 版本與 CHANGELOG，開／更新 develop → main 的發布 PR，
+# 再對 preview 跑 golden 評估閘門（gatelane run 名稱 = 版本號）並把結果留言到 PR。
+# 流程說明見 docs/release-process.md
+run-name: Prepare release ${{ inputs.version || '(auto)' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本號 YYYY.M.N（不加 v）；留空依日期與既有 tag 自動計算'
+        required: false
+        default: ''
+        type: string
+      eval_mode:
+        description: '評估強制的 orchestrator（default = 依 preview 設定）'
+        required: false
+        default: 'default'
+        type: choice
+        options:
+          - default
+          - pipeline
+          - agent
+      llm_judge:
+        description: '閘門加跑 LLM judge（faithfulness / relevance / correctness）'
+        required: false
+        default: true
+        type: boolean
+      skip_gate:
+        description: '只更新版本與 PR，不跑評估（例如只補 CHANGELOG）'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  prepare:
+    name: Bump version & open release PR
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/develop'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+      pr: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+          # 有 RELEASE_PAT 時用它 push 與開 PR，PR 上的 CI 才會被觸發（GITHUB_TOKEN 建的 PR 不會觸發 workflow）
+          token: ${{ secrets.RELEASE_PAT || github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Wait for preview deploy to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 閘門要評估的是 develop 最新的 preview，部署還在跑就等它（最多 20 分鐘）
+          for _ in $(seq 1 40); do
+            running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-api.yml --branch develop \
+              --limit 10 --json status -q '[.[] | select(.status != "completed")] | length')
+            if [ "$running" == "0" ]; then
+              echo "沒有進行中的 preview 部署"
+              exit 0
+            fi
+            echo "preview 部署進行中（$running 個），30 秒後再看…"
+            sleep 30
+          done
+          echo "::error::preview 部署超過 20 分鐘沒結束"
+          exit 1
+
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          git fetch --tags --force origin main
+          previous=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          version="${INPUT_VERSION#v}"
+          if [ -z "$version" ]; then
+            version=$(node scripts/release/release.mjs next-version)
+          fi
+          if ! [[ "$version" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]; then
+            echo "::error::版本號格式應為 YYYY.M.N，收到 $version"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::tag v$version 已存在"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "版本 v$version（上一版 ${previous:-無}）"
+
+      - name: Bump version and CHANGELOG on develop
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          current=$(node -p "require('./package.json').version")
+          if [ "$current" == "$VERSION" ] && grep -q "^## \[v$VERSION\]" CHANGELOG.md; then
+            echo "develop 已經是 v$VERSION，只更新 PR"
+            exit 0
+          fi
+          node scripts/release/release.mjs bump "$VERSION" --base origin/main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json CHANGELOG.md
+          git commit -m "chore(release): v$VERSION"
+          # develop 期間有新 commit 時 rebase 一次再推
+          git push origin HEAD:develop || { git pull --rebase origin develop && git push origin HEAD:develop; }
+
+      - name: Open or update release PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          node scripts/release/release.mjs pr-body "$VERSION" --previous "$PREVIOUS" --base origin/main --head HEAD > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head develop --state open --json number -q '.[0].number')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --repo "$GITHUB_REPOSITORY" --title "release: v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+          else
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head develop \
+              --title "release: v$VERSION" --body-file "$RUNNER_TEMP/body.md")
+            number="${url##*/}"
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "發布 PR：#$number" >> "$GITHUB_STEP_SUMMARY"
+
+  gate:
+    name: Release gate (golden eval on preview)
+    needs: prepare
+    if: ${{ !inputs.skip_gate }}
+    uses: ./.github/workflows/evaluate-rag.yml
+    with:
+      api_url: 'https://api-preview.nobodyclimb.cc'
+      mode: 'full'
+      run_name: v${{ needs.prepare.outputs.version }}
+      eval_mode: ${{ inputs.eval_mode }}
+      llm_judge: ${{ inputs.llm_judge }}
+      # 沒有上一版（首次發布）時用 auto：找不到 Release 就只記錄這次結果
+      compare_with: ${{ needs.prepare.outputs.previous || 'auto' }}
+    secrets:
+      EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+      GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+      GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
+
+  report:
+    name: Comment gate result on PR
+    needs: [prepare, gate]
+    if: always() && needs.prepare.result == 'success' && needs.gate.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download gate report
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: golden-evaluation-report-v${{ needs.prepare.outputs.version }}
+          path: gate
+
+      - name: Comment on release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RESULT: ${{ needs.gate.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$RESULT" == "success" ]; then icon="✅ 通過"; else icon="❌ 未通過（$RESULT）"; fi
+          {
+            echo "<!-- release-gate -->"
+            echo "### 發布閘門 v$VERSION：$icon"
+            echo
+            echo "評估執行：$RUN_URL"
+            echo
+            if [ -s gate/compare-summary.md ]; then cat gate/compare-summary.md; else echo "（沒有比較結果，請看執行紀錄）"; fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
