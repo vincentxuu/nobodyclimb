@@ -96,6 +96,8 @@ export const TOOL_SELECTION_PROMPT = `你是 NobodyClimb 攀岩平台的查詢�
 - search_sql 信號：「有幾條」「幾條路線」「有哪些路線」「路線有哪些」「列出」「幾顆bolt」「FA是誰」「首攀」「哪個岩場最多」「各難度分佈」「有哪些影片」「我完攀了」「我有幾條rp」「我爬過」「我最高」「我評了幾星」
 - hybrid 信號：「推薦」「建議」且有具體岩場或條件限制
 - search_sql 與 search_routes 的區別：需要精確數字、清單或篩選用 search_sql（如「龍洞有幾條路線」「龍洞有哪些5.11運攀路線」「墾丁有幾條5.12」）；需要語義理解或描述性回答用 search_routes（如「龍洞適合初學者嗎」）
+- 岩場內依難度或類型列路線（如「關子嶺有哪些 5.9 的路線」「龍洞 5.10 到 5.11 的運攀有哪些」「德芙蘭有哪些傳攀路線」）一律用 search_sql，template 用 LIST_ROUTES_BY_CRITERIA；「X 以上」填 grade_min、「X 以下」填 grade_max、「X 到 Y」填 grade_min + grade_max
+- 問題指定岩場區域（已知區域清單中的名稱，如「龍洞鐘塔有哪些路線」）時用 search_routes：SQL 模板無法依區域篩選
 - 若使用 search_sql 或 hybrid 但問題模糊（如「找路線」無具體條件）或缺少必要岩場參數（如「列出 5.11 以上的運攀路線」未指定岩場），設定 query_type 為 clarification-needed
 
 已知岩場（只能從此選取）：{crags}

@@ -6,7 +6,7 @@
       "id": "GT-001",
       "query": "龍洞有哪些 5.10 的路線？",
       "category": "simple",
-      "expected_tool": "search_routes",
+      "expected_tool": "search_sql",
       "expected_answer_keywords": ["龍洞", "5.10"],
       "expected_filters": {
         "location": "龍洞",
@@ -54,7 +54,7 @@
       "id": "GT-006",
       "query": "墾丁有哪些 sport 路線？",
       "category": "simple",
-      "expected_tool": "search_routes",
+      "expected_tool": "search_sql",
       "expected_answer_keywords": ["墾丁", "sport"],
       "expected_filters": {
         "location": "墾丁",
@@ -95,7 +95,7 @@
       "id": "GT-010",
       "query": "龍洞 5.11 以上的路線有哪些？",
       "category": "simple",
-      "expected_tool": "search_routes",
+      "expected_tool": "search_sql",
       "expected_answer_keywords": ["龍洞", "5.11"],
       "expected_filters": {
         "location": "龍洞",
@@ -118,7 +118,7 @@
       "id": "GT-012",
       "query": "壽山有哪些 5.12 的路線？",
       "category": "simple",
-      "expected_tool": "search_routes",
+      "expected_tool": "search_sql",
       "expected_answer_keywords": ["壽山", "5.12"],
       "expected_filters": {
         "location": "壽山",
@@ -190,7 +190,7 @@
       "id": "GT-019",
       "query": "墾丁 5.11 到 5.12 的路線有哪些？",
       "category": "simple",
-      "expected_tool": "search_routes",
+      "expected_tool": "search_sql",
       "expected_answer_keywords": ["墾丁", "5.11"],
       "expected_filters": {
         "location": "墾丁",

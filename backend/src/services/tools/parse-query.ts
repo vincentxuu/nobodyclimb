@@ -29,11 +29,20 @@ const GRADE_DISTRIBUTION_PATTERN = /各難度|難度分佈|難度分布|每個�
 /** 推薦/類似意圖偵測 */
 export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下一條|下一個|suggest/i
 
-/** 從 query 擷取難度 / 類型條件；「5.11 以上」→ grade_min、「5.10 以下」→ grade_max */
+/**
+ * 從 query 擷取難度 / 類型條件；「5.11 以上」→ grade_min、「5.10 以下」→ grade_max、
+ * 「5.11 到 5.12」→ grade_min + grade_max（text-to-sql 以數值比較，基礎難度上限含 a–d）
+ */
 function extractRouteFilters(query: string): Record<string, unknown> {
   const params: Record<string, unknown> = {}
-  const gradeMatch = query.match(/(5\.\d+[a-d]?)\s*\+?\s*(含|及|或)?(以上|以下)?/i)
-  if (gradeMatch) {
+  const rangeMatch = query.match(/(5\.\d+[a-d]?)\s*(?:到|至|~|～|-)\s*(5\.\d+[a-d]?)/i)
+  const gradeMatch = rangeMatch
+    ? null
+    : query.match(/(5\.\d+[a-d]?)\s*\+?\s*(含|及|或)?(以上|以下)?/i)
+  if (rangeMatch) {
+    params.grade_min = rangeMatch[1].toLowerCase()
+    params.grade_max = rangeMatch[2].toLowerCase()
+  } else if (gradeMatch) {
     const grade = gradeMatch[1].toLowerCase()
     if (gradeMatch[3] === '以上') params.grade_min = grade
     else if (gradeMatch[3] === '以下') params.grade_max = grade
@@ -45,10 +54,18 @@ function extractRouteFilters(query: string): Record<string, unknown> {
   return params
 }
 
-/** 從 query + 岩場名稱推斷 SQL 模板（regex 安全網） */
+/**
+ * 從 query + 岩場名稱推斷 SQL 模板（regex 安全網）
+ *
+ * 岩場內依難度 / 類型列路線（「龍洞有哪些 5.10 的路線」）走 SQL：回傳該岩場全部符合條件的路線
+ * （最多 50 條、依難度排序），比 search_routes 的語義搜尋（前 10 筆相近文件）完整且精確。
+ * 問到岩場區域（「龍洞校門口有什麼路線」）的清單不覆寫：SQL 模板沒有區域篩選，
+ * 會退化成整個岩場的難度分佈，交給 search_routes（filter-build 有 area 篩選）。
+ */
 export function inferSqlQuery(
   query: string,
-  cragNames: string[]
+  cragNames: string[],
+  areaNames: string[] = []
 ): { template: string; params: Record<string, unknown> } | null {
   const sorted = [...cragNames].sort((a, b) => b.length - a.length)
   const cragName = sorted.find((name) => query.includes(name))
@@ -65,6 +82,7 @@ export function inferSqlQuery(
   const isList = SQL_LIST_PATTERN.test(query)
   if (!isCount && !isList) return null
   if (!cragName) return null
+  if (!isCount && areaNames.some((name) => name && query.includes(name))) return null
 
   const params: Record<string, unknown> = { crag_name: cragName, ...extractRouteFilters(query) }
 
@@ -303,7 +321,7 @@ export async function parseQuery(
         personal_query_fallback: true,
       }
     } else {
-      const sqlOverride = inferSqlQuery(query, cragNames)
+      const sqlOverride = inferSqlQuery(query, cragNames, areaNames)
       if (sqlOverride) {
         output.queryType = 'sql'
         output.sqlTemplate = sqlOverride.template

@@ -148,4 +148,14 @@ describe('非生成的模型呼叫一律關 thinking', () => {
     await runJudge(env, 'q', 'ctx', 'ans', { model: REASONING_MODEL })
     expect(inputsOf(run).max_tokens).toBe(60)
   })
+
+  // 不設 max_tokens 會套 Workers AI 預設 256：multi_tool 的 steps JSON 被截斷（llama），
+  // gpt-oss 的推理（無法關閉）也會把正文擠掉
+  it('tool-selection 明確設定 max_tokens 512', async () => {
+    for (const model of [REASONING_MODEL, PLAIN_MODEL, '@cf/openai/gpt-oss-20b']) {
+      const { env, run } = fakeEnv({ response: '{"tool":"general_knowledge"}' })
+      await parseQueryWithLLM(env, 'q', model, [], [], [])
+      expect(inputsOf(run).max_tokens, model).toBe(512)
+    }
+  })
 })
