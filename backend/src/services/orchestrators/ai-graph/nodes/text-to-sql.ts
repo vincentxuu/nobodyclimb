@@ -148,6 +148,7 @@ async function handleSqlPath(
     if (state.llmProvider) {
       const llmResult = await state.llmProvider.chat([{ role: 'user', content: assemblyPrompt }], {
         model: pipelineConfig.lightweight_model,
+        thinking: false,
         maxTokens: assemblyMaxTokens,
       })
       answer = llmResult.content || formatFallback(query, result.rows, template)

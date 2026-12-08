@@ -34,6 +34,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
 
       const llmResult = await state.llmProvider!.chat(gkMessages, {
         model: effectiveLlmModel,
+        thinking: false,
         maxTokens: pipelineConfig.max_tokens_gk,
         gatewayOptions: state.gatewayOptions,
       })
@@ -181,6 +182,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
         throw new DOMException('The operation was aborted', 'AbortError')
       const streamResult = await state.llmProvider!.streamChat(llmMessages, {
         model: effectiveLlmModel,
+        thinking: false,
         maxTokens: pipelineConfig.max_tokens_generation,
         gatewayOptions: state.gatewayOptions,
         onToken: state.onToken,
@@ -191,6 +193,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
     } else {
       const llmResult = await state.llmProvider!.chat(llmMessages, {
         model: effectiveLlmModel,
+        thinking: false,
         maxTokens: pipelineConfig.max_tokens_generation,
         gatewayOptions: state.gatewayOptions,
       })

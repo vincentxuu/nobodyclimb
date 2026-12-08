@@ -256,7 +256,13 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
           { role: 'system', content: '你是攀岩知識專家，用繁體中文簡潔回答攀岩相關問題。' },
           { role: 'user', content: query },
         ],
-        { model: models.hyde.model, maxTokens: 512, temperature: 0.3 }
+        {
+          model: models.hyde.model,
+          maxTokens: 512,
+          temperature: 0.3,
+          // 預設關 thinking，admin 可在 agent_models 設 thinking: true 重新開啟
+          thinking: models.hyde.thinking ?? false,
+        }
       )
       const answer = await runPostLoopGuards(response.content, query, env, models)
       const tracker = new DefaultTokenTracker()

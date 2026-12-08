@@ -7,7 +7,6 @@ import {
 } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
 import { logGeneration, logJudgeScores } from '../../utils/langfuse'
-import { buildThinkingParams } from '../orchestrators/ai-graph/providers/cloudflare'
 import type { TokenUsageInfo } from '../orchestrators/pipeline/types'
 import toolRegistry from '../orchestrators/tool-registry'
 import { DEFAULT_LIGHTWEIGHT_MODEL } from './config'
@@ -18,6 +17,7 @@ import {
   toTokenUsageInfo,
   warnIfOutputStarved,
 } from './llm-response'
+import { buildThinkingParams } from './model-params'
 import type { LLMResponse } from './types'
 
 // LLM A：解析查詢意圖，選擇搜尋工具與參數
@@ -42,9 +42,9 @@ export async function parseQueryWithLLM(
   let rawResult: LLMResponse | undefined
   const toolSelectionStartedAt = new Date()
   try {
-    rawResult = (await env.AI.run(
+    rawResult = (await (env.AI.run as Function)(
       llmModel,
-      { messages: [{ role: 'user', content: prompt }] },
+      { messages: [{ role: 'user', content: prompt }], ...buildThinkingParams(llmModel, false) },
       gatewayOptions
     )) as LLMResponse
   } catch {
@@ -133,9 +133,9 @@ export async function generateHyDE(
   const prompt = (promptTemplate ?? HYDE_PROMPT).replace('{query}', query)
   try {
     const hydeStartedAt = new Date()
-    const result = (await env.AI.run(
+    const result = (await (env.AI.run as Function)(
       llmModel,
-      { messages: [{ role: 'user', content: prompt }] },
+      { messages: [{ role: 'user', content: prompt }], ...buildThinkingParams(llmModel, false) },
       gatewayOptions
     )) as LLMResponse
 
@@ -174,7 +174,11 @@ export async function generateMultipleQueries(
     const multiQueryStartedAt = new Date()
     const result = (await (env.AI.run as Function)(
       model,
-      { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
+      {
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 200,
+        ...buildThinkingParams(model, false),
+      },
       gatewayOptions
     )) as LLMResponse
     const resultNorm = normalizeAIResult(result)
@@ -385,6 +389,7 @@ export async function runJudge(
         { role: 'user', content: judgePrompt },
       ],
       max_tokens: 60,
+      ...buildThinkingParams(model, false),
     }) as Promise<LLMResponse>
 
     const judgeResult = await Promise.race([judgePromise, timeoutPromise])

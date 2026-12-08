@@ -1,6 +1,7 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
 import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
 import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
 
@@ -67,7 +68,11 @@ export const selfReflectionStep: PipelineStep = {
       const regenStartedAt = new Date()
       const retryResult = (await (env.AI.run as Function)(
         effectiveLlmModel,
-        { messages: llmMessages, max_tokens: pipelineConfig.max_tokens_generation },
+        {
+          messages: llmMessages,
+          max_tokens: pipelineConfig.max_tokens_generation,
+          ...buildThinkingParams(effectiveLlmModel, false),
+        },
         gatewayOptions
       )) as unknown
       const retryNorm = normalizeAIResult(retryResult)

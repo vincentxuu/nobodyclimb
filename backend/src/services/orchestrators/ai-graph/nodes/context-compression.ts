@@ -45,6 +45,7 @@ export async function contextCompressionNode(state: GraphState): Promise<Partial
 
     const result = await llmProvider.chat([{ role: 'user', content: prompt }], {
       model: pipelineConfig.lightweight_model,
+      thinking: false,
       maxTokens: 2000,
       gatewayOptions: state.gatewayOptions,
     })
