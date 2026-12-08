@@ -81,6 +81,11 @@ describe('payloads', () => {
     expect(body.expectedOutput).toMatchObject({ forbidden_answer_keywords: ['觸口'] })
   })
 
+  it('dataset item metadata 帶上 tags，方便在 gatelane 篩出 router holdout 題組', () => {
+    const body = buildDatasetItemBody('nobodyclimb-golden', { ...tc, tags: ['router-holdout'] })
+    expect(body.metadata).toMatchObject({ tags: ['router-holdout'] })
+  })
+
   it('run item 連結 item id 與 trace id，帶 run 描述與 metadata', () => {
     expect(
       buildRunItemBody(

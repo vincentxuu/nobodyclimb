@@ -73,6 +73,9 @@ export function validateGoldenCase(c: Record<string, unknown>): string[] {
     }
   }
   if (c.ci !== undefined && typeof c.ci !== 'boolean') errors.push('ci 必須是 boolean')
+  if (c.tags !== undefined && (!isStringArray(c.tags) || c.tags.length === 0)) {
+    errors.push('tags 必須是非空字串陣列')
+  }
   if (c.ground_truth_answer !== undefined && typeof c.ground_truth_answer !== 'string') {
     errors.push('ground_truth_answer 必須是字串')
   }

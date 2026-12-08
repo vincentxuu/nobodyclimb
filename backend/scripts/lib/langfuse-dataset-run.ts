@@ -15,6 +15,8 @@ export interface GoldenCaseLike {
   query: string
   category?: string
   ci?: boolean
+  /** 題目分組標籤，例如 router-holdout（路由過擬合檢查用，不參與 router 調整） */
+  tags?: string[]
   expected_tool?: string
   expected_answer_keywords?: string[]
   forbidden_answer_keywords?: string[]
@@ -83,6 +85,7 @@ export function buildDatasetItemBody(datasetName: string, tc: GoldenCaseLike) {
       ...(tc.id ? { case_id: tc.id } : {}),
       ...(tc.category ? { category: tc.category } : {}),
       ...(tc.ci !== undefined ? { ci: tc.ci } : {}),
+      ...(tc.tags?.length ? { tags: tc.tags } : {}),
     },
   }
 }

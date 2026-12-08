@@ -60,6 +60,12 @@ describe('validateGoldenCase', () => {
     expect(validateGoldenCase({ ...base, forbidden_answer_keywords: 'x' })).toHaveLength(1)
     expect(validateGoldenCase({ ...base, forbidden_answer_keywords: ['61'] })[0]).toContain('衝突')
   })
+
+  it('tags 選填，有填就必須是非空字串陣列', () => {
+    expect(validateGoldenCase({ ...base, tags: ['router-holdout'] })).toEqual([])
+    expect(validateGoldenCase({ ...base, tags: [] })).toHaveLength(1)
+    expect(validateGoldenCase({ ...base, tags: 'router-holdout' })).toHaveLength(1)
+  })
 })
 
 describe('golden-test-set.json', () => {
@@ -87,6 +93,15 @@ describe('golden-test-set.json', () => {
     for (const cat of ['simple', 'complex', 'general-knowledge', 'edge-case']) {
       expect(ci.filter((c) => c.category === cat).length).toBeGreaterThanOrEqual(5)
     }
+  })
+
+  it('router holdout 題組有 20 題，且 CI 子集各類別都有', () => {
+    const holdout = raw.cases.filter(
+      (c) => Array.isArray(c.tags) && (c.tags as string[]).includes('router-holdout')
+    )
+    expect(holdout).toHaveLength(20)
+    const ciCategories = new Set(holdout.filter((c) => c.ci === true).map((c) => c.category))
+    for (const cat of ['simple', 'complex', 'general-knowledge']) expect(ciCategories.has(cat)).toBe(true)
   })
 
   it('記錄正確數字的查詢日期', () => {
