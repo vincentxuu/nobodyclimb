@@ -161,10 +161,33 @@ export function logJudgeScores(
   }
 }
 
-/** 強制 flush，在 Cloudflare Workers waitUntil 中呼叫 */
+/** flushLangfuse 最多跑幾輪；每輪會等完所有進行中的 ingestion 請求 */
+const LANGFUSE_FLUSH_MAX_ROUNDS = 10
+
+/** SDK queue 裡還沒送出的事件數；queue 只能從 persisted property 'queue' 讀到 */
+function queuedEventCount(langfuse: Langfuse): number {
+  const queue = langfuse.getPersistedProperty<unknown[]>(
+    'queue' as Parameters<Langfuse['getPersistedProperty']>[0]
+  )
+  return Array.isArray(queue) ? queue.length : 0
+}
+
+/**
+ * 強制 flush，在 Cloudflare Workers waitUntil 中呼叫。
+ *
+ * 不能只用 flushAsync：請求進行中 queue 滿 flushAt 筆或計時器到時，SDK 會自動送一批，
+ * 那些 ingestion 請求沒人等，flushAsync 只等它自己送的最後一批。
+ * waitUntil 一結束，Workers 會取消還沒完成的 fetch，於是請求尾段的事件
+ * （judge generation 之後的 judge.* score、judge / self-reflection span 結束）整批或半批遺失。
+ * shutdownAsync 會送出 queue、等所有進行中的 ingestion 請求、再送一次；
+ * 反覆到 queue 清空，resolve 時所有事件都已送達。
+ */
 export async function flushLangfuse(langfuse: Langfuse | null): Promise<void> {
   if (!langfuse) return
-  await langfuse.flushAsync()
+  for (let round = 0; round < LANGFUSE_FLUSH_MAX_ROUNDS; round++) {
+    await langfuse.shutdownAsync()
+    if (queuedEventCount(langfuse) === 0) return
+  }
 }
 
 // Re-export types for consumers
