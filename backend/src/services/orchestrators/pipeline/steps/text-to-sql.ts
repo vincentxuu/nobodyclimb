@@ -10,6 +10,7 @@ import {
   toLangfuseUsage,
   warnIfOutputStarved,
 } from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
@@ -175,9 +176,13 @@ async function handleSqlPath(
     let assemblyTimedOut = false
     try {
       const llmResult = await withTimeout(
-        env.AI.run(
+        (env.AI.run as Function)(
           pipelineConfig.lightweight_model,
-          { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
+          {
+            messages: [{ role: 'user', content: assemblyPrompt }],
+            max_tokens: assemblyMaxTokens,
+            ...buildThinkingParams(pipelineConfig.lightweight_model, false),
+          },
           gatewayOptions
         ) as Promise<unknown>,
         pipelineConfig.generation_timeout_ms,

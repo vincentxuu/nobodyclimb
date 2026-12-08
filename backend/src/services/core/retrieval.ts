@@ -18,6 +18,7 @@ import {
   toTokenUsageInfo,
   warnIfOutputStarved,
 } from './llm-response'
+import { buildThinkingParams } from './model-params'
 import type { LLMResponse, SearchResult } from './types'
 
 export type RetrievalDeps = {
@@ -222,9 +223,13 @@ async function decideNextAction(
       ? { gateway: { id: env.AI_GATEWAY_SLUG } }
       : undefined
     const decisionStartedAt = new Date()
-    const result = (await env.AI.run(
+    const result = (await (env.AI.run as Function)(
       model,
-      { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
+      {
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 200,
+        ...buildThinkingParams(model, false),
+      },
       gatewayOptions
     )) as LLMResponse
 

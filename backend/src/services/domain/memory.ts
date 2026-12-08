@@ -3,6 +3,7 @@ import { upsertMemory } from '../../repositories/memory'
 import { AI } from '../../types'
 import { toTraditionalChinese } from '../../utils/opencc'
 import { normalizeAIResult, warnIfOutputStarved } from '../core/llm-response'
+import { buildThinkingParams } from '../core/model-params'
 
 const LIGHTWEIGHT_MODEL = '@cf/meta/llama-3.1-8b-instruct'
 
@@ -57,9 +58,13 @@ export async function extractMemoriesFromQuery(
   try {
     // Task 4.1: 只傳入用戶問題，呼叫 llama-3.1-8b 提取結構化記憶
     const prompt = MEMORY_EXTRACTION_PROMPT.replace('{query}', query)
-    const result = (await ai.run(
+    const result = (await (ai.run as Function)(
       LIGHTWEIGHT_MODEL,
-      { messages: [{ role: 'user', content: prompt }], max_tokens: 300 },
+      {
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 300,
+        ...buildThinkingParams(LIGHTWEIGHT_MODEL, false),
+      },
       gatewayOptions
     )) as { response?: string }
 

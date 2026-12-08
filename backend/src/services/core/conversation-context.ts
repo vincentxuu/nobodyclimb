@@ -31,6 +31,7 @@ import {
   toTokenUsageInfo,
   warnIfOutputStarved,
 } from './llm-response'
+import { buildThinkingParams } from './model-params'
 import { isContextDependentQuery } from './nlp'
 import type { LLMResponse } from './types'
 
@@ -276,7 +277,11 @@ export async function rewriteFollowUpQuery(
     const result = await withTimeout(
       run(
         model,
-        { messages: [{ role: 'user', content: prompt }], max_tokens: 120 },
+        {
+          messages: [{ role: 'user', content: prompt }],
+          max_tokens: 120,
+          ...buildThinkingParams(model, false),
+        },
         gatewayOptions
       ),
       REWRITE_TIMEOUT_MS,

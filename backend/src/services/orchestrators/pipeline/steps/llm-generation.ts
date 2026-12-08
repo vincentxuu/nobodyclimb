@@ -1,9 +1,9 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
 import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
-import { buildThinkingParams } from '../../ai-graph/providers/cloudflare'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
 import { mergeCarryOverSources, parseSuggestedQuestions } from '../utils'
 
