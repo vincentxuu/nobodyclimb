@@ -190,5 +190,19 @@ export async function flushLangfuse(langfuse: Langfuse | null): Promise<void> {
   }
 }
 
+/**
+ * 等背景工作全部結束（allSettled）；等待期間新加入的 promise 也會等到。
+ * 背景工作可能再註冊背景工作（例如串流模式的 post-response judge 觸發 shadow judge），
+ * 只 allSettled 一次的快照會漏掉後加入的那些，它們寫的 Langfuse 事件就趕不上最後一次 flush。
+ */
+export async function settleBackgroundWork(work: Promise<unknown>[]): Promise<void> {
+  let settled = 0
+  while (settled < work.length) {
+    const batch = work.slice(settled)
+    settled = work.length
+    await Promise.allSettled(batch)
+  }
+}
+
 // Re-export types for consumers
 export type { LangfuseSpanClient, LangfuseTraceClient }

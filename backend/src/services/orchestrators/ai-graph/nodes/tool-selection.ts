@@ -131,7 +131,12 @@ export async function toolSelectionNode(state: GraphState): Promise<Partial<Grap
     ] as string[]
 
     const result = await parseQuery(
-      { parseQueryWithLLM: state.queryService.parseQueryWithLLM.bind(state.queryService) },
+      {
+        parseQueryWithLLM: state.queryService.parseQueryWithLLM.bind(state.queryService),
+        ...(state.queryService.routeWithClef
+          ? { routeWithClef: state.queryService.routeWithClef.bind(state.queryService) }
+          : {}),
+      },
       {
         query,
         llmModel,
@@ -145,6 +150,7 @@ export async function toolSelectionNode(state: GraphState): Promise<Partial<Grap
           simple_model: pipelineConfig.simple_model,
           rag_strategy: pipelineConfig.rag_strategy,
           tool_confidence_threshold: pipelineConfig.tool_confidence_threshold,
+          router_model: pipelineConfig.router_model,
         },
       }
     )

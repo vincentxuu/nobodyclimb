@@ -28,3 +28,25 @@ describe('loadPipelineConfig rag_strategy 白名單', () => {
     expect(cfg.rag_strategy).toBe('baseline')
   })
 })
+
+describe('loadPipelineConfig router_model / judge_shadow_model', () => {
+  it('未設定時：router_model=llm、judge_shadow_model 關閉（空字串）', async () => {
+    const cfg = await loadPipelineConfig(fakeDb({}))
+    expect(cfg.router_model).toBe('llm')
+    expect(cfg.judge_shadow_model).toBe('')
+  })
+
+  it.each(['clef', 'clef-flash'])('router_model / judge_shadow_model 接受 %s', async (m) => {
+    const cfg = await loadPipelineConfig(fakeDb({ router_model: m, judge_shadow_model: m }))
+    expect(cfg.router_model).toBe(m)
+    expect(cfg.judge_shadow_model).toBe(m)
+  })
+
+  it('未知值降回預設', async () => {
+    const cfg = await loadPipelineConfig(
+      fakeDb({ router_model: 'gpt', judge_shadow_model: 'llama' })
+    )
+    expect(cfg.router_model).toBe('llm')
+    expect(cfg.judge_shadow_model).toBe('')
+  })
+})

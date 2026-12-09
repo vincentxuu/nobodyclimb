@@ -12,6 +12,7 @@
 
 - golden 評估把每題記成 gatelane dataset run（`nobodyclimb-golden`），可用 `--run-name` 指定 run 名稱，並在 gatelane 逐題比較兩次評估（a89815b0）
 - golden 評估可用 `--eval-mode pipeline|agent` 強制指定 orchestrator（c24037f7）
+- `ai_config` 新增 `router_model`（tool selection 可改用 Clef，預設 `llm`）與 `judge_shadow_model`（背景跑 Clef judge 送 `judge_shadow.*` score，預設關）；預設不改變行為，說明見 docs/release-process.md
 
 ### 修正
 
@@ -23,6 +24,7 @@
 
 ### 其他
 
+- tool registry 的工具描述改成較明確的選工具判準（Clef 離線評測用的版本），LLM 的 tool selection prompt 也會用到
 - 建立正式發布流程：CHANGELOG、CalVer 版本號、prepare-release／release workflow、golden 評估發布閘門、`ai_config` 快照與還原腳本
 
 ## 正式發布流程建立前的上線紀錄

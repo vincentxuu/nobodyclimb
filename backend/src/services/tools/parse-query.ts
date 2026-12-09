@@ -33,7 +33,7 @@ export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下
  * 從 query 擷取難度 / 類型條件；「5.11 以上」→ grade_min、「5.10 以下」→ grade_max、
  * 「5.11 到 5.12」→ grade_min + grade_max（text-to-sql 以數值比較，基礎難度上限含 a–d）
  */
-function extractRouteFilters(query: string): Record<string, unknown> {
+export function extractRouteFilters(query: string): Record<string, unknown> {
   const params: Record<string, unknown> = {}
   const rangeMatch = query.match(/(5\.\d+[a-d]?)\s*(?:到|至|~|～|-)\s*(5\.\d+[a-d]?)/i)
   const gradeMatch = rangeMatch
@@ -143,6 +143,21 @@ export interface ParseQueryDeps {
     gatewayOptions: { gateway: { id: string } } | undefined,
     prompt: string
   ) => Promise<{ result: ParsedQueryResult | null; usage?: TokenUsageInfo }>
+  /**
+   * Clef router（ai_config router_model = clef | clef-flash 時才會呼叫）。
+   * result 為 null 表示要退回 LLM（multi_tool、失敗、逾時、需要 route_name 的模板）。
+   */
+  routeWithClef?: (
+    query: string,
+    model: 'clef' | 'clef-flash',
+    cragNames: string[],
+    areaNames: string[],
+    regionNames: string[]
+  ) => Promise<{
+    result: ParsedQueryResult | null
+    fallbackReason?: string
+    meta: Record<string, unknown>
+  }>
 }
 
 export interface ParsedQueryResult {
@@ -154,6 +169,7 @@ export interface ParsedQueryResult {
   params?: Record<string, unknown>
   clarification_type?: string
   retrieval_method?: string
+  strategy_hint?: string
   multi_tool?: {
     steps: Array<{ tool: string; purpose?: string; query?: string; params?: unknown }>
     execution_mode?: string
@@ -179,6 +195,8 @@ export interface ParseQueryInput {
     simple_model: string
     rag_strategy: string
     tool_confidence_threshold: number
+    /** ai_config router_model：llm（預設）| clef | clef-flash */
+    router_model?: string
   }
 }
 
@@ -203,6 +221,8 @@ export interface ParseQueryOutput {
     tool_selection: Record<string, unknown>
   }
   usage?: TokenUsageInfo
+  /** 這次實際由誰選工具：llm 或 clef / clef-flash（Clef 退回 LLM 時為 llm） */
+  router: string
 }
 
 // ---------------------------------------------------------------------------
@@ -221,15 +241,32 @@ export async function parseQuery(
     toolRegistry.generatePromptBlock()
   )
 
-  const { result: parsedQuery, usage } = await deps.parseQueryWithLLM(
-    query,
-    llmModel,
-    cragNames,
-    areaNames,
-    regionNames,
-    gatewayOptions,
-    prompt
-  )
+  // Clef router（ai_config router_model）：選到 multi_tool 或失敗 / 逾時就退回 LLM
+  let parsedQuery: ParsedQueryResult | null = null
+  let usage: TokenUsageInfo | undefined
+  let routerTrace: Record<string, unknown> | undefined
+  const routerModel = config.router_model
+  if ((routerModel === 'clef' || routerModel === 'clef-flash') && deps.routeWithClef) {
+    const clef = await deps.routeWithClef(query, routerModel, cragNames, areaNames, regionNames)
+    parsedQuery = clef.result
+    routerTrace = clef.result
+      ? { router: routerModel, clef: clef.meta }
+      : { router: 'llm', clef_fallback: clef.fallbackReason ?? 'unknown', clef: clef.meta }
+  }
+  if (!parsedQuery) {
+    const llm = await deps.parseQueryWithLLM(
+      query,
+      llmModel,
+      cragNames,
+      areaNames,
+      regionNames,
+      gatewayOptions,
+      prompt
+    )
+    parsedQuery = llm.result
+    usage = llm.usage
+  }
+  const router = (routerTrace?.router as string | undefined) ?? 'llm'
 
   // 預設值
   const output: ParseQueryOutput = {
@@ -248,18 +285,21 @@ export async function parseQuery(
             params: (parsedQuery.params ?? {}) as Record<string, unknown>,
             fallback_used: false,
             confidence_fallback: false,
+            ...(routerTrace ?? {}),
           }
-        : {},
+        : { ...(routerTrace ?? {}) },
       tool_selection: parsedQuery
         ? {
             selected_tool: parsedQuery.tool,
             confidence: parsedQuery.confidence ?? 1.0,
             ...(parsedQuery.alternative ? { alternative: parsedQuery.alternative } : {}),
             fallback: { triggered: false },
+            ...(routerTrace ? { router } : {}),
           }
         : {},
     },
     usage,
+    router,
   }
 
   // --- queryType 判定 ---
