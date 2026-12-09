@@ -1,25 +1,22 @@
 'use client'
 
+import { getSunTimes, taipeiDateString } from '@nobodyclimb/utils'
 import { Moon, Sunrise, Sunset } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMemo } from 'react'
 import { toIntlLocale } from '@/lib/date-locale'
-import { getSunTimes } from '@/lib/sun-times'
 
 interface SunTimesCardProps {
   latitude: number
   longitude: number
 }
 
-const taipeiToday = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date())
-
 export function SunTimesCard({ latitude, longitude }: SunTimesCardProps) {
   const t = useTranslations('CragPage')
   const locale = useLocale()
 
   const times = useMemo(
-    () => getSunTimes(taipeiToday(), latitude, longitude),
+    () => getSunTimes(taipeiDateString(), latitude, longitude),
     [latitude, longitude]
   )
 

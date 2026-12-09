@@ -36,6 +36,11 @@ const approxTransit = (hourAngle: number, lw: number, n: number) =>
 const solarTransit = (ds: number, m: number, l: number) =>
   J2000 + ds + 0.0053 * Math.sin(m) - 0.0069 * Math.sin(2 * l)
 
+/** 台灣時間的日期（yyyy-MM-dd），與執行環境的時區無關 */
+export function taipeiDateString(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(now)
+}
+
 export interface SunTimes {
   sunrise: Date | null
   sunset: Date | null

@@ -1,4 +1,4 @@
-import { getSunTimes } from '@/lib/sun-times'
+import { getSunTimes } from '@nobodyclimb/utils'
 
 // CWA 每日天文現象（https://www.cwa.gov.tw/V8/C/K/astronomy_day.html）2026 年的官方值：
 // 日出 sr、日沒 ss、民用暮光終 lCs
