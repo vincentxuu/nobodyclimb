@@ -400,6 +400,7 @@ export default function CragDetailClient({ params }: { params: Promise<{ id: str
                     location={
                       currentCrag.weatherLocation || currentCrag.region || currentCrag.location
                     }
+                    locationLabel={currentCrag.location}
                     showForecast={true}
                   />
                 </div>

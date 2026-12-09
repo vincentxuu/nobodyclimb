@@ -6,9 +6,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { weatherService } from '@/lib/api/services'
 import { toIntlLocale } from '@/lib/date-locale'
 import { Weather } from '@/lib/types'
+import {
+  getComfortKeys,
+  getWeatherCondition,
+  WEATHER_CONDITION_COLORS,
+  WEATHER_CONDITION_KEYS,
+} from '@/lib/weather-i18n'
 
 interface WeatherDisplayProps {
+  /** 查詢天氣用的中文地址（CWA 只認中文地名） */
   location: string
+  /** 非繁中頁顯示的地點名稱（例如在地化後的岩場地址）；沒給就不顯示地點 */
+  locationLabel?: string
   latitude?: number
   longitude?: number
   compact?: boolean
@@ -26,16 +35,6 @@ function formatTemp(value: number | null): string {
 
 function formatPercent(value: number | null): string {
   return value !== null ? `${value}%` : '--%'
-}
-
-// 根據天氣狀況選擇圖標顏色
-function getWeatherColor(condition: string | null): string {
-  if (!condition) return 'text-gray-600'
-  if (condition.includes('晴')) return 'text-yellow-500'
-  if (condition.includes('雨')) return 'text-blue-500'
-  if (condition.includes('陰') || condition.includes('雲')) return 'text-gray-500'
-  if (condition.includes('雷')) return 'text-purple-500'
-  return 'text-gray-600'
 }
 
 // 格式化日期顯示（含早晚時段）
@@ -64,21 +63,9 @@ function formatForecastDate(
   return t('forecastLabel', { day: dayLabel, period })
 }
 
-// 格式化天氣狀況顯示（condition 來自後端天氣 API，為中文原文）
-function formatCondition(
-  condition: string | null,
-  unknownLabel: string,
-  maxLength?: number
-): string {
-  if (!condition) return unknownLabel
-  if (maxLength && condition.length > maxLength) {
-    return condition.slice(0, maxLength)
-  }
-  return condition
-}
-
 export function WeatherDisplay({
   location,
+  locationLabel,
   latitude,
   longitude,
   compact = false,
@@ -90,6 +77,26 @@ export function WeatherDisplay({
   const [weather, setWeather] = useState<Weather | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 繁中頁直接顯示 CWA 原文，其他語系依天氣代碼翻譯
+  const showOriginal = locale === 'zh'
+
+  const conditionLabel = (text: string | null, code?: number | null) => {
+    if (showOriginal && text) return text
+    const condition = getWeatherCondition(code, text)
+    return condition ? t(WEATHER_CONDITION_KEYS[condition]) : t('unknown')
+  }
+
+  const conditionColor = (text: string | null, code?: number | null) => {
+    const condition = getWeatherCondition(code, text)
+    return condition ? WEATHER_CONDITION_COLORS[condition] : 'text-gray-600'
+  }
+
+  const comfortLabel = (text: string | null | undefined) => {
+    if (showOriginal) return text || null
+    const keys = getComfortKeys(text)
+    if (!keys) return null
+    return keys.length === 2 ? t('comfortRange', { from: t(keys[0]), to: t(keys[1]) }) : t(keys[0])
+  }
 
   // 預先計算今天和明天的日期字串，避免在每次迭代中重複計算
   const { todayStr, tomorrowStr } = useMemo(() => {
@@ -160,11 +167,11 @@ export function WeatherDisplay({
       <div
         className={`inline-flex items-center gap-2 rounded-lg bg-gray-100 px-4 py-2 ${className}`}
       >
-        <Cloud className={`h-5 w-5 ${getWeatherColor(weather.condition)}`} />
+        <Cloud className={`h-5 w-5 ${conditionColor(weather.condition, weather.conditionCode)}`} />
         <span className="text-lg font-medium">{formatTemp(weather.temperature)}°C</span>
         <div className="border-l border-gray-300 pl-2">
           <span className="text-sm text-gray-600">
-            {formatCondition(weather.condition, t('unknown'))}
+            {conditionLabel(weather.condition, weather.conditionCode)}
           </span>
           <div className="flex items-center text-xs text-gray-500">
             <Droplets className="mr-1 h-3 w-3" />
@@ -180,17 +187,23 @@ export function WeatherDisplay({
       {/* 目前天氣 */}
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className={`rounded-full bg-white p-2 ${getWeatherColor(weather.condition)}`}>
+          <div
+            className={`rounded-full bg-white p-2 ${conditionColor(weather.condition, weather.conditionCode)}`}
+          >
             <Cloud className="h-6 w-6" />
           </div>
           <div>
             <p className="text-2xl font-semibold">{formatTemp(weather.temperature)}°C</p>
-            <p className="text-sm text-gray-600">{weather.location}</p>
+            {(showOriginal ? weather.location : locationLabel) && (
+              <p className="text-sm text-gray-600">
+                {showOriginal ? weather.location : locationLabel}
+              </p>
+            )}
           </div>
         </div>
         <div className="text-right">
           <p className="font-medium text-gray-700">
-            {formatCondition(weather.condition, t('unknown'))}
+            {conditionLabel(weather.condition, weather.conditionCode)}
           </p>
           <div className="flex items-center justify-end gap-3 text-sm text-gray-500">
             <span className="flex items-center">
@@ -202,7 +215,9 @@ export function WeatherDisplay({
               {formatPercent(weather.precipitation)}
             </span>
           </div>
-          {weather.comfort && <p className="mt-1 text-xs text-gray-500">{weather.comfort}</p>}
+          {comfortLabel(weather.comfort) && (
+            <p className="mt-1 text-xs text-gray-500">{comfortLabel(weather.comfort)}</p>
+          )}
         </div>
       </div>
 
@@ -216,8 +231,11 @@ export function WeatherDisplay({
                 <p className="text-xs font-medium text-gray-600">
                   {formatForecastDate(day.date, todayStr, tomorrowStr, t, locale)}
                 </p>
-                <p className={`my-1 text-xs ${getWeatherColor(day.condition)}`}>
-                  {formatCondition(day.condition, t('unknown'), 4)}
+                <p
+                  className={`my-1 line-clamp-2 text-xs ${conditionColor(day.condition, day.conditionCode)}`}
+                  title={conditionLabel(day.condition, day.conditionCode)}
+                >
+                  {conditionLabel(day.condition, day.conditionCode)}
                 </p>
                 <p className="text-sm font-medium">
                   {formatTemp(day.minTemp)}° / {formatTemp(day.maxTemp)}°

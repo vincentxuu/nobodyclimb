@@ -64,6 +64,23 @@
     "fetchFailed": "Unable to load weather data",
     "serviceUnavailable": "Unable to reach the weather service",
     "loading": "Loading weather...",
-    "forecastTitle": "7-day forecast"
+    "forecastTitle": "7-day forecast",
+    "conditionClear": "Clear",
+    "conditionPartlyCloudy": "Partly cloudy",
+    "conditionCloudy": "Cloudy",
+    "conditionOvercast": "Overcast",
+    "conditionShowers": "Showers",
+    "conditionRain": "Rain",
+    "conditionThunderstorm": "Thunderstorms",
+    "conditionFog": "Fog",
+    "conditionRainOrSnow": "Rain or snow",
+    "conditionSnow": "Snow",
+    "comfortVeryCold": "Very cold",
+    "comfortCold": "Cold",
+    "comfortCool": "Chilly",
+    "comfortComfortable": "Comfortable",
+    "comfortMuggy": "Muggy",
+    "comfortHeatRisk": "Heat stress risk",
+    "comfortRange": "{from} to {to}"
   }
 }
