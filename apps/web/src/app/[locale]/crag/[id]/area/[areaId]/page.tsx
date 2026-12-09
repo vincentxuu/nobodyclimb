@@ -2,7 +2,13 @@ import type { Metadata } from 'next'
 import { getTranslations } from 'next-intl/server'
 import { fetchCragAreas, fetchCragById } from '@/lib/api/server-fetch'
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/constants'
-import { loadCragOverlays, localizeAreaDescription } from '@/lib/data-i18n'
+import {
+  loadCragNameOverlays,
+  loadCragOverlays,
+  localizeAreaDescription,
+  localizeCragName,
+  localizeNamePair,
+} from '@/lib/data-i18n'
 import { buildLocalizedAlternates, buildLocalizedUrl } from '@/lib/i18n-metadata'
 import AreaDetailClient from './AreaDetailClient'
 
@@ -27,15 +33,24 @@ export async function generateMetadata({
     }
   }
 
-  const area = apiAreas.find((a) => a.id === areaId)
-  if (!area) {
+  const apiArea = apiAreas.find((a) => a.id === areaId)
+  if (!apiArea) {
     return {
       title: t('metadataAreaNotFound'),
       description: t('metadataAreaNotFoundDesc'),
     }
   }
 
-  const title = `${area.name} - ${apiCrag.name}`
+  // 岩區名、岩場名依語系決定主名（英文、韓文頁以英文名為主）
+  const area = { ...apiArea, name: localizeNamePair(locale, apiArea.name, apiArea.name_en).primary }
+  const cragName = localizeCragName(
+    await loadCragNameOverlays(locale),
+    apiCrag.id,
+    locale,
+    apiCrag.name,
+    apiCrag.location || ''
+  ).name
+  const title = `${area.name} - ${cragName}`
   // 區域說明依語系取值（日文 → 英文 → 中文）
   const areaDescription = localizeAreaDescription(
     await loadCragOverlays(locale, id),
@@ -48,20 +63,24 @@ export async function generateMetadata({
     ? areaDescription.substring(0, 160)
     : t('metadataAreaFallbackDesc', {
         area: area.name,
-        crag: apiCrag.name,
+        crag: cragName,
         count: area.route_count,
       })
 
   return {
     title: area.name,
     description,
-    keywords: [
-      area.name,
-      area.name_en,
-      apiCrag.name,
-      t('metaKeywordArea'),
-      t('metaKeyword2'),
-    ].filter(Boolean) as string[],
+    keywords: Array.from(
+      new Set([
+        area.name,
+        apiArea.name,
+        area.name_en,
+        cragName,
+        apiCrag.name,
+        t('metaKeywordArea'),
+        t('metaKeyword2'),
+      ])
+    ).filter(Boolean) as string[],
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,
