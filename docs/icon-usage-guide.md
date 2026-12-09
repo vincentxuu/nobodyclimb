@@ -96,7 +96,7 @@ import { IconName } from 'lucide-react'
 
 | Icon | 檔案位置 | 用途 |
 |------|----------|------|
-| `Cloud` | `layout/weather/index.tsx`, `shared/weather-display.tsx` | 天氣資訊 |
+| `Cloud` | `shared/weather-display.tsx` | 天氣資訊 |
 | `Umbrella` | `crag/weather-card.tsx` | 降雨 |
 | `ThermometerSun` | `shared/weather-display.tsx` | 溫度 |
 | `Droplets` | `shared/weather-display.tsx` | 濕度 |
