@@ -582,7 +582,15 @@ cragsRoutes.get(
     const cragId = c.req.param('id')
     const routeId = c.req.param('routeId')
 
-    const route = await c.env.DB.prepare('SELECT * FROM routes WHERE id = ? AND crag_id = ?')
+    const route = await c.env.DB.prepare(
+      `SELECT
+      r.*,
+      s.name as sector_name,
+      s.name_en as sector_name_en
+    FROM routes r
+    LEFT JOIN sectors s ON r.sector_id = s.id
+    WHERE r.id = ? AND r.crag_id = ?`
+    )
       .bind(routeId, cragId)
       .first<{
         id: string
@@ -617,6 +625,8 @@ cragsRoutes.get(
         community_rating_count: number | null
         created_at: string | null
         updated_at: string | null
+        sector_name: string | null
+        sector_name_en: string | null
       }>()
 
     if (!route) {
