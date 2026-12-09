@@ -74,6 +74,7 @@
 - `restore-d1-sql.sh` - 還原 SQL 備份
 - `drop-all-tables.sh` - 刪除所有資料表
 - `check-migration.sh` - 檢查 migration 狀態
+- `check-live-videos.mjs` - 檢查岩場頁的 YouTube 即時影像是否還在直播（`pnpm crag:live-check`；GitHub Actions 每天跑一次）
 
 **TypeScript 遷移腳本** (`src/`):
 - `migrate-json-to-db.ts` - JSON 資料遷移到 D1

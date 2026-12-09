@@ -28,6 +28,7 @@
     "i18n:hardcoded": "node scripts/i18n/check-hardcoded.mjs",
     "i18n:smoke": "node scripts/i18n/smoke-locales.mjs",
     "i18n:emit": "node scripts/i18n/analyze-namespaces.mjs emit",
+    "crag:live-check": "node scripts/crag-data/check-live-videos.mjs",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "blog:article": "node scripts/blog/article.mjs",
