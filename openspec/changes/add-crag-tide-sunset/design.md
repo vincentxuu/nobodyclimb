@@ -14,7 +14,6 @@
 - Non-Goals：
   - 不判斷「哪條接近路線在幾點會被淹」：各岩區被淹的潮高門檻沒有可靠資料，只提供潮汐時間，由攀岩者自行判斷
   - 不顯示即時潮位觀測（O-B0075 等測站資料）
-  - mobile app 本次不做
 
 ## Decisions
 
@@ -32,6 +31,8 @@
   - 替代方案一：CWA A-B0062-001。放棄原因是只有縣市層級、需要 API 與快取；改作為測試的對照資料
   - 替代方案二：`suncalc` 2.x（BSD-2-Clause）。實作時放棄：加入依賴會讓 pnpm 重新解析 mobile 的 jest peer 依賴，lockfile 產生大量無關變動；而且它是 ESM-only，web 的 Jest 需要額外設定。公式本身是公開的天文算法，自行實作即可
 - **時間格式**：潮汐與日出日落時間一律以台灣時間顯示，並標示時區（外國讀者可能不在台灣）
+- **mobile 的時間格式化不用 `Intl` 時區**：Hermes 對 `Intl.DateTimeFormat` 的 `timeZone` 支援程度依平台而異；台灣沒有日光節約時間，固定 UTC+8 換算最穩（`apps/mobile/src/components/crag/taipei-time.ts`）
+- **計算邏輯放在 `packages/utils`**：web 與 mobile 共用，避免重複實作；`packages/utils` 沒有測試工具，測試放在 web（`apps/web/src/lib/__tests__/sun-times.test.ts`）
 
 ## Risks / Trade-offs
 

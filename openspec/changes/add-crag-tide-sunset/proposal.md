@@ -28,4 +28,5 @@
 - **前端**：`apps/web/src/app/[locale]/crag/[id]/CragDetailClient.tsx`、新的潮汐與日出日落元件、`apps/web/src/hooks/api/` 新 hook、`apps/web/messages/*`
 - **共用型別**：`packages/types` 新增潮汐回應型別（apps 吃 dist，需 rebuild）
 - **依賴**：不新增（原本規劃用 `suncalc`，實作時改為自行實作公式，見 design.md）
-- **mobile**：本次不做，之後另開變更
+- **mobile**：岩場頁同樣加上潮汐與日出日落卡片（`apps/mobile/app/crag/[id]/index.tsx`、`src/components/crag/`、`useCragTides` hook）；mobile 沒有多語系，文字為繁中
+- **共用程式碼**：日出日落計算放在 `packages/utils`（`getSunTimes`、`taipeiDateString`），web 與 mobile 共用；mobile 新增依賴 `@nobodyclimb/utils`
