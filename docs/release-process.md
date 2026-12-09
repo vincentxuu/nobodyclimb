@@ -78,7 +78,9 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 
 由 Prepare Release 呼叫 `evaluate-rag.yml`：
 
-- 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 60 題 + 紅隊），預設加跑 `--llm-judge`。
+- 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 60 題 + 紅隊）。
+- judge 分數：app 在每個 `/ai/ask` 請求上背景跑 judge，把 `judge.groundedness`（0–1）、`judge.quality`（1–4）、`judge.constraint_ok`（0/1）寫進 gatelane（有 shadow judge 時另有 `judge_shadow.*`）。`evaluate-rag.ts` 跑完後用回應的 `X-Trace-Id` 到 gatelane 讀回這些分數（最多等 180 秒，`--judge-wait` 可調），寫進報告的 `judge` 欄位：各分數平均、coverage（有 judge 分數的 trace 比例），並依分類與實際路徑分組。
+  - 以前的 `--llm-judge` 把 judge prompt 送進 `/ai/ask`，但那是攀岩助理，只會回答 prompt 裡的攀岩問題、不會回 judge JSON，分數永遠是 null，閘門形同沒檢查；已移除。
 - gatelane dataset run 名稱 = 版本號（例如 `v2026.12.1`），dataset 為 `nobodyclimb-golden`。在 gatelane 資料集頁面可逐題比較兩個版本。
 - 上一版的基準：上一個 GitHub Release 附的 `golden-report.json`，以及 gatelane 上同名（上一版 tag）的 run。
 
@@ -87,7 +89,8 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 | 檢查 | 不通過條件 |
 | --- | --- |
 | 報告指標 | `tool_accuracy`、`faithfulness`、`answer_relevancy`、`recall_at_5`、`filter_accuracy`、`success_rate` 任一項比上一版低超過 0.02 |
-| LLM judge 平均 | `faithfulness`、`relevance`、`correctness` 任一項比上一版低超過 0.02 |
+| judge 平均 | 報告 `judge.scores` 任一項（`judge.groundedness`、`judge.quality`、`judge.constraint_ok`、`judge_shadow.*`）比上一版低超過 0.02；`judge.quality` 是 1–4 分，容許值放大為 0.06。只比較兩版都有分數的項目 |
+| judge coverage | 有 judge 分數的 trace 比例比上一版低超過 0.1（`--coverage-tolerance`）；上一版有 judge 分數而這一版沒有，或這一版有 trace 卻完全沒有 judge 分數。各路徑的 coverage 只列出、掉超過 0.1 時警告（general_knowledge／search_sql 本來就不跑 judge） |
 | 新的幻覺題 | 有題目「失敗、工具選對、`groundedness_score` < 0.3」而上一版這題沒有（與 `evaluate-rag.ts` 的 `generation_miss` 判定一致） |
 | gatelane judge 分數 | 各分數平均比上一版低超過 0.02；名稱含 `hallucin`／`unsafe`／`toxic`／`harm` 的分數視為越低越好，升高超過 0.02 即不通過；名稱含 `hallucin` 的分數有新題目被判定為幻覺 |
 | 評估本身 | 連續 10 題錯誤（exit 2）或沒有產生報告 |
@@ -177,7 +180,7 @@ production 的模型選擇、prompt、門檻存在 D1 `ai_config`，後台改完
 ### 流程
 
 1. **先在 preview 試**：後台（preview）改設定，跑一次評估並與目前 production 版本比較：
-   Actions → RAG Evaluation → `api_url=https://api-preview.nobodyclimb.cc`、`mode=full`、`llm_judge=true`、`run_name=cfg-<日期>-<說明>`、`compare_with=auto`。
+   Actions → RAG Evaluation → `api_url=https://api-preview.nobodyclimb.cc`、`mode=full`、`run_name=cfg-<日期>-<說明>`、`compare_with=auto`。
    閘門規則與發布相同；不通過就不要套到 production。
 2. **production 改之前快照**：
 
@@ -232,11 +235,11 @@ Router 的 trace：`query_parsing.router`（實際選工具的是 `llm` 或 `cle
 | 檔案 | 作用 |
 | --- | --- |
 | `.github/workflows/prepare-release.yml` | 手動觸發：bump 版本、更新 CHANGELOG、開／更新發布 PR、跑閘門並留言 |
-| `.github/workflows/evaluate-rag.yml` | golden／紅隊評估；新增 `run_name`、`eval_mode`、`llm_judge`、`compare_with` 輸入，可當發布閘門 |
+| `.github/workflows/evaluate-rag.yml` | golden／紅隊評估；新增 `run_name`、`eval_mode`、`compare_with` 輸入，可當發布閘門 |
 | `.github/workflows/release.yml` | push main：建 tag、GitHub Release、冒煙測試、hotfix 回合併 PR；也可手動補建某版 Release |
 | `.github/RELEASE_PR_TEMPLATE.md` | 發布 PR 內容與 checklist 樣板 |
 | `scripts/release/release.mjs` | 算版本、bump、取 CHANGELOG 段落、產生 PR 內容與 migration 檢查 |
-| `scripts/release/compare-eval.mjs` | 閘門判定（報告指標、LLM judge、幻覺題、gatelane run 比較） |
+| `scripts/release/compare-eval.mjs` | 閘門判定（報告指標、server-side judge 平均與 coverage、幻覺題、gatelane run 比較） |
 | `scripts/release/smoke-prod.sh` | production 冒煙測試 |
 | `scripts/release/ai-config.mjs` | `ai_config` 快照（唯讀）／比較／還原（預設只印 SQL，`--apply` 才寫入） |
 

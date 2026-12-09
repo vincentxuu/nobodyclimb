@@ -34,11 +34,6 @@ on:
           - default
           - pipeline
           - agent
-      llm_judge:
-        description: '加跑 LLM judge（faithfulness / relevance / correctness）'
-        required: false
-        default: false
-        type: boolean
       compare_with:
         description: '與哪一版比較：tag（如 v2026.12.0）、auto（最新 GitHub Release）；留空不比較'
         required: false
@@ -66,11 +61,6 @@ on:
         required: false
         default: 'default'
         type: string
-      llm_judge:
-        description: '加跑 LLM judge'
-        required: false
-        default: false
-        type: boolean
       compare_with:
         description: '與哪一版比較：tag、auto 或留空不比較；有退步時 job 失敗'
         required: false
@@ -140,9 +130,6 @@ jobs:
           if [ -n "$EVAL_MODE" ] && [ "$EVAL_MODE" != "default" ]; then
             ARGS="$ARGS --eval-mode $EVAL_MODE"
           fi
-          if [ "$LLM_JUDGE" == "true" ]; then
-            ARGS="$ARGS --llm-judge"
-          fi
           set +e
           npx tsx backend/scripts/evaluate-rag.ts $ARGS
           code=$?
@@ -152,10 +139,10 @@ jobs:
           EXIT_CODE: ${{ job.status }}
           RUN_NAME: ${{ inputs.run_name }}
           EVAL_MODE: ${{ inputs.eval_mode }}
-          LLM_JUDGE: ${{ inputs.llm_judge }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-          # Langfuse dataset run（選用）：兩把 key 都有值才啟用，寫入失敗不影響評估
+          # Langfuse dataset run（選用）：兩把 key 都有值才啟用，寫入失敗不影響評估。
+          # 同一組憑證也用來讀回 app 寫在每個 trace 上的 judge.* 分數（最多等 180s），寫進報告的 judge 欄位給閘門比較
           LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
           LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}

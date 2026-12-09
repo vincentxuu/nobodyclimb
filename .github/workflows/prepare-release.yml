@@ -21,11 +21,6 @@ on:
           - default
           - pipeline
           - agent
-      llm_judge:
-        description: '閘門加跑 LLM judge（faithfulness / relevance / correctness）'
-        required: false
-        default: true
-        type: boolean
       skip_gate:
         description: '只更新版本與 PR，不跑評估（例如只補 CHANGELOG）'
         required: false
@@ -150,7 +145,6 @@ jobs:
       mode: 'full'
       run_name: v${{ needs.prepare.outputs.version }}
       eval_mode: ${{ inputs.eval_mode }}
-      llm_judge: ${{ inputs.llm_judge }}
       # 沒有上一版（首次發布）時用 auto：找不到 Release 就只記錄這次結果
       compare_with: ${{ needs.prepare.outputs.previous || 'auto' }}
     secrets:

@@ -19,6 +19,7 @@
 - 統一解析各模型的回應格式，新模型不再被讀成空字串（b1c2b47b）
 - 所有非生成用途的模型呼叫都關閉 thinking，新推理模型可用於輕量步驟與 judge（4024dc6d）
 - golden 評估取出 `/ai/ask` 回應的 `data` 外層，修正分數全部失敗（03e7be8f）
+- 發布閘門的 judge 檢查改讀 app 寫在每個 trace 上的 server-side judge 分數（平均與 coverage），移除把 judge prompt 送進 `/ai/ask`、分數永遠是 null 的 `--llm-judge`
 - 問到資料庫沒有的地點時不走通識路徑，避免編造路線與難度（#467，d3313567）
 - Langfuse flush 等完所有進行中的 ingestion，避免 judge score 遺失（#468，3adb967d）
 
