@@ -1,0 +1,31 @@
+# 岩場即時影像檢查
+# 直播頻道重開直播時會換新的影片 ID，舊 ID 失效後岩場頁的即時影像區塊就會壞掉。
+# 每天檢查一次 production 的 live_video_id，有失效時 workflow 失敗（GitHub 會寄信通知）。
+#
+# 本機執行：pnpm crag:live-check
+
+name: Live Video Check
+
+on:
+  schedule:
+    # 每天台灣時間 09:00
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check live videos
+        run: node scripts/crag-data/check-live-videos.mjs https://api.nobodyclimb.cc/api/v1
