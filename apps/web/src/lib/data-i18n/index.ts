@@ -38,6 +38,11 @@ export interface GymOverlay {
   gyms?: Record<string, OverlayFields | undefined>
 }
 
+/** 岩場名稱與地址（列表頁、詳情頁共用，檔案很小，不必載入整份岩場對照檔） */
+export interface CragNamesOverlay {
+  crags?: Record<string, { name?: OverlayEntry; location?: OverlayEntry } | undefined>
+}
+
 type OverlayLocale = Exclude<DataLocale, 'zh'>
 type Loader<T> = () => Promise<T>
 
@@ -85,6 +90,13 @@ const gymLoaders: Record<OverlayLocale, Loader<GymOverlay>> = {
   'zh-CN': asOverlay(() => import('@/data/i18n/zh-CN/gyms.json')),
 }
 
+const cragNameLoaders: Record<OverlayLocale, Loader<CragNamesOverlay>> = {
+  ja: asOverlay(() => import('@/data/i18n/ja/crag-names.json')),
+  en: asOverlay(() => import('@/data/i18n/en/crag-names.json')),
+  ko: asOverlay(() => import('@/data/i18n/ko/crag-names.json')),
+  'zh-CN': asOverlay(() => import('@/data/i18n/zh-CN/crag-names.json')),
+}
+
 /** 各語系的退回順序（不含最後的中文） */
 const FALLBACK_CHAIN: Record<DataLocale, OverlayLocale[]> = {
   zh: [],
@@ -122,6 +134,75 @@ async function loadChain<T>(
 /** 依語系載入岩場對照檔（依退回順序排列；zh 回傳空陣列） */
 export function loadCragOverlays(locale: string, cragId: string): Promise<CragOverlay[]> {
   return loadChain(locale, (l) => cragLoaders[l][cragId])
+}
+
+/**
+ * 依語系載入岩場名稱對照檔。
+ * 繁中、簡中頁的副標要顯示英文名（Long Dong），所以退回鏈最後都接上 en。
+ */
+export function loadCragNameOverlays(locale: string): Promise<CragNamesOverlay[]> {
+  const dataLocale = toDataLocale(locale)
+  const chain: OverlayLocale[] =
+    dataLocale === 'zh'
+      ? ['en']
+      : dataLocale === 'zh-CN'
+        ? ['zh-CN', 'en']
+        : FALLBACK_CHAIN[dataLocale]
+  return Promise.all(
+    chain.map((l) =>
+      cragNameLoaders[l]().catch((error) => {
+        console.error(`Failed to load ${l} crag names:`, error)
+        return null
+      })
+    )
+  ).then((list) => list.filter((o): o is CragNamesOverlay => o !== null))
+}
+
+export interface LocalizedCragName {
+  /** 主標：當前語系的名稱 */
+  name: string
+  /** 副標：繁中／簡中／日文頁顯示英文名，英文／韓文頁顯示原文（到現場對得上路標） */
+  secondaryName: string
+  /** 當前語系的地址 */
+  location: string
+}
+
+/**
+ * 岩場名稱與地址的在地化：主標用當前語系、副標並列原文或英文名。
+ * 以中文原文比對，原文變了（資料更新）就退回原文，不會顯示過期譯名。
+ */
+export function localizeCragName(
+  overlays: CragNamesOverlay[],
+  cragId: string,
+  locale: string,
+  zhName: string,
+  zhLocation: string
+): LocalizedCragName {
+  const dataLocale = toDataLocale(locale)
+  const pick = (field: 'name' | 'location', zh: string, from: CragNamesOverlay[]) =>
+    resolve(from, zh, (o) => o.crags?.[cragId]?.[field])
+
+  if (dataLocale === 'zh') {
+    const en = pick('name', zhName, overlays)
+    return { name: zhName, secondaryName: en !== zhName ? en : '', location: zhLocation }
+  }
+  const name = pick('name', zhName, overlays)
+  const location = pick('location', zhLocation, overlays)
+  // 英文、韓文讀者看不懂漢字原名，但到現場要對照路標，所以副標放原文；
+  // 簡中、日文讀者看得懂漢字，副標放英文名。
+  const showOriginal = dataLocale === 'en' || dataLocale === 'ko'
+  let secondaryName = ''
+  if (showOriginal) secondaryName = name !== zhName ? zhName : ''
+  else secondaryName = cragNameEn(overlays, cragId, zhName)
+  return { name, secondaryName, location }
+}
+
+/** 退回鏈最後一份（en）的英文名；沒有或對不上原文就不顯示 */
+function cragNameEn(overlays: CragNamesOverlay[], cragId: string, zhName: string): string {
+  const last = overlays[overlays.length - 1]
+  const entry = last?.crags?.[cragId]?.name
+  if (!entry || entry.zh.trim() !== zhName.trim()) return ''
+  return /[\u3400-\u9fff]/.test(entry.text) ? '' : entry.text
 }
 
 /** 依語系載入岩館對照檔（依退回順序排列；zh 回傳空陣列） */

@@ -3,7 +3,14 @@ import { getTranslations } from 'next-intl/server'
 import { assembleCragMetadata, type CragMetadata } from '@/lib/adapters/crag-adapter'
 import { fetchCragById } from '@/lib/api/server-fetch'
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/constants'
-import { type CragOverlay, loadCragOverlays, localizeCragText } from '@/lib/data-i18n'
+import {
+  type CragNamesOverlay,
+  type CragOverlay,
+  loadCragNameOverlays,
+  loadCragOverlays,
+  localizeCragName,
+  localizeCragText,
+} from '@/lib/data-i18n'
 import { amenityLabel, joinLabels, rockTypeLabel, seasonLabel } from '@/lib/data-i18n/enum-labels'
 import { buildHreflangAlternates, buildOgLocale } from '@/lib/i18n-metadata'
 import CragDetailClient from './CragDetailClient'
@@ -19,12 +26,20 @@ type CragDataT = Awaited<ReturnType<typeof getTranslations<'CragData'>>>
  * 說明類欄位走對照檔（日文 → 英文 → 中文），枚舉值走訊息檔
  */
 function localizeCragMetadata(
+  cragId: string,
   crag: CragMetadata,
   overlays: CragOverlay[],
-  tData: CragDataT
+  names: CragNamesOverlay[],
+  tData: CragDataT,
+  locale: string
 ): CragMetadata {
+  // 名稱：主標用當前語系，englishName 放副標（en/ko 為原文，供 JSON-LD alternateName 與關鍵字）
+  const localized = localizeCragName(names, cragId, locale, crag.name, crag.location)
   return {
     ...crag,
+    name: localized.name,
+    englishName: localized.secondaryName,
+    location: localized.location,
     description: localizeCragText(overlays, crag.description),
     parking: localizeCragText(overlays, crag.parking),
     type: rockTypeLabel(tData, crag.type),
@@ -267,12 +282,20 @@ export async function generateMetadata({
     }
   }
 
-  const [tFaq, tData, overlays] = await Promise.all([
+  const [tFaq, tData, overlays, names] = await Promise.all([
     getTranslations({ locale, namespace: 'CragFaq' }),
     getTranslations({ locale, namespace: 'CragData' }),
     loadCragOverlays(locale, apiCrag.id),
+    loadCragNameOverlays(locale),
   ])
-  const crag = localizeCragMetadata(assembleCragMetadata(apiCrag), overlays, tData)
+  const crag = localizeCragMetadata(
+    apiCrag.id,
+    assembleCragMetadata(apiCrag),
+    overlays,
+    names,
+    tData,
+    locale
+  )
   const title = `${crag.name} - ${t('metaTitleSuffix')}`
   const description =
     crag.description?.substring(0, 160) ||
@@ -285,14 +308,15 @@ export async function generateMetadata({
     })
   const ogLocale = buildOgLocale(locale)
 
-  // Title 模板：包含關鍵資訊提升點擊率
+  // Title 模板：包含關鍵資訊提升點擊率；名稱並列原文或英文名（Long Dong (龍洞)），兩種寫法都搜得到
+  const titleName = crag.englishName ? `${crag.name} (${crag.englishName})` : crag.name
   const pageTitle = crag.routes
     ? tFaq('metaTitleWithRoutes', {
-        name: crag.name,
+        name: titleName,
         routes: String(crag.routes),
         difficulty: crag.difficulty,
       })
-    : tFaq('metaTitle', { name: crag.name, suffix: t('metaTitleSuffix') })
+    : tFaq('metaTitle', { name: titleName, suffix: t('metaTitleSuffix') })
 
   return {
     title: pageTitle,
@@ -354,7 +378,14 @@ export default async function CragDetailPage({
   const rawCrag = apiCrag ? assembleCragMetadata(apiCrag) : null
   const crag =
     rawCrag && apiCrag
-      ? localizeCragMetadata(rawCrag, await loadCragOverlays(locale, apiCrag.id), tData)
+      ? localizeCragMetadata(
+          apiCrag.id,
+          rawCrag,
+          await loadCragOverlays(locale, apiCrag.id),
+          await loadCragNameOverlays(locale),
+          tData,
+          locale
+        )
       : null
   const faqs = crag && rawCrag ? generateCragFaqs(crag, rawCrag.type, tFaq, tData, locale) : []
 
