@@ -266,7 +266,23 @@
         "name": "Shoushan (Dapao Rock)",
         "description": "가오슝 Shoushan의 자연 암장으로, 초보자가 야외 클라이밍을 체험하기에 좋아요"
       }
-    }
+    },
+    "conditionsSunTitle": "일출·일몰",
+    "sunrise": "일출",
+    "sunset": "일몰",
+    "civilDusk": "어두워짐",
+    "civilDuskHint": "해가 지평선 아래 6°로 내려간 시각이에요. 이후에는 헤드랜턴이 없으면 길이 잘 보이지 않아요",
+    "taiwanTime": "대만 시간",
+    "tideTitle": "조석 예보",
+    "tideHigh": "만조",
+    "tideLow": "간조",
+    "tideRangeLarge": "사리",
+    "tideRangeMedium": "중간 조",
+    "tideRangeSmall": "조금",
+    "tideHeight": "{height}cm",
+    "tideSource": "출처: 대만 중앙기상서, 예보 지점은 암장에서 약 {distance}km 떨어져 있어요",
+    "tideSourcePoint": "예보 지점: {name}",
+    "tideDisclaimer": "천문조 예보예요. 실제 조위는 바람, 파도, 기압, 태풍의 영향을 받아요. 해안을 따라 접근하는 구역은 현장 상황을 확인해 주세요."
   },
   "CragData": {
     "rock": {

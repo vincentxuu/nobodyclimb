@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
 import { adminMiddleware, authMiddleware } from '../middleware/auth'
+import { distanceMeters, getTideForecast } from '../services/domain/tide'
 import { Crag, Env } from '../types'
 import { generateId, generateSlug, parsePagination } from '../utils/id'
 import { deleteR2Images } from '../utils/storage'
@@ -707,6 +708,82 @@ cragsRoutes.get(
     return c.json({
       success: true,
       data: areas.results,
+    })
+  }
+)
+
+// GET /crags/:id/tides - 岩場潮汐預報（只有設定了 CWA 潮汐預報點的海岸岩場才有資料）
+cragsRoutes.get(
+  '/:id/tides',
+  describeRoute({
+    tags: ['Crags'],
+    summary: '取得岩場的潮汐預報',
+    description:
+      '回傳岩場對應的中央氣象署潮汐預報點今天起 3 天的乾潮、滿潮時間與潮高（公分，相對當地平均海平面）。沒有設定預報點的岩場（內陸岩場）回傳 data: null。',
+    responses: {
+      200: { description: '成功取得潮汐預報；沒有預報點時 data 為 null' },
+      404: { description: '岩場不存在' },
+      502: { description: '中央氣象署潮汐 API 暫時無法使用' },
+      503: { description: '潮汐服務未設定' },
+    },
+  }),
+  validator('param', cragIdParamSchema),
+  async (c) => {
+    const { id } = c.req.valid('param')
+
+    const crag = await c.env.DB.prepare(
+      'SELECT id, latitude, longitude, tide_location_id FROM crags WHERE id = ?'
+    )
+      .bind(id)
+      .first<{
+        id: string
+        latitude: number | null
+        longitude: number | null
+        tide_location_id: string | null
+      }>()
+
+    if (!crag) {
+      return c.json({ success: false, error: 'Not Found', message: 'Crag not found' }, 404)
+    }
+
+    if (!crag.tide_location_id) {
+      return c.json({ success: true, data: null })
+    }
+
+    if (!c.env.CWA_API_KEY) {
+      console.error('CWA_API_KEY is not configured')
+      return c.json(
+        { success: false, error: 'Service Unavailable', message: 'Tide service is not configured' },
+        503
+      )
+    }
+
+    const forecast = await getTideForecast(c.env, crag.tide_location_id)
+    if (!forecast) {
+      return c.json(
+        {
+          success: false,
+          error: 'Bad Gateway',
+          message: 'Tide forecast is temporarily unavailable',
+        },
+        502
+      )
+    }
+
+    const hasCoordinates =
+      crag.latitude != null &&
+      crag.longitude != null &&
+      forecast.latitude != null &&
+      forecast.longitude != null
+
+    return c.json({
+      success: true,
+      data: {
+        ...forecast,
+        distanceMeters: hasCoordinates
+          ? distanceMeters(crag.latitude!, crag.longitude!, forecast.latitude!, forecast.longitude!)
+          : null,
+      },
     })
   }
 )

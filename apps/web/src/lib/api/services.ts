@@ -1,4 +1,4 @@
-import type { SiteAnalyticsRangeDays, SiteAnalyticsReport } from '@nobodyclimb/types'
+import type { SiteAnalyticsRangeDays, SiteAnalyticsReport, TideForecast } from '@nobodyclimb/types'
 import {
   AdminArea,
   AdminCrag,
@@ -1641,6 +1641,14 @@ export const cragService = {
    */
   getCragAreas: async (cragId: string): Promise<ApiCragAreasResponse> => {
     const response = await apiClient.get<ApiCragAreasResponse>(`/crags/${cragId}/areas`)
+    return response.data
+  },
+
+  /**
+   * 獲取岩場潮汐預報（沒有設定潮汐預報點的岩場 data 為 null）
+   */
+  getCragTides: async (cragId: string): Promise<ApiResponse<TideForecast | null>> => {
+    const response = await apiClient.get<ApiResponse<TideForecast | null>>(`/crags/${cragId}/tides`)
     return response.data
   },
 
