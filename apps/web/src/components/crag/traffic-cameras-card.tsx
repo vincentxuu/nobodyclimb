@@ -1,9 +1,10 @@
 'use client'
 
 import { AlertCircle, Camera, ExternalLink, Loader2 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import React, { useCallback, useEffect, useState } from 'react'
 import { API_BASE_URL } from '@/lib/constants'
+import { toIntlLocale } from '@/lib/date-locale'
 
 const MAX_CAMERAS_TO_SHOW = 6
 const TRAFFIC_CAMERA_SERVICE_URL = 'https://www.1968services.tw/'
@@ -12,6 +13,24 @@ const TRAFFIC_CAMERA_SERVICE_URL = 'https://www.1968services.tw/'
 // onError 抓不到，只能在載入後用長寬比判斷
 const isOfflinePlaceholder = (img: HTMLImageElement) =>
   img.naturalWidth > 0 && img.naturalWidth === img.naturalHeight
+
+// 1968 的攝影機名稱是與查詢點的距離（「194 公尺」「6.1 公里」），依語系重新格式化
+const DISTANCE_LABEL = /^([\d.]+)\s*(公尺|公里)$/ // i18n-ignore
+
+function formatCameraLabel(camera: CameraData, locale: string): string {
+  const match = camera.camname.trim().match(DISTANCE_LABEL)
+  if (match) {
+    const unit = match[2] === '公里' ? 'kilometer' : 'meter' // i18n-ignore
+    return new Intl.NumberFormat(toIntlLocale(locale), {
+      style: 'unit',
+      unit,
+      unitDisplay: 'short',
+      maximumFractionDigits: 1,
+    }).format(Number(match[1]))
+  }
+  // 不是距離時（例如「台2線 87K+543」這類路名），非繁中頁改顯示攝影機代碼，不顯示中文
+  return locale === 'zh' ? camera.camname : camera.camid.toUpperCase()
+}
 
 interface CameraData {
   camid: string
@@ -31,6 +50,7 @@ interface TrafficCamerasCardProps {
 export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude, longitude }) => {
   const t = useTranslations('CragPage')
   const tCameras = useTranslations('TrafficCameras')
+  const locale = useLocale()
   const [cameras, setCameras] = useState<CameraData[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedCamera, setSelectedCamera] = useState<CameraData | null>(null)
@@ -156,7 +176,7 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={activeCamera.camuri}
-              alt={activeCamera.camname}
+              alt={formatCameraLabel(activeCamera, locale)}
               onLoad={(e) => {
                 if (isOfflinePlaceholder(e.currentTarget)) markOffline(activeCamera.camid)
               }}
@@ -174,7 +194,7 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
           </a>
           <div className="mt-2 flex items-center justify-between">
             <p className="text-sm text-gray-600">
-              {activeCamera.camname}
+              {formatCameraLabel(activeCamera, locale)}
               {activeCamera.direction && ` - ${activeCamera.direction}`}
             </p>
             <a
@@ -208,7 +228,7 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={camera.camuri}
-                alt={camera.camname}
+                alt={formatCameraLabel(camera, locale)}
                 onLoad={(e) => {
                   if (isOfflinePlaceholder(e.currentTarget)) markOffline(camera.camid)
                 }}
@@ -224,9 +244,9 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
               target="_blank"
               rel="noopener noreferrer"
               className="block truncate bg-gray-100 px-2 py-1 text-xs text-gray-600 hover:bg-gray-200 hover:text-blue-600"
-              title={`${t('trafficCamerasView')} ${camera.camname}`}
+              title={`${t('trafficCamerasView')} ${formatCameraLabel(camera, locale)}`}
             >
-              {camera.camname}
+              {formatCameraLabel(camera, locale)}
             </a>
           </div>
         ))}
