@@ -138,4 +138,43 @@ describe('parseQuery 未知地點防護', () => {
     expect(out.alternativeTool).toBe('general_knowledge')
     expect(out.trace.query_parsing.unknown_place_guard).toBeUndefined()
   })
+
+  it('LLM 判成缺岩場反問，但問題已指名未知地點 → 不反問，改走 search_crags', async () => {
+    const out = await run('柴山猴岩大概有幾條路線？', {
+      tool: 'search_sql',
+      confidence: 0.9,
+      query_type: 'clarification-needed',
+      clarification_type: 'missing-crag',
+      template: 'COUNT_ROUTES_AT_CRAG',
+      params: {},
+    })
+    expect(out.queryType).toBe('simple')
+    expect(out.clarificationType).toBeUndefined()
+    expect(out.sqlTemplate).toBeUndefined()
+    expect(out.parsedQuery?.tool).toBe('search_crags')
+    expect(out.trace.query_parsing.unknown_place_guard).toMatchObject({
+      rerouted_from: 'clarification-needed',
+    })
+  })
+
+  it('真的沒講岩場的缺岩場反問、意圖反問不受影響', async () => {
+    const missing = await run('列出 5.11 以上的運攀路線', {
+      tool: 'search_sql',
+      confidence: 0.9,
+      query_type: 'clarification-needed',
+      clarification_type: 'missing-crag',
+      params: {},
+    })
+    expect(missing.queryType).toBe('clarification-needed')
+    expect(missing.clarificationType).toBe('missing-crag')
+    const intent = await run('太魯閣有哪些路線，還是推薦我？', {
+      tool: 'search_sql',
+      confidence: 0.9,
+      query_type: 'clarification-needed',
+      clarification_type: 'intent',
+      params: {},
+    })
+    expect(intent.queryType).toBe('clarification-needed')
+    expect(intent.clarificationType).toBe('intent')
+  })
 })
