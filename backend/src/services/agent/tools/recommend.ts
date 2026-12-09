@@ -2,6 +2,7 @@ import { gradeToNumeric } from '../../core/climbing-schema'
 import { loadPipelineConfig } from '../../core/config'
 import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
+import { detectRouteClosure } from '../../core/route-closure'
 import { hybridSearch } from '../../tools/hybrid-search'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { type AgentRouteSource, fetchLatestVideoMap } from './route-sources'
@@ -111,6 +112,8 @@ export const recommendTool: Tool = {
         const doc = searchResult.documents.get(match.id)
         if (!doc) return null
         if (climbedRouteIds.has(doc.source_id)) return null
+        // 封閉 / 資料註明不建議攀登的路線不推薦（GT-085）
+        if (detectRouteClosure(doc.text)) return null
         return {
           id: doc.source_id,
           title: extractTitle(doc),

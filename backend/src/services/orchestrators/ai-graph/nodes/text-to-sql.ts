@@ -1,7 +1,12 @@
 import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
-import { formatSqlFallback } from '../../../core/documents'
+import {
+  buildSqlResultHeader,
+  formatSqlFallback,
+  formatSqlRowForLLM,
+} from '../../../core/documents'
+import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { GraphState } from '../state'
 
@@ -69,15 +74,22 @@ async function handleSqlPath(
 ): Promise<Partial<GraphState>> {
   const { request, pipelineConfig, queryService } = state
   const { query } = request
-  const template = state.sqlTemplate
 
-  if (!template || !TextToSqlService.isSupported(template)) {
+  if (!state.sqlTemplate || !TextToSqlService.isSupported(state.sqlTemplate)) {
     endSpan(span, { output: { path: 'sql', fallback: 'no_template' } })
     return fallbackToRag('no_template')
   }
 
+  // 「最難 / 最簡單的路線」：清單依數值難度排序，必要時從分佈模板改成清單（GT-078）
+  const sorted = applyGradeSortIntent(
+    state.sqlTemplate,
+    { ...(state.sqlParams || {}) } as Record<string, unknown>,
+    query
+  )
+  const template = sorted.template
+
   try {
-    const params = { ...(state.sqlParams || {}) } as Record<string, unknown>
+    const params = sorted.params
 
     // 個人完攀模板注入 user_id
     if (TextToSqlService.isPersonalTemplate(template)) {
@@ -139,9 +151,20 @@ async function handleSqlPath(
       : result.rows
     const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
 
+    const resultMeta = { total: result.total, sort: result.sort }
+    const resultHeader = buildSqlResultHeader({
+      template,
+      rows: assemblyRows,
+      params,
+      meta: resultMeta,
+    })
+    const formattedRows = [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+      .filter(Boolean)
+      .join('\n')
     const assemblyPrompt = SQL_RESULT_ASSEMBLY_PROMPT.replace('{query}', query)
       .replace('{count}', String(result.rows.length))
-      .replace('{results}', JSON.stringify(assemblyRows, null, 2))
+      .replace('{total}', String(result.total ?? result.rows.length))
+      .replace('{results}', formattedRows)
 
     let answer: string
     let tokenBreakdownUpdate: GraphState['tokenBreakdown'] = {}
@@ -152,7 +175,7 @@ async function handleSqlPath(
         thinking: false,
         maxTokens: assemblyMaxTokens,
       })
-      answer = llmResult.content || formatSqlFallback(result.rows, template)
+      answer = llmResult.content || formatSqlFallback(result.rows, template, resultMeta)
       if (llmResult.usage) {
         tokenBreakdownUpdate = {
           text_to_sql: {
@@ -175,7 +198,7 @@ async function handleSqlPath(
         }
       }
     } else {
-      answer = formatSqlFallback(result.rows, template)
+      answer = formatSqlFallback(result.rows, template, resultMeta)
       const estP = Math.ceil(assemblyPrompt.length / 2)
       const estC = Math.ceil(answer.length / 2)
       tokenBreakdownUpdate = {
@@ -193,6 +216,8 @@ async function handleSqlPath(
       text_to_sql: {
         template,
         row_count: result.rows.length,
+        ...(result.total !== undefined ? { total_count: result.total } : {}),
+        ...(params.sort ? { sort: params.sort } : {}),
         path: 'sql',
       },
     }

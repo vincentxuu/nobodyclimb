@@ -185,7 +185,13 @@ async function executeStepInner(
       if (cragId) params['crag_id'] = cragId
 
       const sqlResult = await sqlService.execute(template, params)
-      const sqlContext = JSON.stringify(sqlResult.rows?.slice(0, 20) ?? [])
+      const shownRows = sqlResult.rows?.slice(0, 20) ?? []
+      const total = sqlResult.total ?? shownRows.length
+      // 清單被 LIMIT 截斷時，把真實總數一起交給合成步驟，避免把列出筆數說成總數
+      const sqlContext =
+        total > shownRows.length
+          ? `符合條件共 ${total} 條，以下列出前 ${shownRows.length} 條：${JSON.stringify(shownRows)}`
+          : JSON.stringify(shownRows)
 
       return {
         stepId: step.id,
