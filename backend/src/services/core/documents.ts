@@ -1,4 +1,5 @@
 import type { AIDocument, AIDocumentMetadata, AISource } from '../../types'
+import { detectRouteClosure, ROUTE_CLOSURE_LABELS } from './route-closure'
 
 // 從 D1 批次取得文件
 export async function getDocuments(
@@ -87,6 +88,12 @@ export function formatRouteSummary(data: Record<string, unknown>, videoUrl?: str
   if (areaName) parts.push(`岩場區域：${areaName}`)
   if (height) parts.push(`路線長度：${height}`)
   if (description) parts.push(description)
+  // 封閉 / 不建議攀登的路線明確標示，避免模型把它當成可攀登路線推薦（GT-085）
+  // SQL 列已經帶 route_status 時交給 formatSqlRowForLLM 的額外欄位輸出，不重複
+  if (!data.route_status) {
+    const closure = detectRouteClosure(description, (data.tips ?? data['注意事項']) as string)
+    if (closure) parts.push(`路線狀態：${ROUTE_CLOSURE_LABELS[closure]}`)
+  }
 
   let result = parts.join('，') + '。'
   if (videoUrl) {
@@ -134,6 +141,7 @@ const SQL_HIDDEN_KEYS = new Set([
   'user_id',
   'area_id',
   'thumbnail_url',
+  'tips',
 ])
 const SQL_FIELD_LABELS: Record<string, string> = {
   count: '數量',
@@ -153,6 +161,7 @@ const SQL_FIELD_LABELS: Record<string, string> = {
   ascent_date: '完攀日期',
   rating: '評分',
   highest_grade: '最高難度',
+  route_status: '路線狀態',
 }
 
 function formatSqlExtraField(key: string, value: unknown): string | null {
@@ -265,7 +274,11 @@ export function normalizeResponseFormat(answer: string): string {
 
 // SQL 路徑的程式化回答（組答案 LLM 逾時、回空字串或無 LLM provider 時使用）
 // 依模板輸出：計數→一句話、排名/分佈→逐項數量、清單→路線列表；其餘逐筆列出欄位
-export function formatSqlFallback(rows: Record<string, unknown>[], template: string): string {
+export function formatSqlFallback(
+  rows: Record<string, unknown>[],
+  template: string,
+  meta: SqlResultMeta = {}
+): string {
   if (rows.length === 0) return '找不到符合條件的資料。'
   const first = rows[0]
 
@@ -304,10 +317,84 @@ export function formatSqlFallback(rows: Record<string, unknown>[], template: str
       const parts = [r.name as string]
       if (r.grade) parts.push(`(${r.grade})`)
       if (r.route_type) parts.push(`(${routeTypeLabel(String(r.route_type))})`)
+      if (r.route_status) parts.push(`【${r.route_status}】`)
       return `- ${parts.join(' ')}`
     })
-    return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
+    const total = meta.total ?? rows.length
+    const head =
+      total > rows.length
+        ? `共有 ${total} 條路線，以下列出前 ${rows.length} 條${meta.sort === 'desc' ? '（依難度由高到低）' : ''}：`
+        : `共有 ${total} 條路線：`
+    return `${head}\n\n${lines.join('\n')}`
   }
 
   return rows.map((r) => `- ${formatSqlRowForLLM(r)}`).join('\n')
+}
+
+// SQL 結果的後設資訊：清單模板 LIMIT 之前的真實總數與排序方向
+export interface SqlResultMeta {
+  total?: number
+  sort?: 'asc' | 'desc'
+}
+
+const ROUTE_TYPE_SCOPE_LABELS: Record<string, string> = {
+  sport: '運攀',
+  trad: '傳攀',
+  boulder: '抱石',
+  mixed: '混合攀登',
+}
+
+// 把查詢條件寫成一句話（「難度 5.11 以上、運攀」），給計數 / 排名的摘要用
+export function describeSqlScope(params: Record<string, unknown>): string {
+  const parts: string[] = []
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+  const grade = str(params.grade)
+  const min = str(params.grade_min)
+  const max = str(params.grade_max)
+  if (grade) parts.push(`難度 ${grade}`)
+  else if (min && max) parts.push(`難度 ${min} 到 ${max}`)
+  else if (min) parts.push(`難度 ${min} 以上`)
+  else if (max) parts.push(`難度 ${max} 以下`)
+  const type = str(params.route_type)
+  if (type) parts.push(ROUTE_TYPE_SCOPE_LABELS[type.toLowerCase()] ?? type)
+  return parts.join('、')
+}
+
+const SQL_COUNT_TEMPLATES = new Set(['COUNT_ROUTES_AT_CRAG', 'RANK_CRAGS_BY_ROUTES'])
+
+// 組答案 prompt 的 <data> 第一行：把「總數 vs 列出筆數」「數量已套用的條件」講死
+// 放在資料區而不是 prompt 規則裡，D1 覆寫的 sql_result_assembly_prompt 也一樣拿得到
+// - GT-019：LIST 模板 LIMIT 10，模型回答「共 10 條」，實際 58 條
+// - GT-036 / GT-072：排名的數量已經是「5.11 以上」的數量，模型當成岩場總數又自己補一組數字
+export function buildSqlResultHeader(opts: {
+  template: string
+  rows: Record<string, unknown>[]
+  params?: Record<string, unknown>
+  meta?: SqlResultMeta
+}): string {
+  const { template, rows, params = {}, meta = {} } = opts
+  const lines: string[] = []
+  if (meta.total !== undefined) {
+    const shown = rows.length
+    const sortNote =
+      meta.sort === 'desc' ? '依難度由高到低排序，第一筆就是最難的路線' : '依難度由低到高排序'
+    if (meta.total > shown) {
+      lines.push(
+        `【查詢摘要】符合條件的路線共 ${meta.total} 條，以下只列出前 ${shown} 條（${sortNote}）。回答必須寫「共 ${meta.total} 條，以下列出前 ${shown} 條」，不可把 ${shown} 當成總數。`
+      )
+    } else {
+      lines.push(`【查詢摘要】符合條件的路線共 ${meta.total} 條，以下全部列出（${sortNote}）。`)
+    }
+  } else if (SQL_COUNT_TEMPLATES.has(template)) {
+    const scope = describeSqlScope(params)
+    lines.push(
+      scope
+        ? `【查詢摘要】以下的數量都已套用條件（${scope}），就是符合條件的路線數，不是岩場的全部路線數。只能使用以下數字，不可另外推算、加總或補充其他數字。`
+        : '【查詢摘要】只能使用以下數字，不可另外推算、加總或補充其他數字。'
+    )
+  }
+  if (rows.some((r) => r.route_status)) {
+    lines.push('標有「路線狀態」的路線不可推薦或描述為可攀登，提到時必須註明它的狀態。')
+  }
+  return lines.join('\n')
 }

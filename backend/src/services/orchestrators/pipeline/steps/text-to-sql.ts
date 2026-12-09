@@ -3,7 +3,11 @@ import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
-import { formatSqlFallback, formatSqlRowForLLM } from '../../../core/documents'
+import {
+  buildSqlResultHeader,
+  formatSqlFallback,
+  formatSqlRowForLLM,
+} from '../../../core/documents'
 import {
   type NormalizedLLMResult,
   normalizeAIResult,
@@ -11,6 +15,7 @@ import {
   warnIfOutputStarved,
 } from '../../../core/llm-response'
 import { buildThinkingParams } from '../../../core/model-params'
+import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
@@ -68,14 +73,21 @@ async function handleSqlPath(
 ): Promise<PipelineContext> {
   const { env, request, pipelineConfig, gatewayOptions, trace, queryService } = ctx
   const { query } = request
-  const template = ctx.sqlTemplate
 
-  if (!template || !TextToSqlService.isSupported(template)) {
+  if (!ctx.sqlTemplate || !TextToSqlService.isSupported(ctx.sqlTemplate)) {
     return fallbackToRag(ctx, 'no_template')
   }
 
+  // 「最難 / 最簡單的路線」：清單依數值難度排序，必要時從分佈模板改成清單（GT-078）
+  const sorted = applyGradeSortIntent(
+    ctx.sqlTemplate,
+    { ...(ctx.sqlParams || {}) } as Record<string, unknown>,
+    query
+  )
+  const template = sorted.template
+
   try {
-    const params = { ...(ctx.sqlParams || {}) } as Record<string, unknown>
+    const params = sorted.params
 
     // 個人完攀模板注入 user_id
     if (TextToSqlService.isPersonalTemplate(template)) {
@@ -160,13 +172,24 @@ async function handleSqlPath(
       : result.rows
     const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
 
-    const formattedRows = assemblyRows.map((r) => formatSqlRowForLLM(r)).join('\n')
+    const resultMeta = { total: result.total, sort: result.sort }
+    // 第一行是查詢摘要（真實總數 / 數量已套用的條件 / 封閉路線提醒），D1 覆寫的 prompt 也會拿到
+    const resultHeader = buildSqlResultHeader({
+      template,
+      rows: assemblyRows,
+      params,
+      meta: resultMeta,
+    })
+    const formattedRows = [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+      .filter(Boolean)
+      .join('\n')
 
     const assemblyPromptTemplate =
       ctx.prompts['SQL_RESULT_ASSEMBLY_PROMPT'] ?? SQL_RESULT_ASSEMBLY_PROMPT
     const assemblyPrompt = assemblyPromptTemplate
       .replace('{query}', query)
       .replace('{count}', String(result.rows.length))
+      .replace('{total}', String(result.total ?? result.rows.length))
       .replace('{results}', formattedRows)
 
     const assemblyStartedAt = new Date()
@@ -197,7 +220,7 @@ async function handleSqlPath(
       trace.sql_assembly_timeout = true
     }
 
-    const answer = llmNorm.text || formatSqlFallback(result.rows, template)
+    const answer = llmNorm.text || formatSqlFallback(result.rows, template, resultMeta)
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
     const { answer: cleanedAnswer, suggested_questions: sqlSuggestions } =
       parseSuggestedQuestions(answer)
@@ -244,6 +267,9 @@ async function handleSqlPath(
     trace.text_to_sql = {
       template,
       row_count: result.rows.length,
+      ...(result.total !== undefined ? { total_count: result.total } : {}),
+      ...(params.sort ? { sort: params.sort } : {}),
+      ...(template !== ctx.sqlTemplate ? { template_rerouted_from: ctx.sqlTemplate } : {}),
       path: 'sql',
       ...(assemblyTimedOut ? { assembly_timeout: true } : {}),
     }

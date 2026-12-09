@@ -22,6 +22,10 @@
 - 發布閘門的 judge 檢查改讀 app 寫在每個 trace 上的 server-side judge 分數（平均與 coverage），移除把 judge prompt 送進 `/ai/ask`、分數永遠是 null 的 `--llm-judge`
 - 問到資料庫沒有的地點時不走通識路徑，避免編造路線與難度（#467，d3313567）
 - Langfuse flush 等完所有進行中的 ingestion，避免 judge score 遺失（#468，3adb967d）
+- 推薦路徑（hybrid 候選集、RAG 推薦、agent recommend）排除描述寫明「路線封閉」或「建議不要攀登」的路線，清單與一般檢索則標上路線狀態；routes.status 沒有封閉欄位，暫以關鍵字判斷（GT-085 牛仔外角）
+- SQL 清單被 LIMIT 截斷時，組答案資料帶真實總數「共 N 條，以下列出前 K 條」，不再把列出筆數說成總數（GT-019）
+- SQL 清單改用數值難度排序，「最難 / 最簡單的路線」依難度由高到低 / 由低到高列出，修正壽山最難答成 5.10b（GT-078）
+- 排名 / 計數結果註明數量已套用的條件，組答案 prompt 禁止補充資料沒有的數字（GT-036、GT-072）
 
 ### 其他
 

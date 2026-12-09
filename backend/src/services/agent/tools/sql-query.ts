@@ -83,10 +83,7 @@ export const sqlQueryTool: Tool = {
     }
 
     const queryStart = Date.now()
-    const result = (await service.execute(template, queryParams)) as {
-      rows: Record<string, unknown>[]
-      template: string
-    }
+    const result = await service.execute(template, queryParams)
     const queryMs = Date.now() - queryStart
 
     return {
@@ -106,6 +103,7 @@ export const sqlQueryTool: Tool = {
     const data = raw as {
       rows: Record<string, unknown>[]
       template: string
+      total?: number
       _trace?: Record<string, unknown>
     }
     if (!data.rows?.length) {
@@ -119,7 +117,12 @@ export const sqlQueryTool: Tool = {
     const header = keys.join(' | ')
     const rows = data.rows.map((row) => keys.map((k) => String(row[k] ?? '')).join(' | '))
     return {
-      content: `${data.template} 查詢結果（${data.rows.length} 筆）：\n\n${header}\n${'-'.repeat(header.length)}\n${rows.join('\n')}`,
+      // 清單模板被 LIMIT 截斷時寫出真實總數，避免把列出筆數當成總數（GT-019）
+      content: `${data.template} 查詢結果（${
+        data.total !== undefined && data.total > data.rows.length
+          ? `符合條件共 ${data.total} 筆，以下只列出前 ${data.rows.length} 筆`
+          : `${data.rows.length} 筆`
+      }）：\n\n${header}\n${'-'.repeat(header.length)}\n${rows.join('\n')}`,
       metadata: { resultCount: data.rows.length, template: data.template, _trace: data._trace },
     }
   },
