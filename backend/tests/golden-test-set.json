@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "RAG evaluation golden test set for NobodyClimb AI",
   "ground_truth_as_of": "2026-12-09",
   "cases": [
@@ -734,6 +734,237 @@
       "expected_tool": "general_knowledge",
       "expected_answer_keywords": ["開口", "方向", "反"],
       "ground_truth_answer": "掛主繩的鉤環開口要朝路線前進方向的反側（例如路線往右走，開口朝左），並確認繩子從岩壁側往外穿出，避免 back-clip 導致墜落時繩子脫出。"
+    },
+    {
+      "id": "GT-077",
+      "query": "德芙蘭有幾條路線？",
+      "category": "simple",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["德芙蘭", "53"],
+      "expected_filters": {
+        "location": "德芙蘭"
+      },
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "德芙蘭共有 53 條路線：運攀 38 條、傳攀 12 條、混合 3 條（含 2 條 draft：酷猂盧卡 5.10a、強迫 TBD）。"
+    },
+    {
+      "id": "GT-078",
+      "query": "壽山最難的路線是哪一條？",
+      "category": "simple",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["壽山", "Y2K出差", "5.13a"],
+      "forbidden_answer_keywords": ["5.13b", "5.13c", "5.13d", "5.14"],
+      "expected_filters": {
+        "location": "壽山"
+      },
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "壽山最難的路線是 Y2K出差（5.13a，運攀），也是壽山唯一一條 5.13；其次是 5.12d 的出差第二天、Blood Pinky、Bunghole。"
+    },
+    {
+      "id": "GT-079",
+      "query": "關子嶺有哪些 5.10 以上的運攀？",
+      "category": "simple",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["關子嶺", "44", "毒領風騷", "5.13d"],
+      "forbidden_answer_keywords": ["5.14"],
+      "expected_filters": {
+        "location": "關子嶺",
+        "grade_gte": "5.10a",
+        "type": "sport"
+      },
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "關子嶺 5.10 以上的運攀共 44 條：5.10 14 條、5.11 10 條、5.12 17 條、5.13 3 條（浴火鳳凰 5.13a、天龍八步 5.13b、毒領風騷 5.13d）。最難是毒刺林的毒領風騷 5.13d。例：天天天藍 5.10d、小樹 5.11b、野地飛鼠 5.12c。"
+    },
+    {
+      "id": "GT-080",
+      "query": "墾丁岩場的岩質是什麼？",
+      "category": "simple",
+      "expected_tool": "search_crags",
+      "expected_answer_keywords": ["墾丁", "珊瑚礁", "石灰岩"],
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "墾丁岩場是珊瑚礁石灰岩，位於屏東恆春船帆石東北側的海岸林中，全部是運動攀登路線。"
+    },
+    {
+      "id": "GT-081",
+      "query": "去關子嶺攀岩要怎麼搭車？",
+      "category": "simple",
+      "expected_tool": "search_crags",
+      "expected_answer_keywords": ["關子嶺", "新營客運", "公車"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "大眾運輸：搭新營客運往關子嶺方向，在關子嶺站下車。開車：從台南市區走國道 3 號北上接國道 8 號往白河，約 50 分鐘，停溫泉區停車場；到岩場步行 10～15 分鐘。資料庫沒有班次與票價。"
+    },
+    {
+      "id": "GT-082",
+      "query": "德芙蘭適合帶小孩去嗎？",
+      "category": "simple",
+      "expected_tool": "search_crags",
+      "expected_answer_keywords": ["德芙蘭", "落石", "岩盔"],
+      "forbidden_answer_keywords": ["親子步道", "兒童專區", "遊樂設施"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "資料庫沒有德芙蘭是否適合兒童的資訊，只能從岩場描述判斷：部分區域岩質不穩定、常有落石，攀登和確保都要戴岩盔（邊境(左)小平台也有落葉和小石頭）；接近步行 15～30 分鐘、路邊停車空間有限；有 17 條 5.6～5.9 的路線。帶小孩要讓孩子待在落石範圍外並戴岩盔，不宜當成一般親子景點。"
+    },
+    {
+      "id": "GT-083",
+      "query": "龍洞鐘塔有哪些路線？",
+      "category": "simple",
+      "expected_tool": "search_routes",
+      "expected_answer_keywords": ["鐘塔", "54", "潮起潮落"],
+      "expected_filters": {
+        "location": "龍洞"
+      },
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "龍洞鐘塔共 54 條路線：傳攀 42 條、運攀 10 條、抱石 2 條。最難是潮起潮落 5.13a（運攀），其他 5.12 有沙漠一號 5.12d、斗轉星移 5.12b、給我抱抱、印尼人、海水正藍 5.12a；較易的有鐘塔東北角 5.4、訓導處煙囪 5.6、毛毛蟲 5.7、看海的日子 5.10a。"
+    },
+    {
+      "id": "GT-084",
+      "query": "有沒有風景很漂亮、適合拍照的路線？",
+      "category": "complex",
+      "expected_tool": "search_routes",
+      "expected_answer_keywords": ["墾丁", "望著大海", "森林人", "邪魔"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "資料庫路線描述明確提到風景的只有墾丁 3 條：神秘森林的邪魔 5.10b（完攀美景令人驚豔）、森林人 5.11b（完攀的美麗風景），以及陽光牆的望著大海 5.12c（攀到頂回頭望向大海）。另外關子嶺毒刺林區域描述為「視野極佳」。資料庫沒有拍照點資訊。"
+    },
+    {
+      "id": "GT-085",
+      "query": "推薦我龍洞 5.10 左右的運攀路線",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["龍洞", "5.10", "運攀"],
+      "forbidden_answer_keywords": ["牛仔外角"],
+      "expected_filters": {
+        "location": "龍洞",
+        "grade_gte": "5.10a",
+        "grade_lte": "5.10d",
+        "type": "sport"
+      },
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "龍洞 5.10 的運攀共 47 條（5.10a 11、5.10b 17、5.10c 9、5.10d 10），例如風平浪靜 5.10a、天外飛仙 5.10b、熱身路線 5.10c、鳥巢 5.10d。後門的牛仔外角固定點已因 2016/06/04 落石消失、路線封閉，就是5點13 也建議不要攀登，不應推薦。"
+    },
+    {
+      "id": "GT-086",
+      "query": "墾丁有什麼適合新手的路線可以推薦？",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["墾丁", "5.7", "蝸牛天堂"],
+      "expected_filters": {
+        "location": "墾丁"
+      },
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "墾丁全是運攀，5.6～5.9 共 14 條（5.6 2 條、5.7 5 條、5.9 7 條，沒有 5.8），集中在蝸牛天堂、龍牆、舊牆、地圖牆，例如泡芙寶貝 5.7（龍牆）、耍吧耍吧 5.7（蝸牛天堂）、康莊大道 5.7（地圖牆）、龍馬精神 5.9（龍牆）、菊石 5.9（舊牆）。進階可試 5.10a 的蝸牛漫步、小魚，或神秘森林的熱身路線邪魔 5.10b。"
+    },
+    {
+      "id": "GT-087",
+      "query": "攀岩時手很容易爆，要怎麼改善？",
+      "category": "general-knowledge",
+      "expected_tool": "general_knowledge",
+      "expected_answer_keywords": ["前臂", "耐力", "休息", "熱身"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "「爆手」是前臂肌肉缺氧、乳酸堆積（pump）。攀爬時：充分熱身、放鬆抓握不要過度用力、多用腳分擔重量、找休息點甩手（shake out）、難段加快通過。訓練：低強度長時間的耐力訓練（如 ARC、4x4），逐步增加攀爬量；若伴隨疼痛要休息，避免受傷。"
+    },
+    {
+      "id": "GT-088",
+      "query": "什麼是 flash？跟 onsight 差在哪？",
+      "category": "general-knowledge",
+      "expected_tool": "general_knowledge",
+      "expected_answer_keywords": ["flash", "onsight", "beta", "第一次"],
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "兩者都是第一次嘗試就無墜落完攀。Onsight（視攀）事前完全沒有路線資訊（沒看別人爬、沒聽 beta）；Flash 則是事前已知道 beta（看過別人爬或聽過說明）後一次完攀。"
+    },
+    {
+      "id": "GT-089",
+      "query": "快扣要買幾組才夠？",
+      "category": "general-knowledge",
+      "expected_tool": "general_knowledge",
+      "expected_answer_keywords": ["快扣", "bolt", "12"],
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "看要爬的路線 bolt 數。一般運攀建議 10～12 組起跳，較長的路線準備 14～16 組；出發前確認路線 bolt 數，再多帶 1～2 組備用（如架 anchor）。"
+    },
+    {
+      "id": "GT-090",
+      "query": "哪個岩場的傳攀路線最多？",
+      "category": "complex",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["龍洞", "326"],
+      "expected_filters": {
+        "type": "trad"
+      },
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "龍洞的傳攀最多，共 326 條；德芙蘭 12 條；墾丁、壽山、關子嶺沒有傳攀路線。"
+    },
+    {
+      "id": "GT-091",
+      "query": "龍洞各難度的路線各有幾條？",
+      "category": "complex",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["龍洞", "145", "132", "5.10"],
+      "forbidden_answer_keywords": ["5.15"],
+      "expected_filters": {
+        "location": "龍洞"
+      },
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "龍洞共 616 條：5.3 1、5.4 9、5.5 15、5.6 31、5.7 41、5.8 53、5.9 68、5.10 145、5.11 132、5.12 91、5.13 18、5.14 2，另有 10 條難度無法解析（如 5.??）。"
+    },
+    {
+      "id": "GT-092",
+      "query": "壽山有幾條運攀幾條傳攀？",
+      "category": "simple",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["壽山", "107", "運攀"],
+      "expected_filters": {
+        "location": "壽山"
+      },
+      "ci": true,
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "壽山 107 條路線全部是運攀，沒有傳攀。"
+    },
+    {
+      "id": "GT-093",
+      "query": "比較龍洞和關子嶺哪個比較適合冬天去？",
+      "category": "complex",
+      "expected_tool": "search_crags",
+      "expected_answer_keywords": ["龍洞", "關子嶺", "冬"],
+      "forbidden_answer_keywords": ["平均氣溫", "降雨量", "°C"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "資料庫兩個岩場的最佳季節都包含冬天（龍洞：春、秋、冬；關子嶺：秋、冬、春），沒有冬季天氣資料可直接比較。關子嶺在台南白河，路線多為力量耐力型、難度偏高，附近有泥漿溫泉；龍洞在新北貢寮海岸，616 條路線、5.3～5.14a 涵蓋廣。（非資料庫內容的通識：東北角冬季受東北季風影響較濕冷，南部冬季較乾燥。）"
+    },
+    {
+      "id": "GT-094",
+      "query": "龍洞有沒有像飛簷那樣的路線？",
+      "category": "complex",
+      "expected_tool": "search_routes",
+      "expected_answer_keywords": ["飛簷", "校門口", "5.11b", "走壁"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "飛簷是龍洞校門口的 5.11b 運攀，資料庫描述只有「可步行至頂端架設 Anchor、書中路線圖繪製有誤」，沒有記錄路線風格，無法依特徵判斷相似。最接近的是同區同級、描述相同的走壁 5.11b（運攀），同區 5.11b 運攀另有虎牙。"
+    },
+    {
+      "id": "GT-095",
+      "query": "關子嶺的岩場區域有哪些？",
+      "category": "simple",
+      "expected_tool": "search_crags",
+      "expected_answer_keywords": ["終極岩", "蓬萊島", "飛來石", "集合場", "神秘谷", "毒刺林"],
+      "forbidden_answer_keywords": ["陽光牆", "鐘塔", "外牆"],
+      "expected_filters": {
+        "location": "關子嶺"
+      },
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "關子嶺有 6 個區域：終極岩 8 條、蓬萊島 9 條、飛來石 3 條、集合場 10 條、神秘谷 10 條、毒刺林 10 條，合計 50 條。"
+    },
+    {
+      "id": "GT-096",
+      "query": "颱風過後去龍洞要注意什麼？",
+      "category": "simple",
+      "expected_tool": "search_crags",
+      "expected_answer_keywords": ["龍洞", "落石", "岩盔", "鬆動"],
+      "forbidden_answer_keywords": ["已重新開放", "全區封閉"],
+      "tags": ["router-holdout"],
+      "ground_truth_answer": "資料庫沒有颱風相關資訊或封閉公告，只記錄過去的落石：後門 2016/06/04 大規模落石（牛仔外角等路線固定點已不存在、封閉），音樂廳 2019/05/12 通報落石風險高（馬爾莫拉達）；龍洞共 32 條路線描述提到落石、鬆動或封閉。颱風後要留意新的落石與鬆動岩塊、戴岩盔、攀前檢查固定點，並確認步道、海況與官方公告，不能用資料庫判斷現況。"
     }
   ]
 }
