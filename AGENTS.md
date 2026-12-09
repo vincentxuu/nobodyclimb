@@ -12,9 +12,9 @@ commit 時必須依序執行：
 
 ### 品質檢查指令
 
-- `pnpm run lint` — ESLint（turbo 跑所有 packages）
-- `pnpm run typecheck` — TypeScript 類型檢查（turbo 跑所有 packages）
-- `pnpm run format` — Prettier 自動修復格式問題
+- `pnpm run lint` — Biome（`biome check .`）
+- `pnpm run typecheck` — TypeScript 類型檢查（`pnpm -r` 跑各 package；不會先 build 共用 packages，新環境先跑 `pnpm --filter "./packages/*" build`；mobile 沒有 typecheck script，要在 `apps/mobile` 手動跑 `npx tsc --noEmit`）
+- `pnpm run format` — Biome 自動修復格式問題（`biome format --write .`）
 
 ## Push 流程
 
