@@ -34,8 +34,12 @@ ls backend/migrations/ | grep -E '^[0-9]{4}_' | sort | tail -3
 
 ### 3. 同步改 `backend/src/db/schema.sql`
 
-把同樣的變更反映到全量快照（新表加整段 `CREATE TABLE IF NOT EXISTS`；
-加欄位則直接改該表的 CREATE 定義）。
+schema.sql 由 `backend/scripts/dump-schema.mjs` 從 preview 的 `sqlite_master` 產生
+（曾長期手寫未同步，落後幾十張表）。兩種做法擇一：
+
+- migration 套用到 preview 後，在 `backend/` 執行 `node scripts/dump-schema.mjs` 重新產生（建議）
+- 還沒套用到 preview 時，手動把變更反映到快照（新表加整段 `CREATE TABLE IF NOT EXISTS`；
+  加欄位則改該表的 CREATE 定義），之後再用腳本產生覆蓋
 
 ### 4. 本機套用與驗證
 
