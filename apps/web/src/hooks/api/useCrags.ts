@@ -24,12 +24,30 @@ import type {
   RouteSidebarItem,
 } from '@/lib/crag-data'
 import {
+  type CragNamesOverlay,
+  loadCragNameOverlays,
   loadCragOverlays,
   localizeCragAreas,
   localizeCragDetail,
+  localizeCragName,
   localizeCragRoutes,
   localizeRouteDetail,
 } from '@/lib/data-i18n'
+
+/** 岩場詳情套上在地化名稱、副標（原文或英文名）與地址 */
+function withLocalizedName(
+  crag: AdaptedCragDetail,
+  names: CragNamesOverlay[],
+  locale: string
+): AdaptedCragDetail {
+  const localized = localizeCragName(names, crag.id, locale, crag.name, crag.location)
+  return {
+    ...crag,
+    name: localized.name,
+    englishName: localized.secondaryName,
+    location: localized.location,
+  }
+}
 
 // 快取時間常數
 const STALE_TIME = 5 * 60 * 1000 // 5 分鐘
@@ -45,9 +63,10 @@ export function useCrags(options?: {
   featured?: boolean
 }) {
   const { page = 1, limit = 50, region, featured } = options || {}
+  const locale = useLocale()
 
   return useQuery({
-    queryKey: ['crags', { page, limit, region, featured }],
+    queryKey: ['crags', { page, limit, region, featured }, locale],
     queryFn: async (): Promise<{
       crags: CragListItem[]
       pagination: { page: number; limit: number; total: number; totalPages: number }
@@ -59,9 +78,19 @@ export function useCrags(options?: {
 
       const apiCrags = response.data || []
       const pagination = response.pagination
+      const names = await loadCragNameOverlays(locale)
 
       return {
-        crags: apiCrags.map(adaptCragToListItem),
+        crags: apiCrags.map((apiCrag) => {
+          const item = adaptCragToListItem(apiCrag)
+          const localized = localizeCragName(names, item.id, locale, item.name, item.location)
+          return {
+            ...item,
+            name: localized.name,
+            nameEn: localized.secondaryName,
+            location: localized.location,
+          }
+        }),
         pagination: {
           page: pagination?.page || 1,
           limit: pagination?.limit || limit,
@@ -156,8 +185,15 @@ export function useCragDetail(id: string) {
       if (!apiCrag) return null
 
       const apiAreas = areasResponse.data || []
-      const overlays = await loadCragOverlays(locale, apiCrag.id)
-      return localizeCragDetail(adaptCragToDetail(apiCrag, apiAreas), overlays, locale)
+      const [overlays, names] = await Promise.all([
+        loadCragOverlays(locale, apiCrag.id),
+        loadCragNameOverlays(locale),
+      ])
+      return withLocalizedName(
+        localizeCragDetail(adaptCragToDetail(apiCrag, apiAreas), overlays, locale),
+        names,
+        locale
+      )
     },
     enabled: !!id,
     staleTime: STALE_TIME,
@@ -179,9 +215,16 @@ export function useCragDetailBySlug(slug: string) {
 
       const areasResponse = await cragService.getCragAreas(apiCrag.id)
       const apiAreas = areasResponse.data || []
-      const overlays = await loadCragOverlays(locale, apiCrag.id)
+      const [overlays, names] = await Promise.all([
+        loadCragOverlays(locale, apiCrag.id),
+        loadCragNameOverlays(locale),
+      ])
 
-      return localizeCragDetail(adaptCragToDetail(apiCrag, apiAreas), overlays, locale)
+      return withLocalizedName(
+        localizeCragDetail(adaptCragToDetail(apiCrag, apiAreas), overlays, locale),
+        names,
+        locale
+      )
     },
     enabled: !!slug,
     staleTime: STALE_TIME,

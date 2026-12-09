@@ -1,0 +1,1346 @@
+{
+  "BiographyPage": {
+    "title": "人物志",
+    "description": "认识台湾攀岩社区的故事与人物。",
+    "skillsAndExperienceTitle": "技巧与经验分享",
+    "experienceTopic_fear_title": "克服恐惧经验",
+    "experienceTopic_fear_description": "分享如何面对和克服攀岩中的恐惧",
+    "experienceTopic_recovery_title": "受伤复原故事",
+    "experienceTopic_recovery_description": "受伤后的复健与重返岩壁的历程",
+    "experienceTopic_experience_title": "攀登经验分享",
+    "experienceTopic_experience_description": "难忘的攀登经历与心得",
+    "experienceTopic_training_title": "训练心得",
+    "experienceTopic_training_description": "有效的训练方法与技巧",
+    "explore": "探索",
+    "exploreByCategoryTitle": "依目标分类探索",
+    "goalCount": "{count} 个目标",
+    "exploreByLocationTitle": "依地点探索",
+    "moreLocations": "更多地点",
+    "taiwanCrags": "台湾岩场",
+    "overseasClimbing": "海外攀岩",
+    "goalLocations": "目标地点",
+    "noTaiwanCragData": "暂无台湾岩场数据",
+    "noOverseasData": "暂无海外攀岩数据",
+    "noGoalLocationData": "暂无目标地点数据",
+    "locationLoadError": "加载地点数据时发生错误，请稍后再试",
+    "visitorsCount": "{count} 人去过",
+    "setAsGoal": "设为目标",
+    "itemCountUnit": "{count} 个",
+    "inChallenge": "挑战中",
+    "personCountUnit": "{count} 人",
+    "completed": "已完成",
+    "recentCompletedStoriesTitle": "最新完成故事",
+    "noCompletedStories": "目前没有完成故事",
+    "noCompletedStoriesForSearch": "找不到符合「{term}」的完成故事",
+    "recentStoriesLoadError": "加载最新完成故事时发生错误",
+    "completedGoal": "完成了「{title}」",
+    "psychologicalAspect": "心理层面",
+    "technicalAspect": "技术层面",
+    "inspiredCount": "{count} 人也加入",
+    "viewFullStory": "查看完整故事",
+    "minutesAgo": "{count} 分钟前",
+    "hoursAgo": "{count} 小时前",
+    "daysAgo": "{count} 天前",
+    "weeklyTrendingGoalsTitle": "本周热门目标",
+    "noTrendingGoals": "目前没有热门目标",
+    "noTrendingGoalsForSearch": "找不到符合「{term}」的热门目标",
+    "trendingGoalsLoadError": "加载热门目标时发生错误",
+    "addedToListCount": "被 {count} 人加入清单",
+    "completedCount": "{count} 人已完成",
+    "goalCreatedBy": "由 {name} 设立",
+    "adding": "加入中...",
+    "added": "已加入",
+    "addToMyList": "加入我的清单",
+    "progress": "进度",
+    "unlockedAt": "{date} 解锁",
+    "badgeCollectionTitle": "徽章收藏",
+    "badgesUnlocked": "已解锁 {unlocked}/{total} 个徽章",
+    "all": "全部",
+    "comingSoonUnlock": "即将解锁",
+    "noBadgesUnlocked": "尚未解锁任何徽章",
+    "totalBiographies": "人物志总数",
+    "totalGoals": "目标总数",
+    "completedGoals": "完成目标",
+    "storiesShared": "故事分享",
+    "activeThisWeek": "本周活跃",
+    "communityGoalCompletionRate": "社区目标完成率",
+    "completionRate": "完成率",
+    "inProgress": "进行中",
+    "trendingGoalCategories": "热门目标分类",
+    "noCategoryData": "尚无分类数据",
+    "communityOverview": "社区概况",
+    "leaderboard": "排行榜",
+    "leaderboardGoalsCompleted": "目标达成王",
+    "leaderboardValueCompleted": "完成",
+    "leaderboardPopularity": "人气王",
+    "leaderboardValueFollowers": "追踪者",
+    "leaderboardMostLoved": "最受喜爱",
+    "leaderboardValueLikes": "赞",
+    "noLeaderboardData": "尚无排行数据",
+    "score": "分数",
+    "totalViews": "浏览次数",
+    "totalLikes": "收到的赞",
+    "followers": "追踪者",
+    "storiesSharedStat": "已分享故事",
+    "climbingFootprint": "攀岩足迹",
+    "storyCompletion": "故事完成度",
+    "coreStories": "内核故事",
+    "advancedStories": "高级故事",
+    "goalAchievementRate": "目标达成率",
+    "total": "总计",
+    "communityInteraction": "社区交互",
+    "following": "追踪中",
+    "justNow": "刚刚",
+    "secondsAgo": "{count} 秒前",
+    "saving": "保存中...",
+    "saved": "已保存",
+    "saveFailed": "保存失败，请重试",
+    "lastSaved": "上次保存：{time}",
+    "fieldsFilled": "{completed}/{total} 已填写",
+    "edit": "编辑",
+    "startWriting": "开始写",
+    "avatarAlt": "{name} 的头像",
+    "multiSelect": "可复选",
+    "singleSelect": "单选",
+    "selectedCount": "已选 {count} 个",
+    "customTag": "自订标签",
+    "tagYourself": "帮自己贴标签",
+    "thirtySeconds": "30 秒",
+    "totalTagsSelected": "已选 {count} 个标签",
+    "tagSelectorHint": "选一选就完成了，不用打字",
+    "collapseMoreTags": "收合更多标签",
+    "expandMoreTags": "展开更多标签 ({count} 个类别)",
+    "addTagCategory": "添加标签类别",
+    "visitedPlaces": "去过 {count} 个地方",
+    "moreLocationsCount": "还有 {count} 个地点...",
+    "locationAndVisitorCount": "{locations} 地点 · {visitors} 人",
+    "followButton": "追踪",
+    "unfollowButton": "取消追踪",
+    "operationFailed": "操作失败",
+    "operationFailedDesc": "请稍后再试",
+    "loginRequired": "请先登录",
+    "loginRequiredDesc": "登录后才能按赞",
+    "commentLoginPrompt": "登录后才能留言",
+    "login": "登录",
+    "loadFailed": "加载失败",
+    "loadFailedDesc": "无法加载留言，请稍后再试",
+    "commentFailed": "留言失败",
+    "commentFailedDesc": "留言失败，请稍后再试",
+    "commentSuccess": "留言成功",
+    "commentSuccessDesc": "你的留言已发布",
+    "deleteFailed": "删除失败",
+    "deleteFailedDesc": "删除留言失败，请稍后再试",
+    "deleteSuccess": "删除成功",
+    "deleteSuccessDesc": "留言已删除",
+    "commentPlaceholder": "写下你的留言...",
+    "noComments": "还没有留言，成为第一个留言的人吧！",
+    "anonymous": "匿名用户",
+    "commentLoadFailed": "加载留言失败",
+    "commentPostSuccess": "留言发表成功",
+    "commentPostSuccessDesc": "感谢你的分享！",
+    "commentPostFailed": "留言发表失败",
+    "commentDeleteFailed": "删除留言失败",
+    "headerTitle": "人物志",
+    "headerSubtitle": "记载了 Nobody 们的攀岩小故事",
+    "biographyCoverAlt": "{name} 封面",
+    "seeStory": "看看 {name} 的故事",
+    "loadError": "无法加载人物志数据",
+    "loadErrorAlt": "加载人物志时发生错误",
+    "noResults": "找不到符合「{term}」的人物",
+    "noBiographies": "目前没有人物志",
+    "loadMore": "看更多",
+    "storyLoadError": "加载故事时发生错误",
+    "noMatchingStories": "找不到符合的故事",
+    "noStories": "目前没有故事",
+    "loadMoreStories": "加载更多",
+    "pageTitle": "人物志",
+    "pageSubtitle": "记载了 Nobody 们的攀岩小故事",
+    "guestBannerText": "你也是攀岩人吗？注册创建你的人物志，让大家认识你！",
+    "guestBannerButton": "立即加入",
+    "tabStories": "小故事",
+    "tabPeople": "小人物",
+    "searchStoriesPlaceholder": "搜索故事关键字...",
+    "searchPeoplePlaceholder": "搜索人物关键字...",
+    "homeLabel": "首页",
+    "biographyLabel": "人物志",
+    "keywordsLabel": "关键字",
+    "showMoreTags": "展开更多标签 (+{count})",
+    "collapseTags": "收合",
+    "aboutMeLabel": "关于我",
+    "storiesLabel": "小故事",
+    "storiesSharedCount": "已分享 {count} 则故事",
+    "climbingFootprintsLabel": "攀岩足迹",
+    "galleryLabel": "攀岩日常",
+    "findMeLabel": "找到我",
+    "climbingLocations": "攀岩地点",
+    "countries": "个国家",
+    "timeSpan": "时间跨度",
+    "locationsCount": "{count} 个地点",
+    "footprintsYearLabel": "那些年的足迹",
+    "keepExploring": "持续探索中...",
+    "expandNotes": "展开更多",
+    "collapseNotes": "收合",
+    "viewAll": "查看全部 ({count})",
+    "viewAllGallery": "查看全部相册",
+    "emptyStateNoContent": "这里还没有任何故事",
+    "emptyStateNoContentDesc": "每个人的故事都值得被记录，跟你爬多难没关系",
+    "emptyStateNoContentAction": "开始记录我的故事",
+    "emptyStatePrivate": "这位岩友的人物志是私密的",
+    "emptyStatePrivateDesc": "他们可能正在准备中，或想保持低调",
+    "emptyStatePrivateAction": "探索其他岩友的故事",
+    "emptyStateNotFound": "找不到这个人物志",
+    "emptyStateNotFoundDesc": "这个页面可能已被移除或网址有误",
+    "emptyStateNotFoundAction": "回到人物志列表",
+    "ownerGuide": "小提示：选几个标签就能完成基本的人物志，不需要写很多字！",
+    "sectionEmptyAddLabel": "添加",
+    "privateEmptyTitle": "这位岩友的人物志是私密的",
+    "privateEmptyDesc": "他们可能正在准备中，或选择保持低调。",
+    "privateEmptyNote": "每个人都有自己的节奏，尊重他们的选择。",
+    "privateEmptyExplore": "探索其他岩友的故事",
+    "privateEmptyHome": "回到首页",
+    "privateEmptyCtaDesc": "想创建自己的人物志吗？记录攀岩故事，与社区分享你的经历。",
+    "privateEmptyCtaAction": "立即开始",
+    "anonymousName": "匿名岩友",
+    "anonymousSharing": "匿名分享",
+    "reactionLoginPrompt": "登录后即可表达你的反应",
+    "reactionFailed": "操作失败",
+    "meTooPanelEmpty": "还没有人说我也是",
+    "plusOnePanelEmpty": "还没有人说 +1",
+    "wellSaidPanelEmpty": "还没有人说说得好",
+    "noLikers": "还没有人按赞",
+    "coverImageAlt": "封面图片",
+    "climbingYears": "攀岩第 {count} 年",
+    "climbingYearsDefault": "从入坑那天起算",
+    "armSpanLabel": "臂展 {cm}cm",
+    "frequentLocations": "常出没：{locations}",
+    "yearGoal": "{year} 目标",
+    "storyProgressTitle": "故事进度",
+    "storyProgressCompleted": "已完成 {percentage}% 的高级故事",
+    "myStoryProgress": "我的故事进度",
+    "continueWriting": "继续填写",
+    "overallProgress": "整体进度：{completed}/{total} 题",
+    "categoryProgress": "分类进度",
+    "storiesWritten": "已填写 {completed}/{total} 个故事",
+    "continueWritingStories": "继续填写故事",
+    "chapter1": "Chapter 1",
+    "chapter1Title": "你与攀岩的相遇",
+    "chapter1Locked": "成为岩友后解锁相遇故事",
+    "chapter2": "Chapter 2",
+    "chapter2Title": "攀岩对你来说是什么",
+    "chapter2DefaultMeaning": "这题还在想，等我爬完这条再说",
+    "chapter3": "Chapter 3",
+    "chapter3Title": "攀岩人生清单",
+    "chapter3Placeholder": "{name} 的攀岩人生清单正在酝酿中...",
+    "chapter3SubPlaceholder": "每个攀岩者都有属于自己的目标与梦想",
+    "chapter4": "Chapter 4",
+    "chapter4Title": "给刚开始攀岩的自己",
+    "chapter4Locked": "等这个人心情好再来问",
+    "climbingFootprintsSection": "攀岩足迹",
+    "footprintsTitle": "探索世界的脚步",
+    "footprintsPlaceholder": "{name} 的攀岩足迹正在累积中...",
+    "footprintsSubPlaceholder": "每一次出发，都是新的冒险",
+    "quickFactsTitle": "快速了解 {name}",
+    "startClimbing": "开始攀岩",
+    "climbingStartYear": "{year} ({count} 年)",
+    "climbingStartDefault": "从入坑那天起算",
+    "frequentLocationsLabel": "常出没地点",
+    "frequentLocationsDefault": "哪里有墙哪里去",
+    "favoriteTypes": "喜欢的类型",
+    "favoriteTypesDefault": "能爬的都是好路线",
+    "bodyStats": "身体数据",
+    "height": "身高",
+    "heightDefault": "神秘高度",
+    "armSpan": "臂展",
+    "armSpanDefault": "未知长度",
+    "apeIndex": "Ape Index",
+    "apeIndexDefault": "谜之比例",
+    "yearTarget": "{year} 目标",
+    "yearTargetDefault": "偷偷努力中...",
+    "keywordsLabel2": "关键字",
+    "showMoreTagsMobile": "展开更多 (+{count})",
+    "coreStoriesTitle": "我的故事",
+    "addMoreStories": "添加更多故事",
+    "addMoreStoriesDesc": "分享你的攀岩经历",
+    "featuredStoriesTitle": "精选小故事",
+    "storiesNotShared": "还没有分享故事",
+    "communityStatsTitle": "社区统计",
+    "communityStatsDesc": "查看 NobodyClimb 社区的整体统计数据与排行榜",
+    "backToBiography": "返回人物志",
+    "loadCommunityStatsFailed": "无法加载社区统计",
+    "retryLater": "请稍后再试",
+    "reload": "重新加载",
+    "exploreStories": "探索攀岩故事",
+    "exploreStoriesDesc": "发现社区中精彩的攀岩目标与故事",
+    "browseBiography": "浏览人物志",
+    "browseBiographyDesc": "认识更多攀岩小人物的故事",
+    "explorePageTitle": "探索攀岩故事",
+    "explorePageSubtitle": "发现社区中精彩的攀岩目标与故事",
+    "communityStats": "社区统计",
+    "searchPlaceholder": "搜索目标、地点或攀岩者...",
+    "filterAll": "全部",
+    "filterGrowth": "成长故事",
+    "filterExperience": "攀登经验",
+    "filterRecovery": "受伤复原",
+    "filterFootprint": "攀岩足迹",
+    "personalWebsite": "个人网站",
+    "noInteractors": "还没有人",
+    "reactionMeToo": "我也是",
+    "reactionWellSaid": "说得好",
+    "profileNotFound": "人物数据不存在",
+    "breadcrumbHome": "首页",
+    "breadcrumbBiography": "人物志",
+    "backToEdit": "返回编辑",
+    "prevProfile": "上一篇",
+    "nextProfile": "下一篇",
+    "recommendedTitle": "推荐其他人物志",
+    "moreProfiles": "更多小人物",
+    "locationNotFound": "找不到此地点",
+    "loadLocationError": "无法加载地点数据",
+    "backToExplore": "返回探索页面",
+    "backToExploreBtn": "返回探索",
+    "visitorsHereCount": "{count} 位岩友去过这里",
+    "visitorsListTitle": "去过的岩友",
+    "exploreLocationsTitle": "攀岩足迹探索",
+    "exploreLocationsDesc": "探索社区岩友去过的攀岩地点，找到志同道合的伙伴",
+    "backToBiographyBtn": "返回人物志",
+    "statsCountries": "{count} 个国家",
+    "statsLocations": "{count} 个地点",
+    "statsVisits": "{count} 次造访",
+    "filterByCountry": "依国家筛选",
+    "allCountries": "全部国家",
+    "noMatchLocationsTitle": "找不到符合的地点",
+    "noFootprintsTitle": "还没有攀岩足迹",
+    "noMatchLocations": "试试其他搜索关键字",
+    "noFootprints": "成为第一个分享攀岩足迹的人吧！",
+    "beFirstToShare": "成为第一个分享攀岩足迹的人吧！",
+    "tryOtherKeywords": "试试其他搜索关键字",
+    "anonymousUser": "匿名",
+    "metaFallbackTitle": "人物志",
+    "metaFallbackDesc": "探索攀岩人物的故事",
+    "metaTitleSuffix": "攀岩人物志",
+    "metaDefaultDesc": "认识 {name}，一位热爱攀岩的攀岩爱好者。",
+    "metaKeyword1": "攀岩人物",
+    "metaKeyword2": "人物志",
+    "metaKeyword3": "攀岩社区",
+    "guestCtaTitle": "你也有攀岩故事吗？",
+    "guestCtaDesc": "来写写你的小人物志吧",
+    "guestCtaAction": "立即注册加入",
+    "yearSpan": "{count} 年",
+    "shareTitle": "{name} 的攀岩人物志 - NobodyClimb",
+    "shareDescription": "来看看 {name} 的攀岩故事",
+    "listSeparator": "、",
+    "coverPhotoAlt": "{name} 的封面照片",
+    "personalityTitle": "攀岩人格",
+    "personalityStrengths": "优势",
+    "personalityBlindSpots": "盲点",
+    "personalityBestState": "最佳状态",
+    "readMore": "继续阅读",
+    "collapse": "收合",
+    "commentLoginPromptRich": "<login>登录</login> 后才能留言"
+  },
+  "BiographyEditor": {
+    "editBiographyTitle": "编辑人物志",
+    "unsavedChangesTitle": "尚未保存",
+    "unsavedChangesMessage": "尚有未保存的变更，确定要离开吗？",
+    "unsavedChangesConfirm": "离开",
+    "unsavedChangesCancel": "留下",
+    "cropAvatarTitle": "裁切头像",
+    "cropCoverTitle": "裁切封面图片",
+    "sectionBasicInfo": "基本数据",
+    "sectionAnnualGoals": "年度目标",
+    "sectionIdentityTags": "身份标签",
+    "sectionQuickQA": "快问快答",
+    "sectionDeepStories": "深度故事",
+    "sectionClimbingFootprints": "攀岩足迹",
+    "basicInfoTitle": "基本数据",
+    "basicInfoTimeEstimate": "1 分钟",
+    "coverImageLabel": "封面图片",
+    "coverImageAlt": "封面图片",
+    "coverImageUploadHint": "点击上传封面图片",
+    "coverImageChangeHover": "更换封面",
+    "coverImageSizeHint": "建议尺寸：1200 x 400 像素",
+    "avatarLabel": "头像",
+    "avatarAlt": "头像",
+    "avatarClickHint": "点击头像更换",
+    "avatarShapeHint": "建议使用正方形图片",
+    "displayNameLabel": "显示名称",
+    "displayNameRequired": "*",
+    "displayNamePlaceholder": "你想怎么被称呼？",
+    "displayNameHint": "这会显示在你的人物志上",
+    "taglineLabel": "一句话介绍自己",
+    "taglineOptional": "(选填)",
+    "taglinePlaceholder": "例如：快乐最重要的周末岩友",
+    "taglineHint": "这句话会显示在你的名字下方",
+    "climbingStartYearLabel": "开始攀岩年份",
+    "climbingStartYearOptional": "(选填)",
+    "climbingStartYearSelect": "选择年份",
+    "climbingYearsExperience": "约 {years} 年经验",
+    "climbingStartDefault": "从入坑那天起算",
+    "climbingStartYearHint": "选择你开始攀岩的年份，系统会自动计算年资",
+    "bodyStatsLabel": "身体数据",
+    "bodyStatsOptional": "(选填)",
+    "heightLabel": "身高",
+    "armSpanLabel": "臂展",
+    "apeIndexWithValue": "Ape Index: {value} cm",
+    "apeIndexHint": "臂展与身高的差距称为 Ape Index，对攀岩很有参考价值",
+    "frequentLocationsLabel": "平常出没的地方",
+    "frequentLocationsMultiple": "(可多选)",
+    "frequentLocationsInputPlaceholder": "输入后按 Enter",
+    "frequentLocationsHint": "岩馆、户外岩场都可以加",
+    "favoriteRouteTypesLabel": "喜欢的路线型态",
+    "favoriteRouteTypesMultiple": "(可多选)",
+    "favoriteRouteTypesCategoryClimbing": "攀登方式",
+    "favoriteRouteTypesCategoryTerrain": "地形型态",
+    "favoriteRouteTypesCategoryMovement": "动作风格",
+    "favoriteRouteTypesCustomCategory": "自订",
+    "favoriteRouteTypesCustomPlaceholder": "没有想要的？自己输入...",
+    "socialLinksTitle": "社区链接",
+    "socialLinksHint": "添加你的社区账号，让其他岩友可以追踪你的动态",
+    "instagramLabel": "Instagram",
+    "instagramOptional": "(选填)",
+    "youtubeLabel": "YouTube 频道",
+    "youtubeOptional": "(选填)",
+    "youtubePlaceholder": "频道 ID 或网址",
+    "websiteLabel": "个人网站",
+    "websiteOptional": "(选填)",
+    "savingStatus": "保存中...",
+    "savedStatus": "已保存",
+    "saveErrorStatus": "保存失败",
+    "autoSaveEnabled": "自动保存已激活",
+    "saveButton": "保存",
+    "previewButton": "预览",
+    "publishButton": "发布",
+    "publishingStatus": "发布中...",
+    "visibilityPublicLabel": "公开",
+    "visibilityPublicDesc": "所有人都可以看到",
+    "visibilityCommunityLabel": "社区",
+    "visibilityCommunityDesc": "只有社区成员可以看到",
+    "visibilityPrivateLabel": "私密",
+    "visibilityPrivateDesc": "只有自己可以看到",
+    "visibilityAnonymousLabel": "匿名公开",
+    "visibilityAnonymousDesc": "公开但不显示你的名字",
+    "visibilityCurrentSetting": "目前设置：{label}",
+    "progressTitle": "完成进度",
+    "progressComplete": "太棒了！你的人物志已经完成！",
+    "tagsTitle": "身份标签",
+    "tagsSelectedCount": "已选 {count} 个",
+    "tagsNoneSelected": "还没有选择任何标签",
+    "tagsEditButton": "编辑标签",
+    "tagsMoreCount": "+{count} 个",
+    "oneLinersTitle": "快问快答",
+    "oneLinersTimeEstimate": "2 分钟",
+    "oneLinersFilledCount": "{filled}/{total} 已填写",
+    "oneLinersHint": "选几题回答就好，不用全部填",
+    "answerInputPlaceholder": "输入你的答案...",
+    "clearAnswer": "清除回答",
+    "randomRecommend": "随机推荐问题",
+    "addCustomQuestion": "自订问题",
+    "storiesTitle": "深度故事",
+    "storiesTimeEstimate": "5 分钟以上",
+    "storiesFilledCount": "{filled}/{total} 已填写",
+    "storiesHint": "挑一两个有感觉的题目写就好，这部分可以慢慢补",
+    "storiesRandomRecommend": "随机推荐一题",
+    "storiesEditButton": "编辑",
+    "storiesStartButton": "开始写",
+    "storiesAddCustomQuestion": "自订问题",
+    "editStoryTitle": "编辑故事",
+    "storyTextPlaceholder": "写下你的故事...",
+    "deleteStory": "删除这篇故事",
+    "writingTipTitle": "写作小提示：",
+    "writingTipContent": "不用追求完美，想到什么就写什么。你随时可以回来修改。",
+    "cancelButton": "取消",
+    "saveStoryButton": "保存",
+    "deleteConfirmPrompt": "确定删除？",
+    "deleteConfirmYes": "确定",
+    "deleteConfirmNo": "取消",
+    "deleteButton": "删除",
+    "writingTip1": "不用追求完美，想到什么就写什么",
+    "writingTip2": "可以先写几句，之后再慢慢补充",
+    "writingTip3": "真实的故事最动人",
+    "writingTip4": "你的经验对其他人可能很有帮助",
+    "gradeTargetsTitle": "年度攀爬目标",
+    "gradeTargetsHint": "设置每年想要完攀的级数与数量，记录攀爬后会自动追踪进度",
+    "gradeTargetsCountUnit": "条",
+    "gradeTargetsDeleteLabel": "删除目标",
+    "gradeTargetsAddButton": "添加 {year} 年目标",
+    "footprintsTitle": "攀岩足迹",
+    "footprintsSaving": "保存中...",
+    "footprintsEmpty": "还没有记录攀岩足迹",
+    "footprintsEmptyHint": "点击上方按钮添加你的第一个攀岩地点",
+    "footprintsRetry": "重试",
+    "footprintsCountSummary": "{countries} 国 / {locations} 地点",
+    "footprintsEditorEmpty": "还没有记录攀岩足迹",
+    "footprintsEditorEmptyHint": "点击下方按钮添加你去过的攀岩地点",
+    "footprintsEditorAddTitle": "添加攀岩地点",
+    "footprintsEditorEditTitle": "编辑地点",
+    "footprintsLocationNameLabel": "地点名称",
+    "footprintsLocationNamePlaceholder": "例如：龙洞、Krabi、阳朔",
+    "footprintsCountryLabel": "国家",
+    "footprintsVisitYearLabel": "造访年份",
+    "footprintsVisitYearPlaceholder": "例如：2024 或 2023-2024",
+    "footprintsNotesLabel": "心得笔记（选填）",
+    "footprintsNotesPlaceholder": "分享你的攀岩心得...",
+    "footprintsIsPublicLabel": "公开此地点（其他人可以在探索页面看到）",
+    "footprintsPrivateBadge": "私密",
+    "footprintsSetPrivateTitle": "设为私密",
+    "footprintsSetPublicTitle": "设为公开",
+    "footprintsAddButton": "添加攀岩地点",
+    "footprintsUpdateButton": "更新",
+    "footprintsAddButtonForm": "添加",
+    "tagsBottomSheetTitle": "帮自己贴标签",
+    "tagsBottomSheetClose": "关闭",
+    "tagsBottomSheetDone": "完成",
+    "tagsCanMultiselect": "可复选",
+    "tagsSingleSelect": "单选",
+    "tagsAddCustom": "添加",
+    "tagsAddDimension": "添加标签类别",
+    "randomRecommendTitle": "随机推荐问题",
+    "randomRecommendAllDone": "太棒了！你已经回答了所有问题！",
+    "randomRecommendShuffle": "换一题",
+    "randomRecommendStart": "开始回答",
+    "randomRecommendRemaining": "还有 {count} 题未回答",
+    "addCustomTagTitle": "添加自订标签",
+    "tagNameLabel": "标签名称",
+    "tagNamePlaceholder": "例如：深夜岩馆族",
+    "tagNameHint": "会自动加上 # 符号，最多 20 字",
+    "tagDescriptionLabel": "标签说明",
+    "tagDescriptionOptional": "(选填)",
+    "tagDescriptionPlaceholder": "例如：十点后才开始爬",
+    "tagDescriptionHint": "帮助其他人了解这个标签，最多 50 字",
+    "tagCategoryLabel": "所属类别",
+    "tagPreviewLabel": "预览",
+    "addingStatus": "添加中...",
+    "addTagButton": "添加标签",
+    "addCustomDimensionTitle": "添加标签类别",
+    "dimensionIconLabel": "图标",
+    "dimensionNameLabel": "类别名称",
+    "dimensionNamePlaceholder": "例如：装备偏好",
+    "dimensionNameHint": "最多 10 字",
+    "dimensionDescriptionLabel": "类别说明",
+    "dimensionDescriptionOptional": "(选填)",
+    "dimensionDescriptionPlaceholder": "例如：你喜欢什么装备？",
+    "dimensionSelectionModeLabel": "选择模式",
+    "dimensionSingleMode": "单选",
+    "dimensionSingleModeDesc": "只能选一个标签",
+    "dimensionMultipleMode": "复选",
+    "dimensionMultipleModeDesc": "可以选多个标签",
+    "dimensionPreviewLabel": "预览",
+    "dimensionMultipleHint": "可复选",
+    "dimensionCreatingStatus": "创建中...",
+    "createDimensionButton": "创建类别",
+    "dimensionCreateHint": "创建类别后，你可以在里面添加自订标签。",
+    "addCustomOneLinerTitle": "添加一句话问题",
+    "oneLinerQuestionLabel": "问题内容",
+    "oneLinerQuestionPlaceholder": "例如：最喜欢的攀岩电影是？",
+    "oneLinerQuestionHint": "会自动加上问号，最多 50 字",
+    "oneLinerFormatHintLabel": "格式引导",
+    "oneLinerFormatHintOptional": "(选填)",
+    "oneLinerFormatHintPlaceholder": "例如：因为＿＿＿、我觉得＿＿＿",
+    "oneLinerFormatHintHint": "帮助回答者知道该怎么回答",
+    "oneLinerExampleLabel": "范例答案",
+    "oneLinerExampleOptional": "(选填)",
+    "oneLinerExamplePlaceholder": "例如：Free Solo，看完整个人都燃起来了",
+    "oneLinerExampleHint": "作为回答的参考范例",
+    "oneLinerPreviewLabel": "预览",
+    "oneLinerTip": "一句话问题适合简短、有趣的回答。想深入分享可以用「深度故事」。",
+    "addOneLinerButton": "添加问题",
+    "addCustomStoryTitle": "添加故事问题",
+    "storyTitleLabel": "问题标题",
+    "storyTitlePlaceholder": "例如：有没有印象深刻的攀岩经历",
+    "storyTitleHint": "会自动加上问号，最多 50 字",
+    "storySubtitleLabel": "问题说明",
+    "storySubtitleOptional": "(选填)",
+    "storySubtitlePlaceholder": "例如：不一定要很厉害，只要对你有意义",
+    "storySubtitleHint": "帮助作答者理解问题",
+    "storyCategoryLabel": "所属分类",
+    "storyPlaceholderLabel": "范例开头",
+    "storyPlaceholderOptional": "(选填)",
+    "storyPlaceholderPlaceholder": "例如：记得有一次...",
+    "storyPreviewLabel": "预览",
+    "storyUncategorized": "未分类",
+    "storyTip": "故事问题适合需要深入分享的内容，可以写长一点。",
+    "addStoryButton": "添加问题",
+    "wizardStep1Title": "基本信息",
+    "wizardStep1Subtitle": "设置你的人物志",
+    "wizardStep2Title": "你的攀岩故事",
+    "wizardStep2Subtitle": "这部分会让你的人物志更有温度",
+    "wizardStep3Title": "人生清单",
+    "wizardStep3Subtitle": "在攀岩世界里，你想完成的目标有什么？",
+    "wizardSaveError": "保存失败，请稍后再试",
+    "wizardAvatarLabel": "头像",
+    "wizardAvatarOptional": "（选填）",
+    "wizardAvatarUploadButton": "上传照片",
+    "wizardAvatarUploadingButton": "上传中...",
+    "wizardAvatarUploadSuccess": "上传成功",
+    "wizardAvatarUploadSuccessDesc": "头像已更新",
+    "wizardAvatarFormatError": "文件格式错误",
+    "wizardAvatarFormatErrorDesc": "请上传 JPG、PNG、WebP 或 GIF 格式的图片",
+    "wizardAvatarUploadFailed": "上传失败",
+    "wizardNicknameLabel": "你的暱称",
+    "wizardNicknamePlaceholder": "输入你的暱称",
+    "wizardPersonalTagLabel": "个人标签",
+    "wizardPersonalTagOptional": "（选填）",
+    "wizardPersonalTagPlaceholder": "例如：专业攀岩者、业余爱好者、攀岩教练",
+    "wizardPersonalTagHint": "一句话描述你在攀岩界的身份或定位",
+    "wizardStartYearLabel": "哪一年开始攀岩",
+    "wizardStartYearPlaceholder": "选择年份",
+    "wizardFrequentLocationsLabel": "平常出没的地方",
+    "wizardFrequentLocationsPlaceholder": "输入地点",
+    "wizardFrequentLocationsButton": "添加",
+    "wizardRouteTypesLabel": "喜欢的路线型态",
+    "wizardStoryLabel": "你的攀岩故事",
+    "wizardBucketListLabel": "人生清单",
+    "wizardBucketListPlaceholder": "输入一个目标",
+    "wizardBucketListButton": "添加",
+    "wizardBucketListHint": "你想在攀岩旅程中完成的事",
+    "wizardNextButton": "下一步",
+    "wizardSavingButton": "保存中...",
+    "wizardFinishButton": "完成",
+    "wizardSkipButton": "跳过",
+    "wizardPrevButton": "上一步",
+    "wizardCancelButton": "取消",
+    "storyPromptWelcome": "欢迎回来，{name}！",
+    "storyPromptSubtitle": "今天来聊聊这个吗？",
+    "storyPromptSaveError": "保存失败，请稍后再试",
+    "storyPromptCategoryProgress": "「{category}」第 {current}/{total} 题",
+    "storyPromptOverallProgress": "已完成 {completed}/{total} 个故事（{percentage}%）",
+    "storyPromptShowExamples": "看看其他人怎么分享",
+    "storyPromptExampleAuthor": "— 匿名岩友",
+    "storyPromptSkip": "下次再说",
+    "storyPromptShuffle": "换一题",
+    "storyPromptSave": "保存",
+    "storyPromptBadgeText": "今天来写个故事？",
+    "storyPromptBadgeCount": "{count} 题待填",
+    "bucketListProgress": "进度",
+    "bucketListCollapseStory": "收合完成故事",
+    "bucketListExpandStory": "查看完成故事",
+    "bucketListCompletedDateLabel": "完成日期",
+    "bucketListCompletionStoryLabel": "完成故事",
+    "bucketListPsychologicalInsightsLabel": "心理感悟",
+    "bucketListTechnicalInsightsLabel": "技术分享",
+    "bucketListSectionEmpty": "还没有人生清单项目",
+    "bucketListActive": "{count} 进行中",
+    "bucketListCompleted": "{count} 已完成",
+    "bucketListFilterAll": "全部",
+    "bucketListFilterActive": "进行中",
+    "bucketListFilterCompleted": "已完成",
+    "bucketListNoItems": "没有符合筛选条件的项目",
+    "referenceAddToList": "加入我的清单",
+    "referenceRemoveFromList": "从我的清单移除",
+    "referenceAdded": "已加入",
+    "referenceAdd": "我也想",
+    "referenceError": "操作失败",
+    "referenceErrorDesc": "操作失败，请稍后再试",
+    "instagramHint": "输入你的 Instagram 用户名（不含 @）",
+    "youtubeHint": "输入你的 YouTube 频道 ID 或网址",
+    "websiteHint": "你的个人网站或博客",
+    "footprintsSubtitle": "记录你去过的攀岩地点和旅程",
+    "wizardStep2Origin": "你与攀岩的相遇",
+    "wizardStep2OriginHint": "描述第一次接触攀岩的情景，是什么让你想继续？",
+    "wizardStep2OriginPlaceholder": "那年某天，我第一次踏进岩馆...",
+    "wizardStep2Meaning": "攀岩对你来说是什么",
+    "wizardStep2MeaningHint": "攀岩在你生活中扮演什么角色？带给你什么？",
+    "wizardStep2MeaningPlaceholder": "攀岩对我来说，是...",
+    "wizardStep2Advice": "给刚开始攀岩的自己",
+    "wizardStep2AdviceHint": "如果能回到起点，你会对自己说什么？",
+    "wizardStep2AdvicePlaceholder": "如果能回到那时候，我想说...",
+    "advancedStoryFilled": "已填写 {completed}/{total} 个故事 · {percentage}%",
+    "advancedStoryCharCount": "字",
+    "advancedStoryClickToEdit": "点击编辑",
+    "advancedStoryClickToFill": "点击开始填写",
+    "advancedStoryUnfilled": "未填写的故事",
+    "wizardAvatarUploadFailedMsg": "上传失败",
+    "wizardAvatarUploadErrorDesc": "头像上传时发生错误，请稍后再试",
+    "advancedStoryUnfilledCount": "({count} 题)",
+    "bucketListCategoryOutdoor": "户外攀登",
+    "bucketListCategoryIndoor": "室内攀登",
+    "bucketListCategoryBouldering": "抱石",
+    "bucketListCategorySport": "运动攀登",
+    "bucketListCategoryTrad": "传统攀登",
+    "bucketListCategoryAlpine": "高山攀登",
+    "bucketListCategoryTraining": "训练目标",
+    "bucketListCategoryTravel": "攀岩旅行",
+    "bucketListCategoryOther": "其他",
+    "storyPromptPlaceholder": "分享你的故事...",
+    "routeTypes": {
+      "bouldering": "抱石",
+      "sport": "运动攀登",
+      "topRope": "顶绳攀登",
+      "speed": "速度攀登",
+      "trad": "传统攀登",
+      "slab": "平板岩",
+      "vertical": "垂直岩壁",
+      "overhang": "外倾岩壁",
+      "roof": "屋檐",
+      "crack": "裂隙",
+      "arete": "棱线",
+      "face": "壁面",
+      "chimney": "烟囱",
+      "dynamic": "动态路线",
+      "parkour": "跑酷风格",
+      "coordination": "协调性",
+      "static": "静态",
+      "technical": "技术性",
+      "power": "力量型",
+      "endurance": "耐力型"
+    },
+    "storyCategoryMeta": {
+      "growth": {
+        "label": "成长轨迹",
+        "description": "你的攀岩旅程"
+      },
+      "psychology": {
+        "label": "心理层面",
+        "description": "攀岩中的心理感受"
+      },
+      "community": {
+        "label": "社区链接",
+        "description": "与岩友的故事"
+      },
+      "practical": {
+        "label": "实用经验",
+        "description": "装备、训练、技巧"
+      },
+      "dreams": {
+        "label": "愿望与目标",
+        "description": "未来的攀岩计划"
+      },
+      "life": {
+        "label": "人生链接",
+        "description": "攀岩与生活"
+      }
+    },
+    "promptExamples": {
+      "memorable_moment": "那次在龙洞的夕阳下完攀，整个人被橘红色的光芒包围，那一刻觉得所有的练习都值得了。",
+      "biggest_challenge": "曾经因为指腱炎休息了半年，那段时间学会了耐心，也更珍惜能够攀爬的每一天。",
+      "funny_moment": "有一次爬到一半裤子破掉，只好硬着头皮爬完整条路线，下来后才发现后面的人都在偷笑。",
+      "fear_management": "每次害怕坠落时，我会深呼吸三次，告诉自己绳子会接住我，然后专注在下一个动作。",
+      "favorite_spot": "最推荐北部的原岩，定线有创意，气氛也很好，是我开始爱上抱石的地方。",
+      "climbing_mentor": "我的教练总是说「慢慢来，比较快」，这句话改变了我急躁的个性，不只在攀岩上。",
+      "life_outside_climbing": "除了攀岩，我也很喜欢摄影。常常带着相机去岩场，记录岩友们专注的表情。"
+    },
+    "promptExampleDefault": "这是一段很棒的攀岩故事...",
+    "defaultUserName": "你",
+    "loadBiographyFailed": "加载人物志失败",
+    "saveFailed": "保存失败",
+    "saveTimeout": "保存逾时，请稍后再试",
+    "saveFailedRetry": "保存失败，请稍后再试",
+    "publishFailed": "发布失败",
+    "loginToEdit": "请先登录以编辑人物志",
+    "reload": "重新加载",
+    "autoSaveTimeout": "保存逾时，已暂停自动重试，请稍后再试",
+    "uploadSuccess": "上传成功",
+    "avatarUpdated": "头像已更新",
+    "coverUpdated": "封面图片已更新",
+    "uploadFailed": "上传失败",
+    "retryLater": "请稍后再试"
+  },
+  "BiographyQuestions": {
+    "oneliner_climbing_origin": "你与攀岩的相遇",
+    "oneliner_climbing_meaning": "攀岩对你来说是什么？",
+    "oneliner_advice_to_self": "给刚开始攀岩的自己",
+    "oneliner_best_moment": "爬岩最爽的是？",
+    "oneliner_favorite_place": "最喜欢在哪里爬？",
+    "oneliner_current_goal": "目前的攀岩小目标？",
+    "oneliner_climbing_takeaway": "攀岩教会我的一件事？",
+    "oneliner_climbing_style_desc": "用一句话形容你的攀岩风格？",
+    "oneliner_life_outside": "攀岩之外，你是谁？",
+    "oneliner_bucket_list": "攀岩人生清单上有什么？",
+    "story_memorable_moment": "有没有某次攀爬让你一直记到现在？",
+    "story_biggest_challenge": "有遇过什么卡关的时候吗？",
+    "story_breakthrough_story": "最近有没有觉得自己进步的时刻？",
+    "story_first_outdoor": "还记得第一次户外攀岩吗？",
+    "story_first_grade": "有没有哪条路线让你特别有成就感？",
+    "story_frustrating_climb": "有没有让你很挫折的经验？后来怎么面对？",
+    "story_fear_management": "会怕高或怕坠落吗？怎么面对的？",
+    "story_climbing_lesson": "攀岩有没有让你学到什么？",
+    "story_failure_perspective": "爬不上去的时候会怎么想？",
+    "story_flow_moment": "有没有爬到忘记时间的经验？",
+    "story_life_balance": "怎么安排攀岩和其他生活？",
+    "story_unexpected_gain": "攀岩有带给你什么意外的收获吗？",
+    "story_climbing_mentor": "有没有想感谢的人？",
+    "story_climbing_partner": "有没有固定的攀岩伙伴？有什么故事？",
+    "story_funny_moment": "有没有什么搞笑或尴尬的经历？",
+    "story_favorite_spot": "最常去或最推荐哪里爬？为什么？",
+    "story_advice_to_group": "想对新手（或某个族群）说什么？",
+    "story_climbing_space": "有没有对你特别有意义的岩馆或地点？",
+    "story_injury_recovery": "有受过伤吗？怎么复原的？",
+    "story_memorable_route": "有没有想分享的路线或经验？",
+    "story_training_method": "你平常怎么练习？有什么小习惯？",
+    "story_effective_practice": "有没有对你特别有效的练习方法？",
+    "story_technique_tip": "有没有学到什么实用的技巧？",
+    "story_gear_choice": "关于装备有没有什么心得？",
+    "story_dream_climb": "如果能去任何地方爬，你想去哪？",
+    "story_climbing_trip": "有没有印象深刻的攀岩旅行？",
+    "story_bucket_list_story": "有没有完成过什么攀岩目标？感觉如何？",
+    "story_climbing_goal": "最近有什么想达成的小目标？",
+    "story_climbing_style": "最喜欢什么样的路线或风格？",
+    "story_climbing_inspiration": "有没有启发你的人、视频或故事？",
+    "story_life_outside_climbing": "攀岩之外，还有什么让你着迷？",
+    "category_sys_cat_growth": "成长与突破",
+    "category_sys_cat_psychology": "心理与哲学",
+    "category_sys_cat_community": "社区与链接",
+    "category_sys_cat_practical": "实用分享",
+    "category_sys_cat_dreams": "梦想与探索",
+    "category_sys_cat_life": "生活集成",
+    "category_custom": "故事",
+    "category_uncategorized": "故事"
+  },
+  "BiographyStories": {
+    "categories": {
+      "growth": {
+        "name": "成长与突破",
+        "description": "纪录攀岩路上的重要时刻"
+      },
+      "psychology": {
+        "name": "心理与哲学",
+        "description": "探索攀岩带来的内在转变"
+      },
+      "community": {
+        "name": "社区与链接",
+        "description": "分享与岩友们的故事"
+      },
+      "practical": {
+        "name": "实用分享",
+        "description": "传承实用的经验与技巧"
+      },
+      "dreams": {
+        "name": "梦想与探索",
+        "description": "描绘攀岩的梦想蓝图"
+      },
+      "life": {
+        "name": "生活集成",
+        "description": "攀岩之外的你"
+      }
+    },
+    "questions": {
+      "climbing_origin": {
+        "title": "你与攀岩的相遇",
+        "subtitle": "描述第一次接触攀岩的情景，是什么让你想继续？",
+        "placeholder": "那年某天，我第一次踏进岩馆..."
+      },
+      "climbing_meaning": {
+        "title": "攀岩对你来说是什么",
+        "subtitle": "攀岩在你生活中扮演什么角色？带给你什么？",
+        "placeholder": "攀岩对我来说，是..."
+      },
+      "advice_to_self": {
+        "title": "给刚开始攀岩的自己",
+        "subtitle": "如果能回到起点，你会对自己说什么？",
+        "placeholder": "如果能回到那时候，我想说..."
+      },
+      "memorable_moment": {
+        "title": "最难忘的攀登经历",
+        "subtitle": "可以是某个瞬间或一次完整的攀登，聚焦在最触动你的部分",
+        "placeholder": "那一次攀登，让我永远难忘..."
+      },
+      "biggest_challenge": {
+        "title": "遇到的最大挑战与如何面对",
+        "subtitle": "描述具体的挑战（受伤、瓶颈、恐惧等）和你的应对方式",
+        "placeholder": "我曾经遇到最大的挑战是..."
+      },
+      "breakthrough_story": {
+        "title": "最大的突破经历",
+        "subtitle": "难度突破、心理突破、技术突破等",
+        "placeholder": "那次突破让我明白了..."
+      },
+      "first_outdoor": {
+        "title": "第一次户外攀岩的经历",
+        "subtitle": "第一次从室内走到户外的经验、感受与收获",
+        "placeholder": "第一次户外攀岩，我记得..."
+      },
+      "first_grade": {
+        "title": "第一次完攀某个难度的感觉",
+        "subtitle": "选一个对你有意义的难度（如 5.11a, V4），分享过程",
+        "placeholder": "当我第一次完攀那个难度时..."
+      },
+      "frustrating_climb": {
+        "title": "最挫折的一次攀登经历",
+        "subtitle": "失败、放弃、或特别困难的经历，以及如何面对",
+        "placeholder": "那次挫折让我学到..."
+      },
+      "fear_management": {
+        "title": "如何克服攀岩中的恐惧",
+        "subtitle": "分享你克服坠落、高度、失败等恐惧的具体方法",
+        "placeholder": "面对恐惧时，我会..."
+      },
+      "climbing_lesson": {
+        "title": "攀岩教会你最重要的一件事",
+        "subtitle": "可以是关于失败、坚持、专注、信任等的领悟",
+        "placeholder": "攀岩教会我最重要的是..."
+      },
+      "failure_perspective": {
+        "title": "攀岩如何改变你看待失败",
+        "subtitle": "攀岩经验如何影响你面对失败的态度",
+        "placeholder": "攀岩改变了我看待失败的方式..."
+      },
+      "flow_moment": {
+        "title": "在岩壁上的心流时刻",
+        "subtitle": "描述一次完全专注、忘我的攀爬体验",
+        "placeholder": "那种心流的感觉..."
+      },
+      "life_balance": {
+        "title": "攀岩与生活的平衡",
+        "subtitle": "如何在工作、家庭、攀岩之间取得平衡",
+        "placeholder": "在平衡生活与攀岩上，我的方式是..."
+      },
+      "unexpected_gain": {
+        "title": "攀岩带给你的意外收获",
+        "subtitle": "原本没预期到，但因攀岩而获得的好处",
+        "placeholder": "没想到攀岩还带给我..."
+      },
+      "climbing_mentor": {
+        "title": "攀岩路上的贵人",
+        "subtitle": "教练、岩友、家人，或甚至是某个视频中的攀岩者",
+        "placeholder": "在我的攀岩路上，有一个人..."
+      },
+      "climbing_partner": {
+        "title": "最喜欢的攀岩伙伴与故事",
+        "subtitle": "分享一个特别的岩友以及你们之间的故事",
+        "placeholder": "我和我的绳伴..."
+      },
+      "funny_moment": {
+        "title": "攀岩时最尴尬或搞笑的时刻",
+        "subtitle": "轻松有趣的经历，让大家笑一笑",
+        "placeholder": "有一次超尴尬的是..."
+      },
+      "favorite_spot": {
+        "title": "最推荐的攀岩地点与原因",
+        "subtitle": "室内或户外皆可，说明为何推荐",
+        "placeholder": "我最推荐的攀岩地点是..."
+      },
+      "advice_to_group": {
+        "title": "想对某个族群说的话",
+        "subtitle": "给女生/新手/年长者/小孩等特定族群的建议",
+        "placeholder": "我想对...说的是..."
+      },
+      "climbing_space": {
+        "title": "最难忘的岩馆或攀岩空间",
+        "subtitle": "对你有特殊意义的攀岩场所",
+        "placeholder": "对我来说最特别的攀岩空间是..."
+      },
+      "injury_recovery": {
+        "title": "一次受伤经历与从中学到的事",
+        "subtitle": "描述一次具体的受伤经历、复原过程，以及这次经验带给你的收获与启发",
+        "placeholder": "那次受伤让我学到..."
+      },
+      "memorable_route": {
+        "title": "最想分享的一次攀登经验",
+        "subtitle": "可以是某条路线、某次户外攀登，分享过程、技巧、心得",
+        "placeholder": "这条路线我最想分享的是..."
+      },
+      "training_method": {
+        "title": "你的训练方式与心得",
+        "subtitle": "分享你的训练内容、频率、心得",
+        "placeholder": "我的训练方式是..."
+      },
+      "effective_practice": {
+        "title": "对你最有效的练习方法",
+        "subtitle": "某个特别有效的练习，帮助你进步",
+        "placeholder": "这个练习方法对我特别有效..."
+      },
+      "technique_tip": {
+        "title": "一个对你很有帮助的技巧",
+        "subtitle": "某个技巧的领悟或诀窍（如脚法、重心等）",
+        "placeholder": "这个技巧对我很有帮助..."
+      },
+      "gear_choice": {
+        "title": "攀岩装备的选择心得",
+        "subtitle": "鞋子、粉袋、确保器等装备的选择经验",
+        "placeholder": "关于装备选择，我的经验是..."
+      },
+      "dream_climb": {
+        "title": "梦想中的攀登",
+        "subtitle": "国内外皆可，说明这个地点或路线为何吸引你",
+        "placeholder": "我梦想中的攀登是..."
+      },
+      "climbing_trip": {
+        "title": "一次特别的攀岩旅行",
+        "subtitle": "国内外攀岩旅行的经历与收获",
+        "placeholder": "那次攀岩旅行..."
+      },
+      "bucket_list_story": {
+        "title": "完成人生清单中某个目标的故事",
+        "subtitle": "详细描述完成过程（与人生清单完成故事可互补）",
+        "placeholder": "当我完成这个目标时..."
+      },
+      "climbing_goal": {
+        "title": "目前最想达成的攀岩目标",
+        "subtitle": "现在正在努力的目标与进度",
+        "placeholder": "我目前最想达成的目标是..."
+      },
+      "climbing_style": {
+        "title": "最吸引你的攀岩风格",
+        "subtitle": "抱石/先锋/裂隙/屋檐等，为何吸引你",
+        "placeholder": "最吸引我的攀岩风格是..."
+      },
+      "climbing_inspiration": {
+        "title": "启发你的攀岩者或视频",
+        "subtitle": "某个攀岩者、视频、书籍对你的启发",
+        "placeholder": "启发我最深的是..."
+      },
+      "life_outside_climbing": {
+        "title": "除了攀岩，还让我着迷的事",
+        "subtitle": "其他让你投入热情的兴趣或活动",
+        "placeholder": "除了攀岩，我也热爱..."
+      }
+    }
+  },
+  "BiographyTags": {
+    "dimensions": {
+      "sys_style_cult": {
+        "name": "风格邪教",
+        "description": "你是哪个邪教的？"
+      },
+      "sys_injury_badge": {
+        "name": "伤痛勋章",
+        "description": "攀岩路上的战绩"
+      },
+      "sys_shoe_faction": {
+        "name": "鞋子门派",
+        "description": "你的攀岩鞋信仰"
+      },
+      "sys_time_type": {
+        "name": "时间型态",
+        "description": "什么时候爬？"
+      },
+      "sys_lifestyle": {
+        "name": "生活方式",
+        "description": "攀岩与生活的平衡"
+      },
+      "sys_climbing_music": {
+        "name": "爬墙 BGM",
+        "description": "爬墙时听什么？"
+      },
+      "sys_failure_response": {
+        "name": "面对失败",
+        "description": "爬不上去的时候？"
+      },
+      "sys_social_type": {
+        "name": "社交类型",
+        "description": "你的攀岩社交风格"
+      },
+      "sys_chalk_habit": {
+        "name": "抹粉习惯",
+        "description": "对于碳酸镁的态度"
+      },
+      "sys_training_approach": {
+        "name": "训练取向",
+        "description": "怎么变强？"
+      },
+      "sys_local_identity": {
+        "name": "在地认同",
+        "description": "你的攀岩地盘"
+      }
+    },
+    "options": {
+      "sys_style_cult_crack": {
+        "label": "#裂隙邪教",
+        "description": "塞裂隙的快感无可取代"
+      },
+      "sys_style_cult_slab": {
+        "label": "#Slab邪教",
+        "description": "平衡就是艺术"
+      },
+      "sys_style_cult_overhang": {
+        "label": "#外倾邪教",
+        "description": "没有倒挂不想爬"
+      },
+      "sys_style_cult_dyno": {
+        "label": "#Dyno邪教",
+        "description": "能飞就不要慢慢来"
+      },
+      "sys_style_cult_crimp": {
+        "label": "#Crimp邪教",
+        "description": "小点越小越爱"
+      },
+      "sys_style_cult_jug": {
+        "label": "#大把手邪教",
+        "description": "jug 是我的信仰"
+      },
+      "sys_style_cult_all": {
+        "label": "#什么都爬教",
+        "description": "我不挑"
+      },
+      "sys_injury_badge_a2": {
+        "label": "#A2滑轮幸存者",
+        "description": "手指滑轮损伤"
+      },
+      "sys_injury_badge_trigger_finger": {
+        "label": "#扳机指苦主",
+        "description": "腱鞘炎"
+      },
+      "sys_injury_badge_tfcc": {
+        "label": "#手腕TFCC",
+        "description": "三角纤维软骨损伤"
+      },
+      "sys_injury_badge_tennis_elbow": {
+        "label": "#网球肘",
+        "description": "外侧上髁炎"
+      },
+      "sys_injury_badge_golf_elbow": {
+        "label": "#高尔夫球肘",
+        "description": "内侧上髁炎"
+      },
+      "sys_injury_badge_impingement": {
+        "label": "#肩夹挤",
+        "description": "肩夹挤症候群"
+      },
+      "sys_injury_badge_rotator_cuff": {
+        "label": "#旋转肌撕裂",
+        "description": "肩旋转肌损伤"
+      },
+      "sys_injury_badge_back": {
+        "label": "#下背痛",
+        "description": "腰椎相关"
+      },
+      "sys_injury_badge_knee": {
+        "label": "#膝盖积水",
+        "description": "膝关节问题"
+      },
+      "sys_injury_badge_ankle": {
+        "label": "#脚踝扭伤",
+        "description": "落地伤害"
+      },
+      "sys_injury_badge_neck": {
+        "label": "#脖子僵硬",
+        "description": "颈椎不适"
+      },
+      "sys_injury_badge_skin": {
+        "label": "#手皮勋章",
+        "description": "撕皮/破皮"
+      },
+      "sys_injury_badge_none": {
+        "label": "#目前无伤",
+        "description": "珍惜这个状态"
+      },
+      "sys_injury_badge_rehab": {
+        "label": "#永远在复健",
+        "description": "休息也是训练"
+      },
+      "sys_shoe_faction_lasportiva": {
+        "label": "#LaSportiva党",
+        "description": "Solution 是信仰"
+      },
+      "sys_shoe_faction_scarpa": {
+        "label": "#Scarpa派",
+        "description": "Instinct 用过回不去"
+      },
+      "sys_shoe_faction_evolv": {
+        "label": "#Evolv教",
+        "description": "美国设计懂我的脚"
+      },
+      "sys_shoe_faction_unparallel": {
+        "label": "#UnParallel新势力",
+        "description": "小众但好穿"
+      },
+      "sys_shoe_faction_many": {
+        "label": "#鞋子越多越好",
+        "description": "不同路线不同鞋"
+      },
+      "sys_shoe_faction_one": {
+        "label": "#一双穿到烂",
+        "description": "感情比性能重要"
+      },
+      "sys_shoe_faction_rental": {
+        "label": "#租借鞋也能爬",
+        "description": "鞋子不是重点"
+      },
+      "sys_time_type_morning": {
+        "label": "#晨型攀岩人",
+        "description": "早上岩馆人少爽爽爬"
+      },
+      "sys_time_type_night": {
+        "label": "#夜猫攀岩人",
+        "description": "下班后的岩馆时光"
+      },
+      "sys_time_type_weekend": {
+        "label": "#周末战士",
+        "description": "平日上班周末爆发"
+      },
+      "sys_time_type_lunch": {
+        "label": "#午休攻击手",
+        "description": "中午偷爬一下"
+      },
+      "sys_time_type_whenever": {
+        "label": "#有空就爬",
+        "description": "不固定但把握机会"
+      },
+      "sys_time_type_fulltime": {
+        "label": "#全职岩棍",
+        "description": "每天都是攀岩日"
+      },
+      "sys_lifestyle_dirtbag": {
+        "label": "#Dirtbag精神",
+        "description": "为了爬可以睡车上"
+      },
+      "sys_lifestyle_workbag": {
+        "label": "#Workbag",
+        "description": "有工作但心在岩壁上"
+      },
+      "sys_lifestyle_weekend": {
+        "label": "#周末出逃",
+        "description": "平日社畜周末野人"
+      },
+      "sys_lifestyle_gym": {
+        "label": "#岩馆居民",
+        "description": "室内就很满足了"
+      },
+      "sys_lifestyle_travel": {
+        "label": "#旅行攀岩派",
+        "description": "去哪都要找岩场"
+      },
+      "sys_lifestyle_local": {
+        "label": "#就近解决",
+        "description": "家里附近的岩馆最好"
+      },
+      "sys_climbing_music_none": {
+        "label": "#不听音乐派",
+        "description": "要专心感受动作"
+      },
+      "sys_climbing_music_electronic": {
+        "label": "#电子Techno",
+        "description": "节奏带动身体"
+      },
+      "sys_climbing_music_hiphop": {
+        "label": "#嘻哈饶舌",
+        "description": "Wu-Tang 给我力量"
+      },
+      "sys_climbing_music_rock": {
+        "label": "#摇滚金属",
+        "description": "爆发力来源"
+      },
+      "sys_climbing_music_lofi": {
+        "label": "#Lofi放松",
+        "description": "chill 才爬得好"
+      },
+      "sys_climbing_music_podcast": {
+        "label": "#Podcast派",
+        "description": "边听边爬"
+      },
+      "sys_climbing_music_gym": {
+        "label": "#听岩馆放的",
+        "description": "没特别想法"
+      },
+      "sys_failure_response_retry": {
+        "label": "#再试一次",
+        "description": "今天一定要送"
+      },
+      "sys_failure_response_rest": {
+        "label": "#先休息明天再来",
+        "description": "不硬拼"
+      },
+      "sys_failure_response_switch": {
+        "label": "#换条线",
+        "description": "这条不适合我"
+      },
+      "sys_failure_response_watch": {
+        "label": "#看别人怎么爬",
+        "description": "偷学 beta"
+      },
+      "sys_failure_response_video": {
+        "label": "#录像分析",
+        "description": "科学派"
+      },
+      "sys_failure_response_ask": {
+        "label": "#问人请教",
+        "description": "请教厉害的人"
+      },
+      "sys_social_type_solo": {
+        "label": "#独攀侠",
+        "description": "一个人也能爬"
+      },
+      "sys_social_type_partner": {
+        "label": "#固定绳伴",
+        "description": "有稳定的搭档"
+      },
+      "sys_social_type_organizer": {
+        "label": "#揪团仔",
+        "description": "人多热闹"
+      },
+      "sys_social_type_shy": {
+        "label": "#社恐但想交朋友",
+        "description": "默默观察中"
+      },
+      "sys_social_type_talkative": {
+        "label": "#话很多",
+        "description": "边爬边聊"
+      },
+      "sys_social_type_quiet": {
+        "label": "#安静专注派",
+        "description": "不太讲话"
+      },
+      "sys_chalk_habit_heavy": {
+        "label": "#疯狂抹粉",
+        "description": "没在省的"
+      },
+      "sys_chalk_habit_moderate": {
+        "label": "#适量就好",
+        "description": "环保一点"
+      },
+      "sys_chalk_habit_liquid": {
+        "label": "#液态粉派",
+        "description": "比较不会飞"
+      },
+      "sys_chalk_habit_minimal": {
+        "label": "#几乎不抹粉",
+        "description": "手不太流汗"
+      },
+      "sys_chalk_habit_stalling": {
+        "label": "#抹粉等于拖延",
+        "description": "其实在逃避 crux"
+      },
+      "sys_training_approach_climb": {
+        "label": "#爬就对了",
+        "description": "爬多就会进步"
+      },
+      "sys_training_approach_hangboard": {
+        "label": "#指力板信徒",
+        "description": "Hangboard 是日常"
+      },
+      "sys_training_approach_campus": {
+        "label": "#CampusBoard派",
+        "description": "爆发力至上"
+      },
+      "sys_training_approach_core": {
+        "label": "#内核训练狂",
+        "description": "身体张力很重要"
+      },
+      "sys_training_approach_zen": {
+        "label": "#佛系进步",
+        "description": "有爬就好不强求"
+      },
+      "sys_training_approach_planned": {
+        "label": "#有计划训练",
+        "description": "周期化、记录、分析"
+      },
+      "sys_training_approach_youtube": {
+        "label": "#YouTube研究员",
+        "description": "看视频比爬多"
+      },
+      "sys_local_identity_longdong": {
+        "label": "#龙洞信徒",
+        "description": "周末必去朝圣"
+      },
+      "sys_local_identity_limestone": {
+        "label": "#石灰岩爱好者",
+        "description": "天然岩壁的魅力"
+      },
+      "sys_local_identity_indoor": {
+        "label": "#只爬室内派",
+        "description": "有冷气有软垫"
+      },
+      "sys_local_identity_anywhere": {
+        "label": "#哪里都爬",
+        "description": "不挑场地"
+      },
+      "sys_local_identity_gym": {
+        "label": "#岩馆常客",
+        "description": "动态标签，显示主场岩馆"
+      }
+    },
+    "templates": {
+      "sys_local_identity_gym": "#{value}常客"
+    }
+  }
+}

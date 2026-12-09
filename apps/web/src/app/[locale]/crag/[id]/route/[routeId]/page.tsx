@@ -5,6 +5,7 @@ import { fetchCragAreas, fetchCragById, fetchCragRouteById } from '@/lib/api/ser
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/constants'
 import type { RouteDetailData } from '@/lib/crag-data'
 import { loadCragOverlays, localizeRouteDetail } from '@/lib/data-i18n'
+import { buildLocalizedAlternates, buildLocalizedUrl } from '@/lib/i18n-metadata'
 import RouteDetailClient from './RouteDetailClient'
 import RouteDetailFallback from './RouteDetailFallback'
 
@@ -204,7 +205,7 @@ export async function generateMetadata({
       title: `${title} | ${SITE_NAME}`,
       description,
       type: 'website',
-      url: `${SITE_URL}/crag/${id}/route/${routeId}`,
+      url: buildLocalizedUrl(locale, `/crag/${id}/route/${routeId}`),
       images: [
         {
           url: imageUrl,
@@ -220,9 +221,7 @@ export async function generateMetadata({
       description,
       images: [imageUrl],
     },
-    alternates: {
-      canonical: `${SITE_URL}/crag/${id}/route/${routeId}`,
-    },
+    alternates: buildLocalizedAlternates(locale, `/crag/${id}/route/${routeId}`),
   }
 }
 

@@ -1,0 +1,232 @@
+{
+  "Metadata": {
+    "site": {
+      "alternateNames": [
+        "NobodyClimb 台湾攀岩",
+        "台湾攀岩社区"
+      ],
+      "description": "台湾攀岩社区平台，探索龙洞、垦丁、关子岭、德芙兰等户外岩场与室内岩馆，提供攀岩路线、难度信息及攀岩视频。无论你是攀岩初学者还是高手，都能在这里找到志同道合的攀岩伙伴。",
+      "keywords": "攀岩,龙洞,垦丁,关子岭,德芙兰,台湾攀岩,户外攀岩,攀岩路线,岩场"
+    },
+    "about": {
+      "title": "关于小人物攀岩",
+      "description": "「小人物攀岩」是台湾的攀岩社区平台，致力于推广攀岩、创建社区、记录每位攀岩者的故事。",
+      "keywords": "小人物攀岩,NobodyClimb,台湾攀岩社区,攀岩平台",
+      "ogDescription": "每个 Nobody 都有属于自己的攀岩故事。"
+    },
+    "biography": {
+      "title": "人物志",
+      "description": "认识台湾攀岩社区中的攀岩爱好者，分享他们的攀岩故事与经验，找到志同道合的攀岩伙伴。",
+      "keywords": "攀岩人物,攀岩社区,攀岩故事,攀岩伙伴",
+      "ogDescription": "认识台湾攀岩社区中的攀岩爱好者，分享攀岩故事。"
+    },
+    "gallery": {
+      "title": "摄影集",
+      "description": "攀岩摄影作品集，纪录攀岩者在岩壁上的精彩瞬间，展现攀岩运动的力与美。",
+      "keywords": "攀岩摄影,攀岩照片,户外攀岩照片,抱石摄影",
+      "ogDescription": "攀岩摄影作品集，纪录攀岩者在岩壁上的精彩瞬间。"
+    },
+    "blog": {
+      "title": "博客",
+      "description": "攀岩技术教学、心得分享、装备评测、比赛信息等攀岩相关文章，帮助你提升攀岩技巧与知识。",
+      "keywords": "攀岩博客,攀岩技术,攀岩教学,攀岩心得,攀岩装备,抱石技巧",
+      "ogDescription": "攀岩技术教学、心得分享、装备评测、比赛信息等攀岩相关文章。"
+    },
+    "videos": {
+      "title": "攀岩视频",
+      "description": "精选攀岩视频，包含技术教学、比赛实况、户外攀岩纪录等，观看世界级攀岩者的精彩表演。",
+      "keywords": "攀岩视频,攀岩教学视频,抱石视频,攀岩比赛,Adam Ondra,Janja Garnbret",
+      "ogDescription": "精选攀岩视频，观看世界级攀岩者的精彩表演与教学。"
+    },
+    "gym": {
+      "title": "岩馆",
+      "description": "台湾室内攀岩馆完整介绍，包含抱石馆、上攀馆，提供地址、营业时间、设施、价格等详细信息。",
+      "keywords": "攀岩馆,抱石馆,室内攀岩,台北攀岩馆,台中攀岩馆,高雄攀岩馆",
+      "ogDescription": "台湾室内攀岩馆完整介绍，找到离你最近的攀岩馆。"
+    },
+    "ropeSystem": {
+      "title": "攀岩系统练习",
+      "description": "透过交互式游戏学习攀岩绳索系统操作，适用于自主学习与单位教学认证。",
+      "keywords": "攀岩,绳索系统,确保,先锋,顶绳,垂降,固定点",
+      "ogDescription": "透过交互式游戏学习攀岩绳索系统操作。"
+    },
+    "chat": {
+      "title": "AI 攀岩助手",
+      "description": "与 AI 攀岩助手对话，取得路线推荐、训练建议和攀岩知识"
+    },
+    "quizLanding": {
+      "title": "你是哪种攀岩者？ — {siteName} 攀岩人格测验",
+      "description": "24 题攀岩人格测验，3-5 分钟探索你的攀岩性格。发现你是碎岩者、狙击手、浪人还是禅者？立即测验，找到你的攀岩人格！",
+      "ogDescription": "24 题攀岩人格测验，3-5 分钟探索你的攀岩性格。发现你是碎岩者、狙击手、浪人还是禅者？"
+    },
+    "quizCollection": {
+      "title": "8 种攀岩人格 — {siteName} 攀岩人格测验",
+      "description": "碎岩者、锻造者、野火、恒者、狙击手、解码者、浪人、禅者 — 探索 8 种攀岩人格类型",
+      "ogDescription": "探索 8 种攀岩人格类型，找到你的攀岩风格"
+    },
+    "quizResult": {
+      "notFound": "找不到结果",
+      "title": "我是{name} {nameEn} — {siteName} 攀岩人格测验",
+      "description": "{tagline}。{excerpt}..."
+    },
+    "quizTraining": {
+      "notFound": "找不到训练计划",
+      "title": "{name} 训练计划 — {siteName}",
+      "description": "{name}的 4 周攀岩训练计划，透过「训练你的反面」内核理念，成为更全面的攀岩者。"
+    }
+  },
+  "AboutPage": {
+    "logoAlt": "小人物攀岩",
+    "logoMarkAlt": "小人物攀岩 Logo",
+    "heroTagline": "每个 Nobody 都有属于自己的攀岩故事",
+    "story": {
+      "title": "故事起源",
+      "p1": "「小人物攀岩」缘起于一个 Nobody 对攀岩的热爱。",
+      "p2": "在攀岩的路上，我们都是小人物。不论你是刚踏入岩馆的新手，还是征战各大岩场的老手，每个人都有属于自己的故事、自己的挣扎、自己的突破。",
+      "p3": "我们希望打造一个平台，让每位攀岩爱好者都能找到信息、分享故事、创建链接。因为在这里，每个 Nobody 都值得被看见。"
+    },
+    "mission": {
+      "title": "我们的使命",
+      "promote": {
+        "title": "推广攀岩",
+        "description": "降低入门门槛，提供完整的岩场信息与攻略，让更多人认识并爱上攀岩运动。"
+      },
+      "community": {
+        "title": "创建社区",
+        "description": "链接台湾各地的攀岩爱好者，创造交流与分享的空间，一起成长进步。"
+      },
+      "stories": {
+        "title": "记录故事",
+        "description": "透过人物志与博客，记录每位攀岩者的珍贵回忆与独特经历。"
+      }
+    },
+    "features": {
+      "title": "平台功能",
+      "subtitle": "从入门到高级，提供你攀岩旅程所需的一切资源",
+      "crag": {
+        "title": "岩场探索",
+        "description": "台湾各地天然岩场的完整信息与路线数据"
+      },
+      "biography": {
+        "title": "人物志",
+        "description": "记录攀岩者们的故事与心路历程"
+      },
+      "videos": {
+        "title": "攀岩视频",
+        "description": "精选攀岩教学与纪录像片"
+      },
+      "gallery": {
+        "title": "摄影集",
+        "description": "捕捉攀岩的精彩瞬间"
+      },
+      "blog": {
+        "title": "博客",
+        "description": "攀岩知识、心得与攻略分享"
+      },
+      "gym": {
+        "title": "岩馆信息",
+        "description": "全台室内攀岩馆完整指南"
+      }
+    },
+    "stats": {
+      "gyms": "间岩馆",
+      "crags": "个岩场",
+      "routes": "条路线",
+      "biographies": "篇人物志",
+      "posts": "篇文章",
+      "videos": "部视频"
+    },
+    "cta": {
+      "title": "成为小人物的一份子",
+      "description": "加入我们的社区，和其他攀岩爱好者一起分享、学习、成长",
+      "button": "立即加入"
+    }
+  },
+  "ErrorPage": {
+    "title": "发生错误",
+    "description": "抱歉，页面发生了一些问题。请尝试重新加载或稍后再试。",
+    "retry": "重试",
+    "reload": "重新加载页面"
+  },
+  "Countries": {
+    "TW": "台湾",
+    "TH": "泰国",
+    "VN": "越南",
+    "CN": "中国",
+    "JP": "日本",
+    "KR": "韩国",
+    "US": "美国",
+    "ES": "西班牙",
+    "FR": "法国",
+    "IT": "意大利",
+    "GR": "希腊",
+    "TR": "土耳其",
+    "MY": "马来西亚",
+    "ID": "印尼",
+    "PH": "菲律宾",
+    "AU": "澳洲",
+    "NZ": "新西兰",
+    "GB": "英国",
+    "DE": "德国",
+    "CH": "瑞士",
+    "OTHER": "其他"
+  },
+  "Badges": {
+    "categories": {
+      "story": "故事分享",
+      "goal": "目标追踪",
+      "social": "社区交互",
+      "footprint": "攀岩足迹"
+    },
+    "items": {
+      "story_beginner": {
+        "name": "故事新芽",
+        "description": "完成第一篇故事"
+      },
+      "story_writer": {
+        "name": "故事达人",
+        "description": "完成 5 个高级故事"
+      },
+      "inspirator": {
+        "name": "启发者",
+        "description": "故事被 10 人标记「受到鼓励」"
+      },
+      "trending": {
+        "name": "热门故事",
+        "description": "单篇故事获得 50 赞"
+      },
+      "goal_setter": {
+        "name": "目标设置者",
+        "description": "设置第一个目标"
+      },
+      "achiever": {
+        "name": "成就达成",
+        "description": "完成第一个目标"
+      },
+      "consistent": {
+        "name": "坚持者",
+        "description": "完成 3 个目标"
+      },
+      "supportive": {
+        "name": "鼓励大使",
+        "description": "给出 50 个赞"
+      },
+      "conversationalist": {
+        "name": "对话者",
+        "description": "留言 20 则"
+      },
+      "explorer": {
+        "name": "好奇宝宝",
+        "description": "阅读 20 篇人物志"
+      },
+      "traveler": {
+        "name": "攀岩旅行者",
+        "description": "记录 5 个攀岩地点"
+      },
+      "international": {
+        "name": "国际攀岩者",
+        "description": "记录 3 个海外攀岩地点"
+      }
+    }
+  }
+}

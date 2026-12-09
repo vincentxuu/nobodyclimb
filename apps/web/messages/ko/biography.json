@@ -1,0 +1,1346 @@
+{
+  "BiographyPage": {
+    "title": "클라이머 프로필",
+    "description": "대만 클라이밍 커뮤니티의 이야기와 사람들을 만나 보세요.",
+    "skillsAndExperienceTitle": "기술과 경험 공유",
+    "experienceTopic_fear_title": "두려움 극복 경험",
+    "experienceTopic_fear_description": "클라이밍에서 마주하는 두려움을 어떻게 이겨냈는지 공유해요",
+    "experienceTopic_recovery_title": "부상 회복 이야기",
+    "experienceTopic_recovery_description": "부상 후 재활하고 다시 벽으로 돌아오기까지의 여정",
+    "experienceTopic_experience_title": "클라이밍 경험 공유",
+    "experienceTopic_experience_description": "잊지 못할 클라이밍 경험과 느낀 점",
+    "experienceTopic_training_title": "훈련 노하우",
+    "experienceTopic_training_description": "효과적인 훈련 방법과 기술",
+    "explore": "탐색",
+    "exploreByCategoryTitle": "목표 카테고리별 탐색",
+    "goalCount": "목표 {count}개",
+    "exploreByLocationTitle": "장소별 탐색",
+    "moreLocations": "더 많은 장소",
+    "taiwanCrags": "대만 자연 암장",
+    "overseasClimbing": "해외 클라이밍",
+    "goalLocations": "목표 장소",
+    "noTaiwanCragData": "대만 자연 암장 데이터가 아직 없어요",
+    "noOverseasData": "해외 클라이밍 데이터가 아직 없어요",
+    "noGoalLocationData": "목표 장소 데이터가 아직 없어요",
+    "locationLoadError": "장소 데이터를 불러오는 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요",
+    "visitorsCount": "{count}명 방문",
+    "setAsGoal": "목표로 설정",
+    "itemCountUnit": "{count}개",
+    "inChallenge": "도전 중",
+    "personCountUnit": "{count}명",
+    "completed": "완료",
+    "recentCompletedStoriesTitle": "최근 완료 이야기",
+    "noCompletedStories": "아직 완료 이야기가 없어요",
+    "noCompletedStoriesForSearch": "‘{term}’에 해당하는 완료 이야기를 찾을 수 없어요",
+    "recentStoriesLoadError": "최근 완료 이야기를 불러오는 중 오류가 발생했어요",
+    "completedGoal": "‘{title}’ 완료",
+    "psychologicalAspect": "심리적 측면",
+    "technicalAspect": "기술적 측면",
+    "inspiredCount": "{count}명이 함께 도전",
+    "viewFullStory": "전체 이야기 보기",
+    "minutesAgo": "{count}분 전",
+    "hoursAgo": "{count}시간 전",
+    "daysAgo": "{count}일 전",
+    "weeklyTrendingGoalsTitle": "이번 주 인기 목표",
+    "noTrendingGoals": "아직 인기 목표가 없어요",
+    "noTrendingGoalsForSearch": "‘{term}’에 해당하는 인기 목표를 찾을 수 없어요",
+    "trendingGoalsLoadError": "인기 목표를 불러오는 중 오류가 발생했어요",
+    "addedToListCount": "{count}명이 리스트에 추가",
+    "completedCount": "{count}명 완료",
+    "goalCreatedBy": "{name} 님이 만든 목표",
+    "adding": "추가 중...",
+    "added": "추가됨",
+    "addToMyList": "내 리스트에 추가",
+    "progress": "진행도",
+    "unlockedAt": "{date} 획득",
+    "badgeCollectionTitle": "배지 컬렉션",
+    "badgesUnlocked": "배지 {unlocked}/{total}개 획득",
+    "all": "전체",
+    "comingSoonUnlock": "곧 획득",
+    "noBadgesUnlocked": "아직 획득한 배지가 없어요",
+    "totalBiographies": "전체 클라이머 프로필",
+    "totalGoals": "전체 목표",
+    "completedGoals": "완료한 목표",
+    "storiesShared": "공유된 이야기",
+    "activeThisWeek": "이번 주 활동",
+    "communityGoalCompletionRate": "커뮤니티 목표 달성률",
+    "completionRate": "달성률",
+    "inProgress": "진행 중",
+    "trendingGoalCategories": "인기 목표 카테고리",
+    "noCategoryData": "카테고리 데이터가 아직 없어요",
+    "communityOverview": "커뮤니티 개요",
+    "leaderboard": "랭킹",
+    "leaderboardGoalsCompleted": "목표 달성왕",
+    "leaderboardValueCompleted": "완료",
+    "leaderboardPopularity": "인기왕",
+    "leaderboardValueFollowers": "팔로워",
+    "leaderboardMostLoved": "가장 사랑받은",
+    "leaderboardValueLikes": "좋아요",
+    "noLeaderboardData": "랭킹 데이터가 아직 없어요",
+    "score": "점수",
+    "totalViews": "조회수",
+    "totalLikes": "받은 좋아요",
+    "followers": "팔로워",
+    "storiesSharedStat": "공유한 이야기",
+    "climbingFootprint": "클라이밍 발자취",
+    "storyCompletion": "이야기 작성률",
+    "coreStories": "핵심 이야기",
+    "advancedStories": "심화 이야기",
+    "goalAchievementRate": "목표 달성률",
+    "total": "합계",
+    "communityInteraction": "커뮤니티 활동",
+    "following": "팔로잉",
+    "justNow": "방금",
+    "secondsAgo": "{count}초 전",
+    "saving": "저장 중...",
+    "saved": "저장됨",
+    "saveFailed": "저장에 실패했어요. 다시 시도해 주세요",
+    "lastSaved": "마지막 저장: {time}",
+    "fieldsFilled": "{completed}/{total} 작성 완료",
+    "edit": "편집",
+    "startWriting": "작성 시작",
+    "avatarAlt": "{name} 님의 프로필 사진",
+    "multiSelect": "복수 선택",
+    "singleSelect": "단일 선택",
+    "selectedCount": "{count}개 선택됨",
+    "customTag": "사용자 태그",
+    "tagYourself": "나에게 태그 붙이기",
+    "thirtySeconds": "30초",
+    "totalTagsSelected": "태그 {count}개 선택됨",
+    "tagSelectorHint": "타이핑 없이 고르기만 하면 끝이에요",
+    "collapseMoreTags": "태그 접기",
+    "expandMoreTags": "태그 더 보기 ({count}개 카테고리)",
+    "addTagCategory": "태그 카테고리 추가",
+    "visitedPlaces": "{count}곳 방문",
+    "moreLocationsCount": "외 {count}곳...",
+    "locationAndVisitorCount": "{locations}곳 · {visitors}명",
+    "followButton": "팔로우",
+    "unfollowButton": "언팔로우",
+    "operationFailed": "작업 실패",
+    "operationFailedDesc": "잠시 후 다시 시도해 주세요",
+    "loginRequired": "먼저 로그인해 주세요",
+    "loginRequiredDesc": "로그인 후 좋아요를 누를 수 있어요",
+    "commentLoginPrompt": "로그인 후 댓글을 남길 수 있어요",
+    "login": "로그인",
+    "loadFailed": "불러오기 실패",
+    "loadFailedDesc": "댓글을 불러올 수 없어요. 잠시 후 다시 시도해 주세요",
+    "commentFailed": "댓글 작성 실패",
+    "commentFailedDesc": "댓글 작성에 실패했어요. 잠시 후 다시 시도해 주세요",
+    "commentSuccess": "댓글 작성 완료",
+    "commentSuccessDesc": "댓글이 게시되었어요",
+    "deleteFailed": "삭제 실패",
+    "deleteFailedDesc": "댓글 삭제에 실패했어요. 잠시 후 다시 시도해 주세요",
+    "deleteSuccess": "삭제 완료",
+    "deleteSuccessDesc": "댓글이 삭제되었어요",
+    "commentPlaceholder": "댓글을 남겨 주세요...",
+    "noComments": "아직 댓글이 없어요. 첫 댓글을 남겨 보세요!",
+    "anonymous": "익명 사용자",
+    "commentLoadFailed": "댓글 불러오기 실패",
+    "commentPostSuccess": "댓글 게시 완료",
+    "commentPostSuccessDesc": "공유해 주셔서 감사해요!",
+    "commentPostFailed": "댓글 게시 실패",
+    "commentDeleteFailed": "댓글 삭제 실패",
+    "headerTitle": "클라이머 프로필",
+    "headerSubtitle": "Nobody들의 소소한 클라이밍 이야기",
+    "biographyCoverAlt": "{name} 커버",
+    "seeStory": "{name} 님의 이야기 보기",
+    "loadError": "클라이머 프로필 데이터를 불러올 수 없어요",
+    "loadErrorAlt": "클라이머 프로필을 불러오는 중 오류가 발생했어요",
+    "noResults": "‘{term}’에 해당하는 사람을 찾을 수 없어요",
+    "noBiographies": "아직 클라이머 프로필이 없어요",
+    "loadMore": "더 보기",
+    "storyLoadError": "이야기를 불러오는 중 오류가 발생했어요",
+    "noMatchingStories": "일치하는 이야기를 찾을 수 없어요",
+    "noStories": "아직 이야기가 없어요",
+    "loadMoreStories": "더 불러오기",
+    "pageTitle": "클라이머 프로필",
+    "pageSubtitle": "Nobody들의 소소한 클라이밍 이야기",
+    "guestBannerText": "당신도 클라이머인가요? 가입하고 클라이머 프로필을 만들어 나를 소개해 보세요!",
+    "guestBannerButton": "지금 가입하기",
+    "tabStories": "이야기",
+    "tabPeople": "사람들",
+    "searchStoriesPlaceholder": "이야기 키워드 검색...",
+    "searchPeoplePlaceholder": "사람 키워드 검색...",
+    "homeLabel": "홈",
+    "biographyLabel": "클라이머 프로필",
+    "keywordsLabel": "키워드",
+    "showMoreTags": "태그 더 보기 (+{count})",
+    "collapseTags": "접기",
+    "aboutMeLabel": "자기소개",
+    "storiesLabel": "이야기",
+    "storiesSharedCount": "이야기 {count}개 공유",
+    "climbingFootprintsLabel": "클라이밍 발자취",
+    "galleryLabel": "클라이밍 일상",
+    "findMeLabel": "나를 찾아요",
+    "climbingLocations": "클라이밍 장소",
+    "countries": "개국",
+    "timeSpan": "기간",
+    "locationsCount": "{count}곳",
+    "footprintsYearLabel": "그 시절의 발자취",
+    "keepExploring": "계속 탐험 중...",
+    "expandNotes": "더 보기",
+    "collapseNotes": "접기",
+    "viewAll": "전체 보기 ({count})",
+    "viewAllGallery": "앨범 전체 보기",
+    "emptyStateNoContent": "아직 이야기가 하나도 없어요",
+    "emptyStateNoContentDesc": "얼마나 어려운 루트를 오르는지와 상관없이, 모든 사람의 이야기는 기록될 가치가 있어요",
+    "emptyStateNoContentAction": "내 이야기 기록 시작",
+    "emptyStatePrivate": "이 클라이머의 프로필은 비공개예요",
+    "emptyStatePrivateDesc": "아직 준비 중이거나 조용히 지내고 싶은가 봐요",
+    "emptyStatePrivateAction": "다른 클라이머의 이야기 둘러보기",
+    "emptyStateNotFound": "클라이머 프로필을 찾을 수 없어요",
+    "emptyStateNotFoundDesc": "페이지가 삭제되었거나 주소가 잘못되었을 수 있어요",
+    "emptyStateNotFoundAction": "클라이머 프로필 목록으로",
+    "ownerGuide": "팁: 태그 몇 개만 골라도 기본 프로필이 완성돼요. 글을 많이 쓸 필요 없어요!",
+    "sectionEmptyAddLabel": "추가",
+    "privateEmptyTitle": "이 클라이머의 프로필은 비공개예요",
+    "privateEmptyDesc": "아직 준비 중이거나 조용히 지내기로 했을 수 있어요.",
+    "privateEmptyNote": "누구에게나 자기만의 속도가 있어요. 그 선택을 존중해 주세요.",
+    "privateEmptyExplore": "다른 클라이머의 이야기 둘러보기",
+    "privateEmptyHome": "홈으로",
+    "privateEmptyCtaDesc": "나만의 클라이머 프로필을 만들고 싶나요? 클라이밍 이야기를 기록하고 커뮤니티와 경험을 나눠 보세요.",
+    "privateEmptyCtaAction": "지금 시작하기",
+    "anonymousName": "익명 클라이머",
+    "anonymousSharing": "익명 공유",
+    "reactionLoginPrompt": "로그인하면 반응을 남길 수 있어요",
+    "reactionFailed": "작업 실패",
+    "meTooPanelEmpty": "아직 ‘나도요’를 누른 사람이 없어요",
+    "plusOnePanelEmpty": "아직 +1을 누른 사람이 없어요",
+    "wellSaidPanelEmpty": "아직 ‘공감해요’를 누른 사람이 없어요",
+    "noLikers": "아직 좋아요를 누른 사람이 없어요",
+    "coverImageAlt": "커버 이미지",
+    "climbingYears": "클라이밍 {count}년 차",
+    "climbingYearsDefault": "입문한 날부터 카운트 중",
+    "armSpanLabel": "암 리치 {cm}cm",
+    "frequentLocations": "자주 가는 곳: {locations}",
+    "yearGoal": "{year} 목표",
+    "storyProgressTitle": "이야기 진행도",
+    "storyProgressCompleted": "심화 이야기 {percentage}% 완료",
+    "myStoryProgress": "내 이야기 진행도",
+    "continueWriting": "이어서 작성",
+    "overallProgress": "전체 진행도: {completed}/{total}문항",
+    "categoryProgress": "카테고리별 진행도",
+    "storiesWritten": "이야기 {completed}/{total}개 작성 완료",
+    "continueWritingStories": "이야기 이어서 작성",
+    "chapter1": "Chapter 1",
+    "chapter1Title": "클라이밍과의 첫 만남",
+    "chapter1Locked": "클라이밍 친구가 되면 만남 이야기가 열려요",
+    "chapter2": "Chapter 2",
+    "chapter2Title": "당신에게 클라이밍이란",
+    "chapter2DefaultMeaning": "아직 생각 중이에요. 이 루트 다 오르고 말할게요",
+    "chapter3": "Chapter 3",
+    "chapter3Title": "클라이밍 버킷리스트",
+    "chapter3Placeholder": "{name} 님의 클라이밍 버킷리스트를 준비 중이에요...",
+    "chapter3SubPlaceholder": "모든 클라이머에게는 자신만의 목표와 꿈이 있어요",
+    "chapter4": "Chapter 4",
+    "chapter4Title": "클라이밍을 막 시작한 나에게",
+    "chapter4Locked": "이 사람 기분 좋을 때 다시 물어봐요",
+    "climbingFootprintsSection": "클라이밍 발자취",
+    "footprintsTitle": "세상을 탐험하는 발걸음",
+    "footprintsPlaceholder": "{name} 님의 클라이밍 발자취가 쌓이는 중이에요...",
+    "footprintsSubPlaceholder": "매번의 출발이 새로운 모험이에요",
+    "quickFactsTitle": "{name} 한눈에 보기",
+    "startClimbing": "클라이밍 시작",
+    "climbingStartYear": "{year} ({count}년)",
+    "climbingStartDefault": "입문한 날부터 카운트 중",
+    "frequentLocationsLabel": "자주 가는 곳",
+    "frequentLocationsDefault": "벽이 있는 곳이라면 어디든",
+    "favoriteTypes": "좋아하는 종목",
+    "favoriteTypesDefault": "오를 수 있으면 다 좋은 루트",
+    "bodyStats": "신체 정보",
+    "height": "키",
+    "heightDefault": "비밀의 키",
+    "armSpan": "암 리치",
+    "armSpanDefault": "알 수 없는 길이",
+    "apeIndex": "Ape Index",
+    "apeIndexDefault": "수수께끼의 비율",
+    "yearTarget": "{year} 목표",
+    "yearTargetDefault": "몰래 노력 중...",
+    "keywordsLabel2": "키워드",
+    "showMoreTagsMobile": "더 보기 (+{count})",
+    "coreStoriesTitle": "나의 이야기",
+    "addMoreStories": "이야기 더 추가하기",
+    "addMoreStoriesDesc": "클라이밍 경험을 공유해 보세요",
+    "featuredStoriesTitle": "추천 이야기",
+    "storiesNotShared": "아직 공유한 이야기가 없어요",
+    "communityStatsTitle": "커뮤니티 통계",
+    "communityStatsDesc": "NobodyClimb 커뮤니티의 전체 통계와 랭킹을 확인해 보세요",
+    "backToBiography": "클라이머 프로필로 돌아가기",
+    "loadCommunityStatsFailed": "커뮤니티 통계를 불러올 수 없어요",
+    "retryLater": "잠시 후 다시 시도해 주세요",
+    "reload": "새로고침",
+    "exploreStories": "클라이밍 이야기 탐색",
+    "exploreStoriesDesc": "커뮤니티의 멋진 클라이밍 목표와 이야기를 발견해 보세요",
+    "browseBiography": "클라이머 프로필 둘러보기",
+    "browseBiographyDesc": "더 많은 평범한 클라이머들의 이야기를 만나 보세요",
+    "explorePageTitle": "클라이밍 이야기 탐색",
+    "explorePageSubtitle": "커뮤니티의 멋진 클라이밍 목표와 이야기를 발견해 보세요",
+    "communityStats": "커뮤니티 통계",
+    "searchPlaceholder": "목표, 장소 또는 클라이머 검색...",
+    "filterAll": "전체",
+    "filterGrowth": "성장 이야기",
+    "filterExperience": "클라이밍 경험",
+    "filterRecovery": "부상 회복",
+    "filterFootprint": "클라이밍 발자취",
+    "personalWebsite": "개인 웹사이트",
+    "noInteractors": "아직 아무도 없어요",
+    "reactionMeToo": "나도요",
+    "reactionWellSaid": "공감해요",
+    "profileNotFound": "프로필이 존재하지 않아요",
+    "breadcrumbHome": "홈",
+    "breadcrumbBiography": "클라이머 프로필",
+    "backToEdit": "편집으로 돌아가기",
+    "prevProfile": "이전",
+    "nextProfile": "다음",
+    "recommendedTitle": "추천 클라이머 프로필",
+    "moreProfiles": "더 많은 클라이머",
+    "locationNotFound": "이 장소를 찾을 수 없어요",
+    "loadLocationError": "장소 데이터를 불러올 수 없어요",
+    "backToExplore": "탐색 페이지로 돌아가기",
+    "backToExploreBtn": "탐색으로 돌아가기",
+    "visitorsHereCount": "클라이머 {count}명이 다녀갔어요",
+    "visitorsListTitle": "다녀간 클라이머",
+    "exploreLocationsTitle": "클라이밍 발자취 탐색",
+    "exploreLocationsDesc": "커뮤니티 클라이머들이 다녀간 클라이밍 장소를 둘러보고 마음 맞는 파트너를 찾아보세요",
+    "backToBiographyBtn": "클라이머 프로필로 돌아가기",
+    "statsCountries": "{count}개국",
+    "statsLocations": "{count}곳",
+    "statsVisits": "방문 {count}회",
+    "filterByCountry": "국가별 필터",
+    "allCountries": "전체 국가",
+    "noMatchLocationsTitle": "일치하는 장소를 찾을 수 없어요",
+    "noFootprintsTitle": "아직 클라이밍 발자취가 없어요",
+    "noMatchLocations": "다른 검색어로 시도해 보세요",
+    "noFootprints": "첫 번째로 클라이밍 발자취를 공유해 보세요!",
+    "beFirstToShare": "첫 번째로 클라이밍 발자취를 공유해 보세요!",
+    "tryOtherKeywords": "다른 검색어로 시도해 보세요",
+    "anonymousUser": "익명",
+    "metaFallbackTitle": "클라이머 프로필",
+    "metaFallbackDesc": "클라이머들의 이야기를 둘러보세요",
+    "metaTitleSuffix": "클라이머 프로필",
+    "metaDefaultDesc": "클라이밍을 사랑하는 클라이머 {name} 님을 만나 보세요.",
+    "metaKeyword1": "클라이머",
+    "metaKeyword2": "클라이머 프로필",
+    "metaKeyword3": "클라이밍 커뮤니티",
+    "guestCtaTitle": "당신에게도 클라이밍 이야기가 있나요?",
+    "guestCtaDesc": "나만의 클라이머 프로필을 써 보세요",
+    "guestCtaAction": "지금 가입하기",
+    "yearSpan": "{count}년",
+    "shareTitle": "{name} 님의 클라이머 프로필 - NobodyClimb",
+    "shareDescription": "{name} 님의 클라이밍 이야기를 확인해 보세요",
+    "listSeparator": ", ",
+    "coverPhotoAlt": "{name} 님의 커버 사진",
+    "personalityTitle": "클라이밍 성향",
+    "personalityStrengths": "강점",
+    "personalityBlindSpots": "약점",
+    "personalityBestState": "최고의 컨디션",
+    "readMore": "계속 읽기",
+    "collapse": "접기",
+    "commentLoginPromptRich": "<login>로그인</login> 후 댓글을 남길 수 있어요"
+  },
+  "BiographyEditor": {
+    "editBiographyTitle": "클라이머 프로필 편집",
+    "unsavedChangesTitle": "저장되지 않음",
+    "unsavedChangesMessage": "저장하지 않은 변경 사항이 있어요. 정말 나가시겠어요?",
+    "unsavedChangesConfirm": "나가기",
+    "unsavedChangesCancel": "머무르기",
+    "cropAvatarTitle": "프로필 사진 자르기",
+    "cropCoverTitle": "커버 이미지 자르기",
+    "sectionBasicInfo": "기본 정보",
+    "sectionAnnualGoals": "연간 목표",
+    "sectionIdentityTags": "나를 표현하는 태그",
+    "sectionQuickQA": "빠른 문답",
+    "sectionDeepStories": "깊은 이야기",
+    "sectionClimbingFootprints": "클라이밍 발자취",
+    "basicInfoTitle": "기본 정보",
+    "basicInfoTimeEstimate": "1분",
+    "coverImageLabel": "커버 이미지",
+    "coverImageAlt": "커버 이미지",
+    "coverImageUploadHint": "클릭해서 커버 이미지 업로드",
+    "coverImageChangeHover": "커버 변경",
+    "coverImageSizeHint": "권장 크기: 1200 x 400 픽셀",
+    "avatarLabel": "프로필 사진",
+    "avatarAlt": "프로필 사진",
+    "avatarClickHint": "프로필 사진을 클릭해서 변경",
+    "avatarShapeHint": "정사각형 이미지를 권장해요",
+    "displayNameLabel": "표시 이름",
+    "displayNameRequired": "*",
+    "displayNamePlaceholder": "어떻게 불리고 싶나요?",
+    "displayNameHint": "클라이머 프로필에 표시돼요",
+    "taglineLabel": "한 줄 자기소개",
+    "taglineOptional": "(선택)",
+    "taglinePlaceholder": "예: 즐거움이 최우선인 주말 클라이머",
+    "taglineHint": "이름 아래에 표시돼요",
+    "climbingStartYearLabel": "클라이밍 시작 연도",
+    "climbingStartYearOptional": "(선택)",
+    "climbingStartYearSelect": "연도 선택",
+    "climbingYearsExperience": "약 {years}년 경력",
+    "climbingStartDefault": "입문한 날부터 카운트 중",
+    "climbingStartYearHint": "클라이밍을 시작한 연도를 고르면 경력이 자동으로 계산돼요",
+    "bodyStatsLabel": "신체 정보",
+    "bodyStatsOptional": "(선택)",
+    "heightLabel": "키",
+    "armSpanLabel": "암 리치",
+    "apeIndexWithValue": "Ape Index: {value} cm",
+    "apeIndexHint": "암 리치와 키의 차이를 Ape Index라고 하며, 클라이밍에서 좋은 참고 지표예요",
+    "frequentLocationsLabel": "자주 가는 곳",
+    "frequentLocationsMultiple": "(복수 선택)",
+    "frequentLocationsInputPlaceholder": "입력 후 Enter",
+    "frequentLocationsHint": "클라이밍장이나 자연 암장 모두 추가할 수 있어요",
+    "favoriteRouteTypesLabel": "좋아하는 루트 유형",
+    "favoriteRouteTypesMultiple": "(복수 선택)",
+    "favoriteRouteTypesCategoryClimbing": "클라이밍 방식",
+    "favoriteRouteTypesCategoryTerrain": "지형 유형",
+    "favoriteRouteTypesCategoryMovement": "무브 스타일",
+    "favoriteRouteTypesCustomCategory": "직접 입력",
+    "favoriteRouteTypesCustomPlaceholder": "원하는 게 없나요? 직접 입력...",
+    "socialLinksTitle": "SNS 링크",
+    "socialLinksHint": "SNS 계정을 추가해서 다른 클라이머들이 내 소식을 팔로우할 수 있게 해 보세요",
+    "instagramLabel": "Instagram",
+    "instagramOptional": "(선택)",
+    "youtubeLabel": "YouTube 채널",
+    "youtubeOptional": "(선택)",
+    "youtubePlaceholder": "채널 ID 또는 URL",
+    "websiteLabel": "개인 웹사이트",
+    "websiteOptional": "(선택)",
+    "savingStatus": "저장 중...",
+    "savedStatus": "저장됨",
+    "saveErrorStatus": "저장 실패",
+    "autoSaveEnabled": "자동 저장 켜짐",
+    "saveButton": "저장",
+    "previewButton": "미리보기",
+    "publishButton": "게시",
+    "publishingStatus": "게시 중...",
+    "visibilityPublicLabel": "공개",
+    "visibilityPublicDesc": "누구나 볼 수 있어요",
+    "visibilityCommunityLabel": "커뮤니티",
+    "visibilityCommunityDesc": "커뮤니티 회원만 볼 수 있어요",
+    "visibilityPrivateLabel": "비공개",
+    "visibilityPrivateDesc": "나만 볼 수 있어요",
+    "visibilityAnonymousLabel": "익명 공개",
+    "visibilityAnonymousDesc": "공개하지만 이름은 표시하지 않아요",
+    "visibilityCurrentSetting": "현재 설정: {label}",
+    "progressTitle": "작성 진행도",
+    "progressComplete": "멋져요! 클라이머 프로필이 완성됐어요!",
+    "tagsTitle": "나를 표현하는 태그",
+    "tagsSelectedCount": "{count}개 선택됨",
+    "tagsNoneSelected": "아직 선택한 태그가 없어요",
+    "tagsEditButton": "태그 편집",
+    "tagsMoreCount": "+{count}개",
+    "oneLinersTitle": "빠른 문답",
+    "oneLinersTimeEstimate": "2분",
+    "oneLinersFilledCount": "{filled}/{total} 작성 완료",
+    "oneLinersHint": "몇 개만 골라서 답하면 돼요. 전부 채울 필요 없어요",
+    "answerInputPlaceholder": "답변을 입력하세요...",
+    "clearAnswer": "답변 지우기",
+    "randomRecommend": "랜덤 질문 추천",
+    "addCustomQuestion": "직접 질문 만들기",
+    "storiesTitle": "깊은 이야기",
+    "storiesTimeEstimate": "5분 이상",
+    "storiesFilledCount": "{filled}/{total} 작성 완료",
+    "storiesHint": "마음이 가는 주제 한두 개만 써도 충분해요. 이 부분은 천천히 채워도 돼요",
+    "storiesRandomRecommend": "랜덤으로 한 문항 추천",
+    "storiesEditButton": "편집",
+    "storiesStartButton": "작성 시작",
+    "storiesAddCustomQuestion": "직접 질문 만들기",
+    "editStoryTitle": "이야기 편집",
+    "storyTextPlaceholder": "이야기를 적어 보세요...",
+    "deleteStory": "이 이야기 삭제",
+    "writingTipTitle": "작성 팁:",
+    "writingTipContent": "완벽하지 않아도 괜찮아요. 떠오르는 대로 써 보세요. 언제든 돌아와서 고칠 수 있어요.",
+    "cancelButton": "취소",
+    "saveStoryButton": "저장",
+    "deleteConfirmPrompt": "정말 삭제할까요?",
+    "deleteConfirmYes": "확인",
+    "deleteConfirmNo": "취소",
+    "deleteButton": "삭제",
+    "writingTip1": "완벽하지 않아도 괜찮아요. 떠오르는 대로 써 보세요",
+    "writingTip2": "몇 줄만 먼저 쓰고 나중에 천천히 보충해도 돼요",
+    "writingTip3": "진솔한 이야기가 가장 감동적이에요",
+    "writingTip4": "당신의 경험이 다른 사람에게 큰 도움이 될 수 있어요",
+    "gradeTargetsTitle": "연간 등반 목표",
+    "gradeTargetsHint": "매년 완등하고 싶은 그레이드와 개수를 설정하세요. 등반을 기록하면 진행도가 자동으로 추적돼요",
+    "gradeTargetsCountUnit": "개",
+    "gradeTargetsDeleteLabel": "목표 삭제",
+    "gradeTargetsAddButton": "{year}년 목표 추가",
+    "footprintsTitle": "클라이밍 발자취",
+    "footprintsSaving": "저장 중...",
+    "footprintsEmpty": "아직 기록된 클라이밍 발자취가 없어요",
+    "footprintsEmptyHint": "위 버튼을 눌러 첫 번째 클라이밍 장소를 추가해 보세요",
+    "footprintsRetry": "다시 시도",
+    "footprintsCountSummary": "{countries}개국 / {locations}곳",
+    "footprintsEditorEmpty": "아직 기록된 클라이밍 발자취가 없어요",
+    "footprintsEditorEmptyHint": "아래 버튼을 눌러 다녀온 클라이밍 장소를 추가해 보세요",
+    "footprintsEditorAddTitle": "클라이밍 장소 추가",
+    "footprintsEditorEditTitle": "장소 편집",
+    "footprintsLocationNameLabel": "장소 이름",
+    "footprintsLocationNamePlaceholder": "예: 롱동, Krabi, Yangshuo",
+    "footprintsCountryLabel": "국가",
+    "footprintsVisitYearLabel": "방문 연도",
+    "footprintsVisitYearPlaceholder": "예: 2024 또는 2023-2024",
+    "footprintsNotesLabel": "메모 (선택)",
+    "footprintsNotesPlaceholder": "클라이밍 후기를 공유해 보세요...",
+    "footprintsIsPublicLabel": "이 장소 공개 (다른 사람이 탐색 페이지에서 볼 수 있어요)",
+    "footprintsPrivateBadge": "비공개",
+    "footprintsSetPrivateTitle": "비공개로 설정",
+    "footprintsSetPublicTitle": "공개로 설정",
+    "footprintsAddButton": "클라이밍 장소 추가",
+    "footprintsUpdateButton": "업데이트",
+    "footprintsAddButtonForm": "추가",
+    "tagsBottomSheetTitle": "나에게 태그 붙이기",
+    "tagsBottomSheetClose": "닫기",
+    "tagsBottomSheetDone": "완료",
+    "tagsCanMultiselect": "복수 선택",
+    "tagsSingleSelect": "단일 선택",
+    "tagsAddCustom": "추가",
+    "tagsAddDimension": "태그 카테고리 추가",
+    "randomRecommendTitle": "랜덤 질문 추천",
+    "randomRecommendAllDone": "멋져요! 모든 질문에 답했어요!",
+    "randomRecommendShuffle": "다른 질문",
+    "randomRecommendStart": "답변 시작",
+    "randomRecommendRemaining": "아직 답하지 않은 질문 {count}개",
+    "addCustomTagTitle": "사용자 태그 추가",
+    "tagNameLabel": "태그 이름",
+    "tagNamePlaceholder": "예: 심야 클라이밍장 러버",
+    "tagNameHint": "# 기호가 자동으로 붙어요. 최대 20자",
+    "tagDescriptionLabel": "태그 설명",
+    "tagDescriptionOptional": "(선택)",
+    "tagDescriptionPlaceholder": "예: 밤 10시 이후에야 오르기 시작해요",
+    "tagDescriptionHint": "다른 사람이 이 태그를 이해하는 데 도움이 돼요. 최대 50자",
+    "tagCategoryLabel": "카테고리",
+    "tagPreviewLabel": "미리보기",
+    "addingStatus": "추가 중...",
+    "addTagButton": "태그 추가",
+    "addCustomDimensionTitle": "태그 카테고리 추가",
+    "dimensionIconLabel": "아이콘",
+    "dimensionNameLabel": "카테고리 이름",
+    "dimensionNamePlaceholder": "예: 장비 취향",
+    "dimensionNameHint": "최대 10자",
+    "dimensionDescriptionLabel": "카테고리 설명",
+    "dimensionDescriptionOptional": "(선택)",
+    "dimensionDescriptionPlaceholder": "예: 어떤 장비를 좋아하나요?",
+    "dimensionSelectionModeLabel": "선택 방식",
+    "dimensionSingleMode": "단일 선택",
+    "dimensionSingleModeDesc": "태그를 하나만 고를 수 있어요",
+    "dimensionMultipleMode": "복수 선택",
+    "dimensionMultipleModeDesc": "태그를 여러 개 고를 수 있어요",
+    "dimensionPreviewLabel": "미리보기",
+    "dimensionMultipleHint": "복수 선택",
+    "dimensionCreatingStatus": "생성 중...",
+    "createDimensionButton": "카테고리 만들기",
+    "dimensionCreateHint": "카테고리를 만든 뒤 그 안에 사용자 태그를 추가할 수 있어요.",
+    "addCustomOneLinerTitle": "한 줄 질문 추가",
+    "oneLinerQuestionLabel": "질문 내용",
+    "oneLinerQuestionPlaceholder": "예: 가장 좋아하는 클라이밍 영화는",
+    "oneLinerQuestionHint": "물음표가 자동으로 붙어요. 최대 50자",
+    "oneLinerFormatHintLabel": "답변 가이드",
+    "oneLinerFormatHintOptional": "(선택)",
+    "oneLinerFormatHintPlaceholder": "예: ＿＿＿ 때문에, 내 생각에는 ＿＿＿",
+    "oneLinerFormatHintHint": "답하는 사람이 어떻게 답하면 될지 알 수 있게 도와줘요",
+    "oneLinerExampleLabel": "예시 답변",
+    "oneLinerExampleOptional": "(선택)",
+    "oneLinerExamplePlaceholder": "예: Free Solo, 보고 나서 온몸이 불타올랐어요",
+    "oneLinerExampleHint": "답변할 때 참고할 예시예요",
+    "oneLinerPreviewLabel": "미리보기",
+    "oneLinerTip": "한 줄 질문은 짧고 재미있는 답변에 잘 어울려요. 깊이 나누고 싶다면 ‘깊은 이야기’를 이용해 보세요.",
+    "addOneLinerButton": "질문 추가",
+    "addCustomStoryTitle": "이야기 질문 추가",
+    "storyTitleLabel": "질문 제목",
+    "storyTitlePlaceholder": "예: 기억에 남는 클라이밍 경험이 있나요",
+    "storyTitleHint": "물음표가 자동으로 붙어요. 최대 50자",
+    "storySubtitleLabel": "질문 설명",
+    "storySubtitleOptional": "(선택)",
+    "storySubtitlePlaceholder": "예: 대단하지 않아도 괜찮아요. 나에게 의미 있으면 돼요",
+    "storySubtitleHint": "답하는 사람이 질문을 이해하는 데 도움이 돼요",
+    "storyCategoryLabel": "카테고리",
+    "storyPlaceholderLabel": "예시 첫 문장",
+    "storyPlaceholderOptional": "(선택)",
+    "storyPlaceholderPlaceholder": "예: 한번은...",
+    "storyPreviewLabel": "미리보기",
+    "storyUncategorized": "미분류",
+    "storyTip": "이야기 질문은 깊이 있게 나누는 내용에 잘 어울려요. 길게 써도 괜찮아요.",
+    "addStoryButton": "질문 추가",
+    "wizardStep1Title": "기본 정보",
+    "wizardStep1Subtitle": "클라이머 프로필 설정",
+    "wizardStep2Title": "나의 클라이밍 이야기",
+    "wizardStep2Subtitle": "이 부분이 프로필을 더 따뜻하게 만들어 줘요",
+    "wizardStep3Title": "버킷리스트",
+    "wizardStep3Subtitle": "클라이밍 세계에서 이루고 싶은 목표는 무엇인가요?",
+    "wizardSaveError": "저장에 실패했어요. 잠시 후 다시 시도해 주세요",
+    "wizardAvatarLabel": "프로필 사진",
+    "wizardAvatarOptional": "(선택)",
+    "wizardAvatarUploadButton": "사진 업로드",
+    "wizardAvatarUploadingButton": "업로드 중...",
+    "wizardAvatarUploadSuccess": "업로드 완료",
+    "wizardAvatarUploadSuccessDesc": "프로필 사진이 업데이트되었어요",
+    "wizardAvatarFormatError": "파일 형식 오류",
+    "wizardAvatarFormatErrorDesc": "JPG, PNG, WebP 또는 GIF 형식의 이미지를 업로드해 주세요",
+    "wizardAvatarUploadFailed": "업로드 실패",
+    "wizardNicknameLabel": "닉네임",
+    "wizardNicknamePlaceholder": "닉네임을 입력하세요",
+    "wizardPersonalTagLabel": "개인 태그",
+    "wizardPersonalTagOptional": "(선택)",
+    "wizardPersonalTagPlaceholder": "예: 프로 클라이머, 취미 클라이머, 클라이밍 강사",
+    "wizardPersonalTagHint": "클라이밍 세계에서 나의 정체성이나 위치를 한 줄로 표현해 보세요",
+    "wizardStartYearLabel": "클라이밍을 시작한 연도",
+    "wizardStartYearPlaceholder": "연도 선택",
+    "wizardFrequentLocationsLabel": "자주 가는 곳",
+    "wizardFrequentLocationsPlaceholder": "장소 입력",
+    "wizardFrequentLocationsButton": "추가",
+    "wizardRouteTypesLabel": "좋아하는 루트 유형",
+    "wizardStoryLabel": "나의 클라이밍 이야기",
+    "wizardBucketListLabel": "버킷리스트",
+    "wizardBucketListPlaceholder": "목표를 하나 입력하세요",
+    "wizardBucketListButton": "추가",
+    "wizardBucketListHint": "클라이밍 여정에서 이루고 싶은 것",
+    "wizardNextButton": "다음",
+    "wizardSavingButton": "저장 중...",
+    "wizardFinishButton": "완료",
+    "wizardSkipButton": "건너뛰기",
+    "wizardPrevButton": "이전",
+    "wizardCancelButton": "취소",
+    "storyPromptWelcome": "다시 오신 걸 환영해요, {name} 님!",
+    "storyPromptSubtitle": "오늘은 이 이야기를 해 볼까요?",
+    "storyPromptSaveError": "저장에 실패했어요. 잠시 후 다시 시도해 주세요",
+    "storyPromptCategoryProgress": "‘{category}’ {current}/{total}번째 문항",
+    "storyPromptOverallProgress": "이야기 {completed}/{total}개 완료 ({percentage}%)",
+    "storyPromptShowExamples": "다른 사람들은 어떻게 썼는지 보기",
+    "storyPromptExampleAuthor": "— 익명 클라이머",
+    "storyPromptSkip": "다음에 할게요",
+    "storyPromptShuffle": "다른 질문",
+    "storyPromptSave": "저장",
+    "storyPromptBadgeText": "오늘 이야기 하나 써 볼까요?",
+    "storyPromptBadgeCount": "작성할 문항 {count}개",
+    "bucketListProgress": "진행도",
+    "bucketListCollapseStory": "완료 이야기 접기",
+    "bucketListExpandStory": "완료 이야기 보기",
+    "bucketListCompletedDateLabel": "완료 날짜",
+    "bucketListCompletionStoryLabel": "완료 이야기",
+    "bucketListPsychologicalInsightsLabel": "마음가짐에 대한 깨달음",
+    "bucketListTechnicalInsightsLabel": "기술 공유",
+    "bucketListSectionEmpty": "아직 버킷리스트 항목이 없어요",
+    "bucketListActive": "{count}개 진행 중",
+    "bucketListCompleted": "{count}개 완료",
+    "bucketListFilterAll": "전체",
+    "bucketListFilterActive": "진행 중",
+    "bucketListFilterCompleted": "완료",
+    "bucketListNoItems": "필터 조건에 맞는 항목이 없어요",
+    "referenceAddToList": "내 리스트에 추가",
+    "referenceRemoveFromList": "내 리스트에서 삭제",
+    "referenceAdded": "추가됨",
+    "referenceAdd": "나도 할래요",
+    "referenceError": "작업 실패",
+    "referenceErrorDesc": "작업에 실패했어요. 잠시 후 다시 시도해 주세요",
+    "instagramHint": "Instagram 사용자 이름을 입력하세요 (@ 제외)",
+    "youtubeHint": "YouTube 채널 ID 또는 URL을 입력하세요",
+    "websiteHint": "개인 웹사이트 또는 블로그",
+    "footprintsSubtitle": "다녀온 클라이밍 장소와 여정을 기록해 보세요",
+    "wizardStep2Origin": "클라이밍과의 첫 만남",
+    "wizardStep2OriginHint": "처음 클라이밍을 접했던 순간을 떠올려 보세요. 무엇이 계속하고 싶게 만들었나요?",
+    "wizardStep2OriginPlaceholder": "그해 어느 날, 처음으로 클라이밍장에 들어섰는데...",
+    "wizardStep2Meaning": "당신에게 클라이밍이란",
+    "wizardStep2MeaningHint": "클라이밍은 당신의 삶에서 어떤 역할을 하나요? 무엇을 가져다주었나요?",
+    "wizardStep2MeaningPlaceholder": "나에게 클라이밍이란...",
+    "wizardStep2Advice": "클라이밍을 막 시작한 나에게",
+    "wizardStep2AdviceHint": "처음으로 돌아갈 수 있다면 자신에게 어떤 말을 해 주고 싶나요?",
+    "wizardStep2AdvicePlaceholder": "그때로 돌아갈 수 있다면 이렇게 말하고 싶어요...",
+    "advancedStoryFilled": "이야기 {completed}/{total}개 작성 · {percentage}%",
+    "advancedStoryCharCount": "자",
+    "advancedStoryClickToEdit": "클릭해서 편집",
+    "advancedStoryClickToFill": "클릭해서 작성 시작",
+    "advancedStoryUnfilled": "작성하지 않은 이야기",
+    "wizardAvatarUploadFailedMsg": "업로드 실패",
+    "wizardAvatarUploadErrorDesc": "프로필 사진 업로드 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요",
+    "advancedStoryUnfilledCount": "({count}문항)",
+    "bucketListCategoryOutdoor": "자연 암장 등반",
+    "bucketListCategoryIndoor": "실내 클라이밍",
+    "bucketListCategoryBouldering": "볼더링",
+    "bucketListCategorySport": "스포츠 클라이밍",
+    "bucketListCategoryTrad": "트래드 클라이밍",
+    "bucketListCategoryAlpine": "알파인 클라이밍",
+    "bucketListCategoryTraining": "훈련 목표",
+    "bucketListCategoryTravel": "클라이밍 여행",
+    "bucketListCategoryOther": "기타",
+    "storyPromptPlaceholder": "이야기를 들려주세요...",
+    "routeTypes": {
+      "bouldering": "볼더링",
+      "sport": "스포츠 클라이밍",
+      "topRope": "톱로프",
+      "speed": "스피드 클라이밍",
+      "trad": "트래드 클라이밍",
+      "slab": "슬랩",
+      "vertical": "수직벽",
+      "overhang": "오버행",
+      "roof": "루프",
+      "crack": "크랙",
+      "arete": "아레트",
+      "face": "페이스",
+      "chimney": "침니",
+      "dynamic": "다이내믹 루트",
+      "parkour": "파쿠르 스타일",
+      "coordination": "코디네이션",
+      "static": "스태틱",
+      "technical": "테크니컬",
+      "power": "파워형",
+      "endurance": "지구력형"
+    },
+    "storyCategoryMeta": {
+      "growth": {
+        "label": "성장 기록",
+        "description": "나의 클라이밍 여정"
+      },
+      "psychology": {
+        "label": "심리적 측면",
+        "description": "클라이밍 중 느끼는 마음"
+      },
+      "community": {
+        "label": "커뮤니티와의 연결",
+        "description": "클라이밍 친구들과의 이야기"
+      },
+      "practical": {
+        "label": "실전 경험",
+        "description": "장비, 훈련, 기술"
+      },
+      "dreams": {
+        "label": "꿈과 목표",
+        "description": "앞으로의 클라이밍 계획"
+      },
+      "life": {
+        "label": "삶과의 연결",
+        "description": "클라이밍과 일상"
+      }
+    },
+    "promptExamples": {
+      "memorable_moment": "롱동에서 노을 아래 완등했을 때, 온몸이 주황빛에 감싸였어요. 그 순간 그동안의 연습이 모두 보람 있다고 느꼈어요.",
+      "biggest_challenge": "손가락 건초염 때문에 반년 동안 쉰 적이 있어요. 그 시간 동안 인내심을 배웠고, 오를 수 있는 하루하루를 더 소중히 여기게 됐어요.",
+      "funny_moment": "한번은 루트 중간에 바지가 찢어져서 어쩔 수 없이 끝까지 올랐어요. 내려와서 보니 뒤에 있던 사람들이 다 몰래 웃고 있더라고요.",
+      "fear_management": "추락이 무서울 때마다 심호흡을 세 번 하고, 로프가 나를 잡아 줄 거라고 되뇐 다음 다음 동작에 집중해요.",
+      "favorite_spot": "북부의 T-UP을 가장 추천해요. 루트 세팅이 창의적이고 분위기도 좋아서, 제가 볼더링에 빠지게 된 곳이에요.",
+      "climbing_mentor": "제 코치는 늘 ‘천천히 하는 게 더 빠르다’고 말해요. 이 말이 클라이밍뿐 아니라 조급했던 제 성격까지 바꿔 놓았어요.",
+      "life_outside_climbing": "클라이밍 말고도 사진 찍는 걸 정말 좋아해요. 자주 카메라를 들고 자연 암장에 가서 클라이밍 친구들의 집중한 표정을 담아요."
+    },
+    "promptExampleDefault": "멋진 클라이밍 이야기예요...",
+    "defaultUserName": "당신",
+    "loadBiographyFailed": "클라이머 프로필을 불러오지 못했어요",
+    "saveFailed": "저장 실패",
+    "saveTimeout": "저장 시간이 초과됐어요. 잠시 후 다시 시도해 주세요",
+    "saveFailedRetry": "저장에 실패했어요. 잠시 후 다시 시도해 주세요",
+    "publishFailed": "게시 실패",
+    "loginToEdit": "클라이머 프로필을 편집하려면 먼저 로그인해 주세요",
+    "reload": "새로고침",
+    "autoSaveTimeout": "저장 시간이 초과되어 자동 재시도를 멈췄어요. 잠시 후 다시 시도해 주세요",
+    "uploadSuccess": "업로드 완료",
+    "avatarUpdated": "프로필 사진이 업데이트되었어요",
+    "coverUpdated": "커버 이미지가 업데이트되었어요",
+    "uploadFailed": "업로드 실패",
+    "retryLater": "잠시 후 다시 시도해 주세요"
+  },
+  "BiographyQuestions": {
+    "oneliner_climbing_origin": "클라이밍과의 첫 만남",
+    "oneliner_climbing_meaning": "당신에게 클라이밍이란?",
+    "oneliner_advice_to_self": "클라이밍을 막 시작한 나에게",
+    "oneliner_best_moment": "클라이밍이 가장 짜릿한 순간은?",
+    "oneliner_favorite_place": "가장 좋아하는 클라이밍 장소는?",
+    "oneliner_current_goal": "지금의 작은 클라이밍 목표는?",
+    "oneliner_climbing_takeaway": "클라이밍이 가르쳐 준 한 가지는?",
+    "oneliner_climbing_style_desc": "나의 클라이밍 스타일을 한마디로 표현하면?",
+    "oneliner_life_outside": "클라이밍 밖에서의 나는 누구인가요?",
+    "oneliner_bucket_list": "클라이밍 버킷리스트에는 무엇이 있나요?",
+    "story_memorable_moment": "지금까지 기억에 남는 등반이 있나요?",
+    "story_biggest_challenge": "벽에 부딪혔던 적이 있나요?",
+    "story_breakthrough_story": "최근에 스스로 늘었다고 느낀 순간이 있나요?",
+    "story_first_outdoor": "처음 자연 암장에서 등반했던 때를 기억하나요?",
+    "story_first_grade": "특히 성취감을 느꼈던 루트가 있나요?",
+    "story_frustrating_climb": "크게 좌절했던 경험이 있나요? 그 후 어떻게 이겨냈나요?",
+    "story_fear_management": "높은 곳이나 추락이 무섭나요? 어떻게 마주하나요?",
+    "story_climbing_lesson": "클라이밍을 통해 배운 것이 있나요?",
+    "story_failure_perspective": "완등하지 못할 때는 어떤 생각을 하나요?",
+    "story_flow_moment": "시간 가는 줄 모르고 오른 적이 있나요?",
+    "story_life_balance": "클라이밍과 다른 생활을 어떻게 조율하나요?",
+    "story_unexpected_gain": "클라이밍이 뜻밖에 가져다준 것이 있나요?",
+    "story_climbing_mentor": "고마운 사람이 있나요?",
+    "story_climbing_partner": "고정 클라이밍 파트너가 있나요? 어떤 이야기가 있나요?",
+    "story_funny_moment": "웃기거나 민망했던 경험이 있나요?",
+    "story_favorite_spot": "가장 자주 가거나 추천하는 곳은 어디인가요? 이유는요?",
+    "story_advice_to_group": "초보자(또는 특정 그룹)에게 하고 싶은 말이 있나요?",
+    "story_climbing_space": "특별히 의미 있는 클라이밍장이나 장소가 있나요?",
+    "story_injury_recovery": "다친 적이 있나요? 어떻게 회복했나요?",
+    "story_memorable_route": "공유하고 싶은 루트나 경험이 있나요?",
+    "story_training_method": "평소에 어떻게 연습하나요? 작은 습관이 있나요?",
+    "story_effective_practice": "특히 효과가 있었던 연습 방법이 있나요?",
+    "story_technique_tip": "배워 둔 실용적인 기술이 있나요?",
+    "story_gear_choice": "장비에 대한 노하우가 있나요?",
+    "story_dream_climb": "어디든 갈 수 있다면 어디서 오르고 싶나요?",
+    "story_climbing_trip": "기억에 남는 클라이밍 여행이 있나요?",
+    "story_bucket_list_story": "이뤄 본 클라이밍 목표가 있나요? 어땠나요?",
+    "story_climbing_goal": "요즘 이루고 싶은 작은 목표가 있나요?",
+    "story_climbing_style": "어떤 루트나 스타일을 가장 좋아하나요?",
+    "story_climbing_inspiration": "영감을 준 사람, 영상, 이야기가 있나요?",
+    "story_life_outside_climbing": "클라이밍 말고 또 빠져 있는 것이 있나요?",
+    "category_sys_cat_growth": "성장과 돌파",
+    "category_sys_cat_psychology": "마음과 철학",
+    "category_sys_cat_community": "커뮤니티와 연결",
+    "category_sys_cat_practical": "실용 공유",
+    "category_sys_cat_dreams": "꿈과 탐험",
+    "category_sys_cat_life": "삶과의 조화",
+    "category_custom": "이야기",
+    "category_uncategorized": "이야기"
+  },
+  "BiographyStories": {
+    "categories": {
+      "growth": {
+        "name": "성장과 돌파",
+        "description": "클라이밍 여정의 중요한 순간을 기록해요"
+      },
+      "psychology": {
+        "name": "마음과 철학",
+        "description": "클라이밍이 가져온 내면의 변화를 탐구해요"
+      },
+      "community": {
+        "name": "커뮤니티와 연결",
+        "description": "클라이밍 친구들과의 이야기를 나눠요"
+      },
+      "practical": {
+        "name": "실용 공유",
+        "description": "실용적인 경험과 기술을 전해요"
+      },
+      "dreams": {
+        "name": "꿈과 탐험",
+        "description": "클라이밍의 꿈을 그려 봐요"
+      },
+      "life": {
+        "name": "삶과의 조화",
+        "description": "클라이밍 밖의 나"
+      }
+    },
+    "questions": {
+      "climbing_origin": {
+        "title": "클라이밍과의 첫 만남",
+        "subtitle": "처음 클라이밍을 접했던 순간을 떠올려 보세요. 무엇이 계속하고 싶게 만들었나요?",
+        "placeholder": "그해 어느 날, 처음으로 클라이밍장에 들어섰는데..."
+      },
+      "climbing_meaning": {
+        "title": "당신에게 클라이밍이란",
+        "subtitle": "클라이밍은 당신의 삶에서 어떤 역할을 하나요? 무엇을 가져다주었나요?",
+        "placeholder": "나에게 클라이밍이란..."
+      },
+      "advice_to_self": {
+        "title": "클라이밍을 막 시작한 나에게",
+        "subtitle": "처음으로 돌아갈 수 있다면 자신에게 어떤 말을 해 주고 싶나요?",
+        "placeholder": "그때로 돌아갈 수 있다면 이렇게 말하고 싶어요..."
+      },
+      "memorable_moment": {
+        "title": "가장 잊지 못할 등반 경험",
+        "subtitle": "어떤 한순간이어도, 한 번의 등반 전체여도 좋아요. 가장 마음을 움직인 부분에 집중해 보세요",
+        "placeholder": "그 등반은 영원히 잊지 못할 거예요..."
+      },
+      "biggest_challenge": {
+        "title": "가장 큰 도전과 그것을 마주한 방법",
+        "subtitle": "구체적인 도전(부상, 정체기, 두려움 등)과 어떻게 대처했는지 적어 보세요",
+        "placeholder": "제가 겪은 가장 큰 도전은..."
+      },
+      "breakthrough_story": {
+        "title": "가장 큰 돌파의 순간",
+        "subtitle": "그레이드 돌파, 심리적 돌파, 기술적 돌파 등",
+        "placeholder": "그 돌파를 통해 깨달은 건..."
+      },
+      "first_outdoor": {
+        "title": "첫 자연 암장 등반 경험",
+        "subtitle": "처음 실내에서 자연 암장으로 나갔을 때의 경험, 느낌, 얻은 것",
+        "placeholder": "처음 자연 암장에서 등반했을 때, 기억나는 건..."
+      },
+      "first_grade": {
+        "title": "어떤 그레이드를 처음 완등했을 때의 느낌",
+        "subtitle": "나에게 의미 있는 그레이드(예: 5.11a, V4)를 골라 과정을 공유해 보세요",
+        "placeholder": "그 그레이드를 처음 완등했을 때..."
+      },
+      "frustrating_climb": {
+        "title": "가장 좌절했던 등반 경험",
+        "subtitle": "실패, 포기, 특히 힘들었던 경험과 그것을 어떻게 마주했는지",
+        "placeholder": "그 좌절을 통해 배운 건..."
+      },
+      "fear_management": {
+        "title": "클라이밍의 두려움을 극복하는 방법",
+        "subtitle": "추락, 높이, 실패 등에 대한 두려움을 이겨낸 구체적인 방법을 공유해 보세요",
+        "placeholder": "두려움을 마주할 때, 저는..."
+      },
+      "climbing_lesson": {
+        "title": "클라이밍이 가르쳐 준 가장 중요한 한 가지",
+        "subtitle": "실패, 끈기, 집중, 신뢰 등에 대한 깨달음이면 무엇이든 좋아요",
+        "placeholder": "클라이밍이 가르쳐 준 가장 중요한 건..."
+      },
+      "failure_perspective": {
+        "title": "클라이밍이 실패를 바라보는 시각을 어떻게 바꿨나요",
+        "subtitle": "클라이밍 경험이 실패를 대하는 태도에 어떤 영향을 줬는지",
+        "placeholder": "클라이밍은 제가 실패를 바라보는 방식을 바꿨어요..."
+      },
+      "flow_moment": {
+        "title": "벽 위에서의 몰입의 순간",
+        "subtitle": "완전히 집중하고 나를 잊었던 등반 경험을 적어 보세요",
+        "placeholder": "그 몰입의 느낌은..."
+      },
+      "life_balance": {
+        "title": "클라이밍과 삶의 균형",
+        "subtitle": "일, 가족, 클라이밍 사이에서 어떻게 균형을 잡나요",
+        "placeholder": "삶과 클라이밍의 균형을 잡는 제 방식은..."
+      },
+      "unexpected_gain": {
+        "title": "클라이밍이 가져다준 뜻밖의 선물",
+        "subtitle": "처음엔 예상하지 못했지만 클라이밍 덕분에 얻은 것",
+        "placeholder": "클라이밍이 이런 것까지 가져다줄 줄은 몰랐어요..."
+      },
+      "climbing_mentor": {
+        "title": "클라이밍 여정의 은인",
+        "subtitle": "코치, 클라이밍 친구, 가족, 또는 영상 속 클라이머라도 좋아요",
+        "placeholder": "제 클라이밍 여정에는 한 사람이 있어요..."
+      },
+      "climbing_partner": {
+        "title": "가장 좋아하는 클라이밍 파트너와의 이야기",
+        "subtitle": "특별한 클라이밍 친구와 함께한 이야기를 공유해 보세요",
+        "placeholder": "제 로프 파트너와 저는..."
+      },
+      "funny_moment": {
+        "title": "클라이밍하다 가장 민망하거나 웃겼던 순간",
+        "subtitle": "모두가 웃을 수 있는 가볍고 재미있는 경험",
+        "placeholder": "정말 민망했던 적이 한 번 있는데..."
+      },
+      "favorite_spot": {
+        "title": "가장 추천하는 클라이밍 장소와 이유",
+        "subtitle": "실내든 자연 암장이든 좋아요. 왜 추천하는지 알려 주세요",
+        "placeholder": "제가 가장 추천하는 클라이밍 장소는..."
+      },
+      "advice_to_group": {
+        "title": "특정 그룹에게 하고 싶은 말",
+        "subtitle": "여성, 초보자, 시니어, 어린이 등 특정 그룹을 위한 조언",
+        "placeholder": "...에게 하고 싶은 말은..."
+      },
+      "climbing_space": {
+        "title": "가장 잊지 못할 클라이밍장이나 클라이밍 공간",
+        "subtitle": "나에게 특별한 의미가 있는 클라이밍 장소",
+        "placeholder": "저에게 가장 특별한 클라이밍 공간은..."
+      },
+      "injury_recovery": {
+        "title": "부상 경험과 그로부터 배운 것",
+        "subtitle": "구체적인 부상 경험, 회복 과정, 그리고 그 경험이 준 깨달음과 영감을 적어 보세요",
+        "placeholder": "그 부상을 통해 배운 건..."
+      },
+      "memorable_route": {
+        "title": "가장 공유하고 싶은 등반 경험",
+        "subtitle": "어떤 루트나 자연 암장 등반이어도 좋아요. 과정, 기술, 느낀 점을 공유해 보세요",
+        "placeholder": "이 루트에서 가장 공유하고 싶은 건..."
+      },
+      "training_method": {
+        "title": "나의 훈련 방식과 노하우",
+        "subtitle": "훈련 내용, 빈도, 느낀 점을 공유해 보세요",
+        "placeholder": "제 훈련 방식은..."
+      },
+      "effective_practice": {
+        "title": "가장 효과적이었던 연습 방법",
+        "subtitle": "실력 향상에 특히 도움이 된 연습",
+        "placeholder": "이 연습 방법이 특히 효과적이었어요..."
+      },
+      "technique_tip": {
+        "title": "큰 도움이 된 기술 하나",
+        "subtitle": "어떤 기술에 대한 깨달음이나 요령(풋워크, 무게중심 등)",
+        "placeholder": "이 기술이 정말 도움이 됐어요..."
+      },
+      "gear_choice": {
+        "title": "클라이밍 장비 선택 노하우",
+        "subtitle": "암벽화, 초크백, 빌레이 기구 등 장비를 고른 경험",
+        "placeholder": "장비 선택에 관한 제 경험은..."
+      },
+      "dream_climb": {
+        "title": "꿈의 등반",
+        "subtitle": "국내외 어디든 좋아요. 그 장소나 루트가 왜 끌리는지 알려 주세요",
+        "placeholder": "제가 꿈꾸는 등반은..."
+      },
+      "climbing_trip": {
+        "title": "특별했던 클라이밍 여행",
+        "subtitle": "국내외 클라이밍 여행의 경험과 얻은 것",
+        "placeholder": "그 클라이밍 여행은..."
+      },
+      "bucket_list_story": {
+        "title": "버킷리스트 목표를 이룬 이야기",
+        "subtitle": "이뤄 낸 과정을 자세히 적어 보세요 (버킷리스트 완료 이야기와 함께 보면 좋아요)",
+        "placeholder": "이 목표를 이뤘을 때..."
+      },
+      "climbing_goal": {
+        "title": "지금 가장 이루고 싶은 클라이밍 목표",
+        "subtitle": "지금 노력하고 있는 목표와 진행 상황",
+        "placeholder": "지금 가장 이루고 싶은 목표는..."
+      },
+      "climbing_style": {
+        "title": "가장 끌리는 클라이밍 스타일",
+        "subtitle": "볼더링, 리드 클라이밍, 크랙, 루프 등 왜 끌리는지",
+        "placeholder": "가장 끌리는 클라이밍 스타일은..."
+      },
+      "climbing_inspiration": {
+        "title": "영감을 준 클라이머나 영상",
+        "subtitle": "어떤 클라이머, 영상, 책이 준 영감",
+        "placeholder": "가장 깊은 영감을 준 건..."
+      },
+      "life_outside_climbing": {
+        "title": "클라이밍 말고도 빠져 있는 것",
+        "subtitle": "열정을 쏟는 다른 취미나 활동",
+        "placeholder": "클라이밍 말고도 저는...을 사랑해요"
+      }
+    }
+  },
+  "BiographyTags": {
+    "dimensions": {
+      "sys_style_cult": {
+        "name": "스타일 교단",
+        "description": "당신은 어느 교단 소속인가요?"
+      },
+      "sys_injury_badge": {
+        "name": "부상 훈장",
+        "description": "클라이밍 여정의 전적"
+      },
+      "sys_shoe_faction": {
+        "name": "암벽화 문파",
+        "description": "나의 암벽화 신앙"
+      },
+      "sys_time_type": {
+        "name": "시간대 유형",
+        "description": "언제 오르나요?"
+      },
+      "sys_lifestyle": {
+        "name": "라이프스타일",
+        "description": "클라이밍과 삶의 균형"
+      },
+      "sys_climbing_music": {
+        "name": "클라이밍 BGM",
+        "description": "오를 때 뭘 들어요?"
+      },
+      "sys_failure_response": {
+        "name": "실패를 대하는 자세",
+        "description": "완등하지 못할 때는?"
+      },
+      "sys_social_type": {
+        "name": "소셜 유형",
+        "description": "나의 클라이밍 소셜 스타일"
+      },
+      "sys_chalk_habit": {
+        "name": "초크 습관",
+        "description": "초크를 대하는 태도"
+      },
+      "sys_training_approach": {
+        "name": "훈련 성향",
+        "description": "어떻게 강해지나요?"
+      },
+      "sys_local_identity": {
+        "name": "로컬 정체성",
+        "description": "나의 클라이밍 구역"
+      }
+    },
+    "options": {
+      "sys_style_cult_crack": {
+        "label": "#크랙교",
+        "description": "크랙에 재밍하는 쾌감은 대체 불가"
+      },
+      "sys_style_cult_slab": {
+        "label": "#Slab교",
+        "description": "균형이 곧 예술"
+      },
+      "sys_style_cult_overhang": {
+        "label": "#오버행교",
+        "description": "거꾸로 매달리지 않으면 오를 맛이 안 나요"
+      },
+      "sys_style_cult_dyno": {
+        "label": "#Dyno교",
+        "description": "날 수 있으면 천천히 갈 필요 없죠"
+      },
+      "sys_style_cult_crimp": {
+        "label": "#Crimp교",
+        "description": "홀드는 작을수록 좋아"
+      },
+      "sys_style_cult_jug": {
+        "label": "#저그교",
+        "description": "jug가 나의 신앙"
+      },
+      "sys_style_cult_all": {
+        "label": "#다오름교",
+        "description": "가리지 않아요"
+      },
+      "sys_injury_badge_a2": {
+        "label": "#A2풀리생존자",
+        "description": "손가락 풀리 부상"
+      },
+      "sys_injury_badge_trigger_finger": {
+        "label": "#방아쇠손가락",
+        "description": "건초염"
+      },
+      "sys_injury_badge_tfcc": {
+        "label": "#손목TFCC",
+        "description": "삼각섬유연골 손상"
+      },
+      "sys_injury_badge_tennis_elbow": {
+        "label": "#테니스엘보",
+        "description": "외측상과염"
+      },
+      "sys_injury_badge_golf_elbow": {
+        "label": "#골프엘보",
+        "description": "내측상과염"
+      },
+      "sys_injury_badge_impingement": {
+        "label": "#어깨충돌",
+        "description": "어깨충돌증후군"
+      },
+      "sys_injury_badge_rotator_cuff": {
+        "label": "#회전근개파열",
+        "description": "어깨 회전근개 손상"
+      },
+      "sys_injury_badge_back": {
+        "label": "#허리통증",
+        "description": "요추 관련"
+      },
+      "sys_injury_badge_knee": {
+        "label": "#무릎물참",
+        "description": "무릎 관절 문제"
+      },
+      "sys_injury_badge_ankle": {
+        "label": "#발목염좌",
+        "description": "착지 부상"
+      },
+      "sys_injury_badge_neck": {
+        "label": "#뻐근한목",
+        "description": "목 불편함"
+      },
+      "sys_injury_badge_skin": {
+        "label": "#손바닥훈장",
+        "description": "손바닥 까짐/찢어짐"
+      },
+      "sys_injury_badge_none": {
+        "label": "#현재무부상",
+        "description": "이 상태를 소중히"
+      },
+      "sys_injury_badge_rehab": {
+        "label": "#영원한재활",
+        "description": "휴식도 훈련이에요"
+      },
+      "sys_shoe_faction_lasportiva": {
+        "label": "#LaSportiva당",
+        "description": "Solution이 신앙"
+      },
+      "sys_shoe_faction_scarpa": {
+        "label": "#Scarpa파",
+        "description": "Instinct 신어 보면 못 돌아가요"
+      },
+      "sys_shoe_faction_evolv": {
+        "label": "#Evolv교",
+        "description": "미국 디자인이 내 발을 알아요"
+      },
+      "sys_shoe_faction_unparallel": {
+        "label": "#UnParallel신흥세력",
+        "description": "마이너하지만 편해요"
+      },
+      "sys_shoe_faction_many": {
+        "label": "#암벽화는많을수록좋다",
+        "description": "루트마다 다른 신발"
+      },
+      "sys_shoe_faction_one": {
+        "label": "#한켤레로닳을때까지",
+        "description": "성능보다 정이 중요해요"
+      },
+      "sys_shoe_faction_rental": {
+        "label": "#대여화로도충분",
+        "description": "신발은 중요하지 않아요"
+      },
+      "sys_time_type_morning": {
+        "label": "#아침형클라이머",
+        "description": "아침엔 클라이밍장에 사람이 적어서 쾌적해요"
+      },
+      "sys_time_type_night": {
+        "label": "#올빼미클라이머",
+        "description": "퇴근 후 클라이밍장 타임"
+      },
+      "sys_time_type_weekend": {
+        "label": "#주말전사",
+        "description": "평일엔 출근, 주말엔 폭발"
+      },
+      "sys_time_type_lunch": {
+        "label": "#점심시간어택커",
+        "description": "점심에 몰래 한 판"
+      },
+      "sys_time_type_whenever": {
+        "label": "#시간날때마다",
+        "description": "불규칙하지만 기회는 놓치지 않아요"
+      },
+      "sys_time_type_fulltime": {
+        "label": "#풀타임클라이머",
+        "description": "매일이 클라이밍 데이"
+      },
+      "sys_lifestyle_dirtbag": {
+        "label": "#Dirtbag정신",
+        "description": "오를 수만 있다면 차에서도 자요"
+      },
+      "sys_lifestyle_workbag": {
+        "label": "#Workbag",
+        "description": "일은 하지만 마음은 벽 위에"
+      },
+      "sys_lifestyle_weekend": {
+        "label": "#주말탈출",
+        "description": "평일엔 직장인, 주말엔 야생인"
+      },
+      "sys_lifestyle_gym": {
+        "label": "#클라이밍장주민",
+        "description": "실내만으로도 충분히 만족해요"
+      },
+      "sys_lifestyle_travel": {
+        "label": "#여행클라이밍파",
+        "description": "어딜 가든 암장부터 찾아요"
+      },
+      "sys_lifestyle_local": {
+        "label": "#가까운곳이최고",
+        "description": "집 근처 클라이밍장이 최고"
+      },
+      "sys_climbing_music_none": {
+        "label": "#음악안듣는파",
+        "description": "동작에 집중해서 느껴야 해요"
+      },
+      "sys_climbing_music_electronic": {
+        "label": "#일렉트로닉Techno",
+        "description": "리듬이 몸을 움직여요"
+      },
+      "sys_climbing_music_hiphop": {
+        "label": "#힙합랩",
+        "description": "Wu-Tang이 힘을 줘요"
+      },
+      "sys_climbing_music_rock": {
+        "label": "#록메탈",
+        "description": "폭발력의 원천"
+      },
+      "sys_climbing_music_lofi": {
+        "label": "#Lofi힐링",
+        "description": "chill해야 잘 올라가요"
+      },
+      "sys_climbing_music_podcast": {
+        "label": "#Podcast파",
+        "description": "들으면서 오르기"
+      },
+      "sys_climbing_music_gym": {
+        "label": "#클라이밍장BGM",
+        "description": "딱히 생각 없어요"
+      },
+      "sys_failure_response_retry": {
+        "label": "#한번만더",
+        "description": "오늘은 꼭 보낸다"
+      },
+      "sys_failure_response_rest": {
+        "label": "#쉬고내일다시",
+        "description": "무리하지 않아요"
+      },
+      "sys_failure_response_switch": {
+        "label": "#다른루트로",
+        "description": "이건 나랑 안 맞아"
+      },
+      "sys_failure_response_watch": {
+        "label": "#남들어떻게하나관찰",
+        "description": "beta 몰래 배우기"
+      },
+      "sys_failure_response_video": {
+        "label": "#영상분석",
+        "description": "과학파"
+      },
+      "sys_failure_response_ask": {
+        "label": "#물어보기",
+        "description": "고수에게 조언 구하기"
+      },
+      "sys_social_type_solo": {
+        "label": "#솔로클라이머",
+        "description": "혼자서도 잘 올라요"
+      },
+      "sys_social_type_partner": {
+        "label": "#고정로프파트너",
+        "description": "든든한 파트너가 있어요"
+      },
+      "sys_social_type_organizer": {
+        "label": "#모임장",
+        "description": "사람 많을수록 즐거워"
+      },
+      "sys_social_type_shy": {
+        "label": "#낯가리지만친구는원해요",
+        "description": "조용히 관찰 중"
+      },
+      "sys_social_type_talkative": {
+        "label": "#수다쟁이",
+        "description": "오르면서 수다"
+      },
+      "sys_social_type_quiet": {
+        "label": "#조용한집중파",
+        "description": "말수가 적어요"
+      },
+      "sys_chalk_habit_heavy": {
+        "label": "#초크폭격",
+        "description": "아끼는 거 없어요"
+      },
+      "sys_chalk_habit_moderate": {
+        "label": "#적당히만",
+        "description": "환경도 생각해요"
+      },
+      "sys_chalk_habit_liquid": {
+        "label": "#리퀴드초크파",
+        "description": "덜 날려요"
+      },
+      "sys_chalk_habit_minimal": {
+        "label": "#초크거의안씀",
+        "description": "손에 땀이 별로 안 나요"
+      },
+      "sys_chalk_habit_stalling": {
+        "label": "#초크질은시간끌기",
+        "description": "사실 crux를 피하는 중"
+      },
+      "sys_training_approach_climb": {
+        "label": "#일단오르기",
+        "description": "많이 오르면 늘어요"
+      },
+      "sys_training_approach_hangboard": {
+        "label": "#행보드신도",
+        "description": "Hangboard가 일상"
+      },
+      "sys_training_approach_campus": {
+        "label": "#CampusBoard파",
+        "description": "폭발력이 최우선"
+      },
+      "sys_training_approach_core": {
+        "label": "#코어훈련광",
+        "description": "몸의 텐션이 중요해요"
+      },
+      "sys_training_approach_zen": {
+        "label": "#느긋한성장",
+        "description": "오르기만 하면 돼요, 욕심 없이"
+      },
+      "sys_training_approach_planned": {
+        "label": "#계획적훈련",
+        "description": "주기화, 기록, 분석"
+      },
+      "sys_training_approach_youtube": {
+        "label": "#YouTube연구원",
+        "description": "오르는 것보다 영상 보는 게 더 많아요"
+      },
+      "sys_local_identity_longdong": {
+        "label": "#롱동신도",
+        "description": "주말마다 성지순례"
+      },
+      "sys_local_identity_limestone": {
+        "label": "#석회암러버",
+        "description": "자연 암벽의 매력"
+      },
+      "sys_local_identity_indoor": {
+        "label": "#실내만파",
+        "description": "에어컨과 매트가 있으니까"
+      },
+      "sys_local_identity_anywhere": {
+        "label": "#어디서든오름",
+        "description": "장소 안 가려요"
+      },
+      "sys_local_identity_gym": {
+        "label": "#클라이밍장단골",
+        "description": "동적 태그, 홈 클라이밍장을 표시해요"
+      }
+    },
+    "templates": {
+      "sys_local_identity_gym": "#{value}단골"
+    }
+  }
+}

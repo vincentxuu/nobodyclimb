@@ -10,6 +10,17 @@
   If we ever want to remove these styles, we need to add an explicit border
   color utility to any element that depends on these defaults.
 */
+/* 依語系切換字型：Noto Sans TC 沒有韓文字形，簡中、日文的漢字字形也不同 */
+html:lang(zh-CN) {
+  --font-locale: "Noto Sans SC";
+}
+html:lang(ja) {
+  --font-locale: "Noto Sans JP";
+}
+html:lang(ko) {
+  --font-locale: "Noto Sans KR";
+}
+
 @layer base {
   *,
   ::after,
@@ -89,6 +100,8 @@
 @layer base {
   :root {
     --font-noto-sans-tc: "Noto Sans TC", sans-serif;
+    /* 各語系優先使用的字型；字型檔由 [locale]/layout.tsx 依語系載入 */
+    --font-locale: "Noto Sans TC";
     --font-allerta-stencil: "Allerta Stencil", monospace;
 
     /* 導航欄高度 */

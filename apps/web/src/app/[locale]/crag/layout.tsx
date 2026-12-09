@@ -2,12 +2,18 @@ import type { Metadata } from 'next'
 import { getTranslations } from 'next-intl/server'
 import { RouteMessages } from '@/i18n/route-messages'
 import { SITE_NAME, SITE_URL } from '@/lib/constants'
+import { buildLocalizedAlternates, buildLocalizedUrl } from '@/lib/i18n-metadata'
 
 // 台灣主要岩場（集中管理，方便新增或修改）；名稱與說明在訊息檔 CragPage.featured
 const FEATURED_CRAG_SLUGS = ['longdong', 'kenting', 'guanziling', 'defulan', 'shoushan'] as const
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('CragPage')
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>
+}): Promise<Metadata> {
+  const { locale } = await params
+  const t = await getTranslations({ locale, namespace: 'CragPage' })
 
   return {
     title: t('title'),
@@ -17,12 +23,10 @@ export async function generateMetadata(): Promise<Metadata> {
       title: t('layoutOgTitle'),
       description: t('layoutOgDescription'),
       type: 'website',
-      url: `${SITE_URL}/crag`,
+      url: buildLocalizedUrl(locale, '/crag'),
       siteName: SITE_NAME,
     },
-    alternates: {
-      canonical: `${SITE_URL}/crag`,
-    },
+    alternates: buildLocalizedAlternates(locale, '/crag'),
   }
 }
 

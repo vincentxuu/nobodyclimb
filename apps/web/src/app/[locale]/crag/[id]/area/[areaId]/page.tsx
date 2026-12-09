@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server'
 import { fetchCragAreas, fetchCragById } from '@/lib/api/server-fetch'
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/constants'
 import { loadCragOverlays, localizeAreaDescription } from '@/lib/data-i18n'
+import { buildLocalizedAlternates, buildLocalizedUrl } from '@/lib/i18n-metadata'
 import AreaDetailClient from './AreaDetailClient'
 
 // 強制動態渲染，確保在 runtime 取得正確的 API URL
@@ -65,7 +66,7 @@ export async function generateMetadata({
       title: `${title} | ${SITE_NAME}`,
       description,
       type: 'website',
-      url: `${SITE_URL}/crag/${id}/area/${areaId}`,
+      url: buildLocalizedUrl(locale, `/crag/${id}/area/${areaId}`),
       images: [
         {
           url: `${SITE_URL}${OG_IMAGE}`,
@@ -81,9 +82,7 @@ export async function generateMetadata({
       description,
       images: [`${SITE_URL}${OG_IMAGE}`],
     },
-    alternates: {
-      canonical: `${SITE_URL}/crag/${id}/area/${areaId}`,
-    },
+    alternates: buildLocalizedAlternates(locale, `/crag/${id}/area/${areaId}`),
   }
 }
 

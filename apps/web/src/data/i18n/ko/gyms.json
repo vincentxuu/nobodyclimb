@@ -1,0 +1,630 @@
+{
+  "gyms": {
+    "tup-zhonghe": {
+      "description": {
+        "zh": "原岩攀岩館中和店是台灣最大的室內攀岩館之一，提供專業的上攀服務。場地設施完善，有專業教練團隊提供各種課程。",
+        "text": "T-UP Climbing Gym 중허점은 대만 최대 규모의 실내 클라이밍장 중 하나로, 전문적인 리드 클라이밍 서비스를 제공해요. 시설이 잘 갖춰져 있고 전문 강사진이 다양한 강습을 운영해요."
+      },
+      "notes": {
+        "zh": "上攀需具備確保證照或完成場館基礎課程。",
+        "text": "리드 클라이밍을 하려면 빌레이 자격증이 있거나 클라이밍장 기초 강습을 수료해야 해요."
+      },
+      "mrt": {
+        "zh": "環狀線捷運中原站步行約5分鐘",
+        "text": "MRT 순환선 Zhongyuan역에서 도보 약 5분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "tup-wanhua": {
+      "description": {
+        "zh": "原岩攀岩館萬華店是專業的抱石館，提供多樣化的抱石路線。",
+        "text": "T-UP Climbing Gym Wanhua점은 볼더링 전문 클라이밍장으로, 다양한 볼더링 루트를 제공해요."
+      },
+      "mrt": {
+        "zh": "捷運龍山寺站步行約8分鐘",
+        "text": "MRT Longshan Temple역에서 도보 약 8분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "tup-a19": {
+      "description": {
+        "zh": "原岩攀岩館A19店位於環球購物中心內，提供抱石與上攀服務，交通便利。",
+        "text": "T-UP Climbing Gym A19점은 Global Mall 안에 있으며, 볼더링과 리드 클라이밍을 모두 제공하고 교통이 편리해요."
+      },
+      "train": {
+        "zh": "高鐵桃園站A19出口直達",
+        "text": "고속철도 Taoyuan역 A19 출구와 바로 연결돼요"
+      },
+      "parking": {
+        "zh": "環球購物中心停車場",
+        "text": "Global Mall 주차장을 이용할 수 있어요"
+      }
+    },
+    "tup-nangang": {
+      "description": {
+        "zh": "原岩攀岩館南港店提供專業抱石服務。",
+        "text": "T-UP Climbing Gym Nangang점은 전문 볼더링 서비스를 제공해요."
+      },
+      "mrt": {
+        "zh": "捷運南港站步行約10分鐘",
+        "text": "MRT Nangang역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "tup-xindian": {
+      "description": {
+        "zh": "原岩攀岩館新店店位於裕隆城，提供抱石與上攀服務。",
+        "text": "T-UP Climbing Gym Xindian점은 Yulon City에 있으며, 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "mrt": {
+        "zh": "捷運七張站步行約10分鐘",
+        "text": "MRT Qizhang역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "裕隆城停車場",
+        "text": "Yulon City 주차장을 이용할 수 있어요"
+      }
+    },
+    "tup-mingde": {
+      "description": {
+        "zh": "原岩攀岩館明德店提供專業抱石服務。",
+        "text": "T-UP Climbing Gym Mingde점은 전문 볼더링 서비스를 제공해요."
+      },
+      "mrt": {
+        "zh": "捷運明德站步行約5分鐘",
+        "text": "MRT Mingde역에서 도보 약 5분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "megastone": {
+      "description": {
+        "zh": "MegaSTONE 是北台灣知名的抱石攀岩館，提供多樣化的抱石路線和專業的攀岩教學課程。",
+        "text": "MegaSTONE은 대만 북부에서 잘 알려진 볼더링 클라이밍장으로, 다양한 볼더링 루트와 전문 클라이밍 강습을 제공해요."
+      },
+      "notes": {
+        "zh": "星光票為當日結束營業前兩小時入場",
+        "text": "야간권은 당일 영업 종료 2시간 전부터 입장할 수 있어요"
+      },
+      "mrt": {
+        "zh": "捷運頭前庄站四號出口步行2分鐘",
+        "text": "MRT Touqianzhuang역 4번 출구에서 도보 2분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "civic-boulder": {
+      "description": {
+        "zh": "市民抱石攀岩館是台北市南港區最受歡迎的抱石館之一。",
+        "text": "Civic Bouldergym Taipei는 타이베이시 Nangang구에서 가장 인기 있는 볼더링장 중 하나예요."
+      },
+      "pricingNotes": {
+        "zh": "平日17:00前入場$350",
+        "text": "평일 17:00 전 입장 시 $350이에요"
+      },
+      "mrt": {
+        "zh": "捷運南港展覽館站步行約10分鐘",
+        "text": "MRT Nangang Exhibition Center역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "kirin": {
+      "description": {
+        "zh": "奇岩攀岩館提供平價的抱石體驗。",
+        "text": "Kirin Climbing Gym은 저렴한 가격으로 볼더링을 즐길 수 있어요."
+      },
+      "pricingNotes": {
+        "zh": "平日離峰(18:00前)$220",
+        "text": "평일 비피크(18:00 전) $220이에요"
+      },
+      "mrt": {
+        "zh": "捷運南港展覽館站步行約5分鐘",
+        "text": "MRT Nangang Exhibition Center역에서 도보 약 5분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "little-rock-tianmu": {
+      "description": {
+        "zh": "小岩館天母店是溫馨的社區型抱石館。",
+        "text": "The Little Rock Tianmu점은 아늑한 동네 볼더링장이에요."
+      },
+      "mrt": {
+        "zh": "捷運芝山站轉公車",
+        "text": "MRT Zhishan역에서 버스로 환승해요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "redrock-shilin": {
+      "description": {
+        "zh": "紅石攀岩士林店提供平價的抱石體驗。",
+        "text": "RedRock Climbing Shilin점은 저렴한 가격으로 볼더링을 즐길 수 있어요."
+      },
+      "mrt": {
+        "zh": "捷運士林站步行約10分鐘",
+        "text": "MRT Shilin역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "redrock-hsinchu": {
+      "description": {
+        "zh": "紅石攀岩新竹店提供平價的抱石體驗。",
+        "text": "RedRock Climbing Hsinchu점은 저렴한 가격으로 볼더링을 즐길 수 있어요."
+      },
+      "train": {
+        "zh": "新竹火車站步行約15分鐘",
+        "text": "Hsinchu 기차역에서 도보 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "corner-huashan": {
+      "description": {
+        "zh": "角攀岩館華山店位於華山文創園區附近。",
+        "text": "CORNER Bouldering Gym Huashan점은 Huashan 문화창의단지 근처에 있어요."
+      },
+      "pricingNotes": {
+        "zh": "平日上午$250、平日下午$300、平日晚上$350",
+        "text": "평일 오전 $250, 평일 오후 $300, 평일 저녁 $350이에요"
+      },
+      "mrt": {
+        "zh": "捷運忠孝新生站步行約5分鐘",
+        "text": "MRT Zhongxiao Xinsheng역에서 도보 약 5분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "corner-zhongshan": {
+      "description": {
+        "zh": "角攀岩館中山店位於中山北路。",
+        "text": "CORNER Bouldering Gym Zhongshan점은 Zhongshan North Road에 있어요."
+      },
+      "mrt": {
+        "zh": "捷運中山站步行約5分鐘",
+        "text": "MRT Zhongshan역에서 도보 약 5분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "neihu-sport-center": {
+      "description": {
+        "zh": "內湖運動中心攀岩館提供平價的攀岩服務。",
+        "text": "Neihu Sports Center 클라이밍장은 저렴한 가격으로 클라이밍을 즐길 수 있어요."
+      },
+      "pricingNotes": {
+        "zh": "抱石區$50/hr",
+        "text": "볼더링 구역 $50/hr이에요"
+      },
+      "mrt": {
+        "zh": "捷運港墘站步行約10分鐘",
+        "text": "MRT Gangqian역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "運動中心停車場",
+        "text": "스포츠센터 주차장을 이용할 수 있어요"
+      }
+    },
+    "titorock-yonghe": {
+      "description": {
+        "zh": "趣攀岩永和運動中心提供抱石與上攀服務。",
+        "text": "TitoRock Yonghe 스포츠센터점은 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "notes": {
+        "zh": "平日17:00-18:00休息",
+        "text": "평일 17:00-18:00은 휴식 시간이에요"
+      },
+      "pricingNotes": {
+        "zh": "計時制：尖峰$80/hr、離峰$50/hr",
+        "text": "시간제 요금: 피크 $80/hr, 비피크 $50/hr이에요"
+      },
+      "mrt": {
+        "zh": "捷運頂溪站步行約10分鐘",
+        "text": "MRT Dingxi역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "運動中心停車場",
+        "text": "스포츠센터 주차장을 이용할 수 있어요"
+      }
+    },
+    "camp4-beitou": {
+      "description": {
+        "zh": "Camp4攀岩館北投運動中心提供上攀服務。",
+        "text": "Camp4 Climbing Gym Beitou 스포츠센터점은 리드 클라이밍을 제공해요."
+      },
+      "mrt": {
+        "zh": "捷運石牌站步行約10分鐘",
+        "text": "MRT Shipai역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "運動中心停車場",
+        "text": "스포츠센터 주차장을 이용할 수 있어요"
+      }
+    },
+    "double8-dihua": {
+      "description": {
+        "zh": "double 8 岩究所位於大稻埕，採預約制入場。",
+        "text": "Double 8 Climbing Lab은 Dadaocheng에 있으며, 예약제로 입장해요."
+      },
+      "notes": {
+        "zh": "採預約制入場",
+        "text": "예약제로만 입장할 수 있어요"
+      },
+      "mrt": {
+        "zh": "捷運大橋頭站步行約10分鐘",
+        "text": "MRT Daqiaotou역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "double8-y17": {
+      "description": {
+        "zh": "double 8-Y17 岩究所位於青少年發展處，採預約制入場。",
+        "text": "Double 8 Y17은 청소년발전처(Youth Development Center)에 있으며, 예약제로 입장해요."
+      },
+      "notes": {
+        "zh": "採預約制入場，平日17:00-18:00休息，假日12:00-13:00休息",
+        "text": "예약제로만 입장할 수 있으며, 평일 17:00-18:00, 주말·공휴일 12:00-13:00은 휴식 시간이에요"
+      },
+      "mrt": {
+        "zh": "捷運善導寺站步行約3分鐘",
+        "text": "MRT Shandao Temple역에서 도보 약 3분이에요"
+      },
+      "parking": {
+        "zh": "地下停車場",
+        "text": "지하 주차장이 있어요"
+      }
+    },
+    "passion-taoyuan": {
+      "description": {
+        "zh": "爬森攀岩館提供抱石與上攀服務。",
+        "text": "Passion Climbing Gym은 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "notes": {
+        "zh": "當月壽星可免費入場一次",
+        "text": "이번 달 생일인 분은 1회 무료로 입장할 수 있어요"
+      },
+      "train": {
+        "zh": "桃園火車站轉公車約15分鐘",
+        "text": "Taoyuan 기차역에서 버스로 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "thousand-hands": {
+      "description": {
+        "zh": "千手抱石提供專業的抱石服務。",
+        "text": "Thousand Hands는 전문 볼더링 서비스를 제공해요."
+      },
+      "pricingNotes": {
+        "zh": "平日16:00前入場$280",
+        "text": "평일 16:00 전 입장 시 $280이에요"
+      },
+      "train": {
+        "zh": "桃園火車站轉公車約10分鐘",
+        "text": "Taoyuan 기차역에서 버스로 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "iclimb-chenggong": {
+      "description": {
+        "zh": "iClimb風城攀岩館成功館提供抱石與上攀服務。",
+        "text": "iClimb Hsinchu Chenggong점은 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "pricingNotes": {
+        "zh": "首次需入會費$150",
+        "text": "첫 방문 시 가입비 $150이 필요해요"
+      },
+      "train": {
+        "zh": "高鐵新竹站轉公車約15分鐘",
+        "text": "고속철도 Hsinchu역에서 버스로 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附設停車場",
+        "text": "자체 주차장이 있어요"
+      }
+    },
+    "iclimb-shengli": {
+      "description": {
+        "zh": "iClimb風城攀岩館勝利館提供抱石服務。",
+        "text": "iClimb Hsinchu Shengli점은 볼더링 서비스를 제공해요."
+      },
+      "pricingNotes": {
+        "zh": "離峰票(平日18:00前、假日19:00後)$299，首次需入會費$150",
+        "text": "비피크 이용권(평일 18:00 전, 주말·공휴일 19:00 이후) $299이며, 첫 방문 시 가입비 $150이 필요해요"
+      },
+      "train": {
+        "zh": "高鐵新竹站轉公車約10分鐘",
+        "text": "고속철도 Hsinchu역에서 버스로 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附設停車場",
+        "text": "자체 주차장이 있어요"
+      }
+    },
+    "babo-papak": {
+      "description": {
+        "zh": "BABO PAPAK攀岩登山訓練館提供抱石服務。",
+        "text": "BABO PAPAK 클라이밍·등산 트레이닝장은 볼더링 서비스를 제공해요."
+      },
+      "pricingNotes": {
+        "zh": "平日離峰票(13:30-18:00)$250",
+        "text": "평일 비피크 이용권(13:30-18:00) $250이에요"
+      },
+      "train": {
+        "zh": "新竹火車站步行約10分鐘",
+        "text": "Hsinchu 기차역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "flow-boulder": {
+      "description": {
+        "zh": "心流抱石館(原小岩館內湖店)提供抱石服務。",
+        "text": "Flow Bouldering Gym(구 Little Rock Neihu점)은 볼더링 서비스를 제공해요."
+      },
+      "notes": {
+        "zh": "2023.04.29開幕",
+        "text": "2023.04.29에 오픈했어요"
+      },
+      "mrt": {
+        "zh": "捷運港墘站步行約10分鐘",
+        "text": "MRT Gangqian역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有收費停車場",
+        "text": "근처에 유료 주차장이 있어요"
+      }
+    },
+    "dapro-taichung": {
+      "description": {
+        "zh": "Dapro室內攀岩場是台中地區最大的攀岩館，提供抱石與上攀服務。",
+        "text": "Dapro Indoor Climbing은 타이중 지역 최대 규모의 클라이밍장으로, 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "pricingNotes": {
+        "zh": "採會員制(入會費$300)",
+        "text": "회원제로 운영해요(가입비 $300)"
+      },
+      "bus": {
+        "zh": "可搭乘公車至永春東七路站",
+        "text": "버스를 타고 Yongchun East 7th Road 정류장에서 내리면 돼요"
+      },
+      "parking": {
+        "zh": "附設停車場",
+        "text": "자체 주차장이 있어요"
+      }
+    },
+    "vb-taichung": {
+      "description": {
+        "zh": "攀吶進化館提供平價的抱石服務。",
+        "text": "VB Climbing Gym은 저렴한 가격으로 볼더링을 즐길 수 있어요."
+      },
+      "train": {
+        "zh": "台中火車站轉公車約15分鐘",
+        "text": "타이중 기차역에서 버스로 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "bplus-huanzhong": {
+      "description": {
+        "zh": "B-plus攀岩館提供平價的抱石服務。",
+        "text": "B-plus Climbing Gym은 저렴한 가격으로 볼더링을 즐길 수 있어요."
+      },
+      "bus": {
+        "zh": "可搭乘公車至環中路站",
+        "text": "버스를 타고 Huanzhong Road 정류장에서 내리면 돼요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "bplus-taiyuan": {
+      "description": {
+        "zh": "B-plus攀岩館太原店於2023年4月開幕。",
+        "text": "B-plus Climbing Gym Taiyuan점은 2023년 4월에 오픈했어요."
+      },
+      "notes": {
+        "zh": "2023.04.01開幕",
+        "text": "2023.04.01에 오픈했어요"
+      },
+      "bus": {
+        "zh": "可搭乘公車至建和路站",
+        "text": "버스를 타고 Jianhe Road 정류장에서 내리면 돼요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "shabby-factory": {
+      "description": {
+        "zh": "破舊工廠提供抱石與上攀服務。",
+        "text": "Shabby Factory는 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "train": {
+        "zh": "員林火車站步行約15分鐘",
+        "text": "Yuanlin 기차역에서 도보 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附設停車場",
+        "text": "자체 주차장이 있어요"
+      }
+    },
+    "highfun-tainan": {
+      "description": {
+        "zh": "High Fun嗨翻綜合體能館提供抱石服務。",
+        "text": "High Fun Gym(종합 체력 센터)은 볼더링 서비스를 제공해요."
+      },
+      "train": {
+        "zh": "台南火車站轉公車約15分鐘",
+        "text": "타이난 기차역에서 버스로 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "bckh-kaohsiung": {
+      "description": {
+        "zh": "抱石基地提供專業的抱石服務。",
+        "text": "BCKH Bouldering Base는 전문 볼더링 서비스를 제공해요."
+      },
+      "mrt": {
+        "zh": "高雄捷運巨蛋站步行約15分鐘",
+        "text": "가오슝 MRT Kaohsiung Arena역에서 도보 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "boulder-space-zuoying": {
+      "description": {
+        "zh": "圓石空間攀岩館左營店位於環球百貨內，提供抱石與上攀服務。",
+        "text": "Boulder Space Zuoying점은 Global Mall 안에 있으며, 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "train": {
+        "zh": "高鐵左營站直達",
+        "text": "고속철도 Zuoying역과 바로 연결돼요"
+      },
+      "parking": {
+        "zh": "環球百貨停車場",
+        "text": "Global Mall 주차장을 이용할 수 있어요"
+      }
+    },
+    "btopia-kaohsiung": {
+      "description": {
+        "zh": "B-TOPIA攀岩館提供抱石服務。",
+        "text": "B-TOPIA Climbing Gym은 볼더링 서비스를 제공해요."
+      },
+      "mrt": {
+        "zh": "高雄捷運草衙站步行約10分鐘",
+        "text": "가오슝 MRT Caoya역에서 도보 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車場",
+        "text": "근처에 주차장이 있어요"
+      }
+    },
+    "jiutao-yilan": {
+      "description": {
+        "zh": "久淘攀岩館宜大殿是宜蘭地區的專業攀岩館。",
+        "text": "Jiutao Climbing Gym Yilan은 Yilan 지역의 전문 클라이밍장이에요."
+      },
+      "train": {
+        "zh": "宜蘭火車站步行約15分鐘",
+        "text": "Yilan 기차역에서 도보 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車位",
+        "text": "근처에 주차 공간이 있어요"
+      }
+    },
+    "wuyan-yilan": {
+      "description": {
+        "zh": "舞岩抱石攀岩館提供抱石服務。",
+        "text": "Wuyan Bouldering Gym은 볼더링 서비스를 제공해요."
+      },
+      "train": {
+        "zh": "羅東火車站轉計程車約15分鐘",
+        "text": "Luodong 기차역에서 택시로 약 15분이에요"
+      },
+      "parking": {
+        "zh": "附設停車場",
+        "text": "자체 주차장이 있어요"
+      }
+    },
+    "xiaowo-hualien": {
+      "description": {
+        "zh": "小窩活動共享空間提供抱石與上攀服務。",
+        "text": "Xiaowo Activity Space는 볼더링과 리드 클라이밍을 제공해요."
+      },
+      "notes": {
+        "zh": "其餘時段5人以上可預約",
+        "text": "그 외 시간대는 5인 이상이면 예약할 수 있어요"
+      },
+      "train": {
+        "zh": "花蓮火車站轉計程車約10分鐘",
+        "text": "Hualien 기차역에서 택시로 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車位",
+        "text": "근처에 주차 공간이 있어요"
+      }
+    },
+    "hejiang-taitung": {
+      "description": {
+        "zh": "禾匠攀岩是台東地區的攀岩館，採預約制。",
+        "text": "Hejiang Climbing은 Taitung 지역의 클라이밍장으로, 예약제로 운영해요."
+      },
+      "notes": {
+        "zh": "預約制",
+        "text": "예약제로 운영해요"
+      },
+      "train": {
+        "zh": "台東火車站轉計程車約10分鐘",
+        "text": "Taitung 기차역에서 택시로 약 10분이에요"
+      },
+      "parking": {
+        "zh": "附近有停車位",
+        "text": "근처에 주차 공간이 있어요"
+      }
+    },
+    "highfun-rende": {
+      "description": {
+        "zh": "嗨翻攀岩館仁德店是嗨翻綜合體能館的分店，提供上攀和抱石服務。",
+        "text": "High Fun Rende점은 High Fun Gym의 지점으로, 리드 클라이밍과 볼더링 서비스를 제공해요."
+      },
+      "notes": {
+        "zh": "星期三公休",
+        "text": "매주 수요일은 휴무예요"
+      },
+      "parking": {
+        "zh": "附近有停車位",
+        "text": "근처에 주차 공간이 있어요"
+      }
+    }
+  }
+}
