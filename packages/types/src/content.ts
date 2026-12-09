@@ -443,6 +443,36 @@ export interface Weather {
 }
 
 /**
+ * 潮汐預報（中央氣象署 F-A0021-001，GET /crags/:id/tides）
+ */
+export interface TideEvent {
+  /** ISO 8601，台灣時間（+08:00） */
+  time: string
+  type: 'high' | 'low'
+  /** 潮高（公分），相對當地平均海平面 */
+  heightCm: number | null
+}
+
+export interface TideDay {
+  /** yyyy-MM-dd（台灣時間） */
+  date: string
+  /** 潮差：大潮、中潮、小潮 */
+  tideRange: 'large' | 'medium' | 'small' | null
+  events: TideEvent[]
+}
+
+export interface TideForecast {
+  locationId: string
+  /** CWA 預報點名稱（中文） */
+  locationName: string
+  latitude: number | null
+  longitude: number | null
+  /** 預報點與岩場的距離（公尺），任一方沒有座標時為 null */
+  distanceMeters: number | null
+  days: TideDay[]
+}
+
+/**
  * 後端天氣資料格式
  */
 export interface WeatherData {

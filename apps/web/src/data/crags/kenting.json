@@ -19,6 +19,7 @@
     "liveVideoId": "bWRF0WTYRDE",
     "liveVideoTitle": "墾丁即時影像",
     "liveVideoDescription": "墾丁海岸即時影像，可了解當地天氣與海況",
+    "tideLocationId": "N01100",
     "images": [
       "/images/crag/kenting-1.jpg",
       "/images/crag/kenting-2.jpg",

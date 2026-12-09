@@ -266,7 +266,23 @@
         "name": "大砲岩",
         "description": "高雄・寿山にある天然の岩場。外岩を初めて体験する初心者に最適"
       }
-    }
+    },
+    "conditionsSunTitle": "日の出・日の入り",
+    "sunrise": "日の出",
+    "sunset": "日の入り",
+    "civilDusk": "暗くなる",
+    "civilDuskHint": "太陽が地平線下 6° に沈んだ時刻。これ以降はヘッドランプがないと道が見えません",
+    "taiwanTime": "台湾時間",
+    "tideTitle": "潮汐予報",
+    "tideHigh": "満潮",
+    "tideLow": "干潮",
+    "tideRangeLarge": "大潮",
+    "tideRangeMedium": "中潮",
+    "tideRangeSmall": "小潮",
+    "tideHeight": "{height} cm",
+    "tideSource": "出典：台湾中央気象署、予報地点は岩場から約 {distance} km",
+    "tideSourcePoint": "予報地点：{name}",
+    "tideDisclaimer": "天文潮の予報です。実際の潮位は風、波、気圧、台風の影響を受けます。海沿いにアプローチがあるエリアは現地の状況を確認してください。"
   },
   "CragData": {
     "rock": {

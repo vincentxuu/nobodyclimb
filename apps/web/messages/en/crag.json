@@ -266,7 +266,23 @@
         "name": "Shoushan (Dapao Rock)",
         "description": "A natural crag on Shoushan in Kaohsiung, well suited to beginners trying outdoor climbing"
       }
-    }
+    },
+    "conditionsSunTitle": "Sunrise & sunset",
+    "sunrise": "Sunrise",
+    "sunset": "Sunset",
+    "civilDusk": "Dark",
+    "civilDuskHint": "The sun is 6° below the horizon; after this you need a headlamp to see the trail",
+    "taiwanTime": "Taiwan time",
+    "tideTitle": "Tide forecast",
+    "tideHigh": "High tide",
+    "tideLow": "Low tide",
+    "tideRangeLarge": "Spring tide",
+    "tideRangeMedium": "Medium tide",
+    "tideRangeSmall": "Neap tide",
+    "tideHeight": "{height} cm",
+    "tideSource": "Source: Central Weather Administration, forecast point about {distance} km from the crag",
+    "tideSourcePoint": "Forecast point: {name}",
+    "tideDisclaimer": "These are astronomical tide predictions. Actual water levels vary with wind, waves, air pressure and typhoons. For areas with coastal approaches, check conditions on site."
   },
   "CragData": {
     "rock": {

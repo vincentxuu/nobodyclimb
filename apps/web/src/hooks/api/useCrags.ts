@@ -275,6 +275,23 @@ export function useCragAreas(cragId: string) {
 }
 
 /**
+ * 獲取岩場潮汐預報；沒有潮汐預報點的岩場回傳 null，失敗時由呼叫端隱藏區塊
+ */
+export function useCragTides(cragId: string) {
+  return useQuery({
+    queryKey: ['crag', cragId, 'tides'],
+    queryFn: async () => {
+      const response = await cragService.getCragTides(cragId)
+      return response.data ?? null
+    },
+    enabled: !!cragId,
+    staleTime: 30 * 60 * 1000,
+    gcTime: GC_TIME,
+    retry: 1,
+  })
+}
+
+/**
  * 獲取岩場完整區域資料（含 routesCount、boltCount 等）
  */
 export function useCragFullAreas(cragId: string) {

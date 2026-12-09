@@ -7,6 +7,8 @@ import { useTranslations } from 'next-intl'
 import React, { use, useCallback, useMemo, useState } from 'react'
 import { DataSourceSection } from '@/components/crag/data-source-section'
 import { RouteListFilter } from '@/components/crag/route-list-filter'
+import { SunTimesCard } from '@/components/crag/sun-times-card'
+import { TideCard } from '@/components/crag/tide-card'
 import { TrafficCamerasCard } from '@/components/crag/traffic-cameras-card'
 import { VirtualizedRouteList } from '@/components/crag/virtualized-route-list'
 import { YouTubeLiveCard } from '@/components/crag/youtube-live-card'
@@ -403,6 +405,16 @@ export default function CragDetailClient({ params }: { params: Promise<{ id: str
                     showForecast={true}
                   />
                 </div>
+                {/* 日出日落（有座標的岩場）與潮汐（有潮汐預報點的海岸岩場） */}
+                {currentCrag.geoCoordinates && (
+                  <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                    <SunTimesCard
+                      latitude={currentCrag.geoCoordinates.latitude}
+                      longitude={currentCrag.geoCoordinates.longitude}
+                    />
+                    <TideCard cragId={currentCrag.id} />
+                  </div>
+                )}
               </div>
 
               {/* 即時路況攝影機與即時影像 */}

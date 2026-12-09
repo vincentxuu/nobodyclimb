@@ -266,7 +266,23 @@
         "name": "大砲岩",
         "description": "高雄寿山天然岩场，适合初学者体验户外攀岩"
       }
-    }
+    },
+    "conditionsSunTitle": "日出日落",
+    "sunrise": "日出",
+    "sunset": "日落",
+    "civilDusk": "天黑",
+    "civilDuskHint": "太阳落到地平线下 6°，之后没有头灯就看不清楚路",
+    "taiwanTime": "台湾时间",
+    "tideTitle": "潮汐预报",
+    "tideHigh": "满潮",
+    "tideLow": "干潮",
+    "tideRangeLarge": "大潮",
+    "tideRangeMedium": "中潮",
+    "tideRangeSmall": "小潮",
+    "tideHeight": "{height} 公分",
+    "tideSource": "数据源：中央气象署，预报点距岩场约 {distance} 公里",
+    "tideSourcePoint": "预报点：{name}",
+    "tideDisclaimer": "这是天文潮预报，实际潮位会受风浪、气压、台风影响；接近路线沿海的岩区，请以现场状况为准。"
   },
   "CragData": {
     "rock": {
