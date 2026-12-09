@@ -8,6 +8,11 @@ import { API_BASE_URL } from '@/lib/constants'
 const MAX_CAMERAS_TO_SHOW = 6
 const TRAFFIC_CAMERA_SERVICE_URL = 'https://www.1968services.tw/'
 
+// 1968 的攝影機離線時仍回 HTTP 200，內容是一張正方形的「離線」預設圖（正常快照是 16:9），
+// onError 抓不到，只能在載入後用長寬比判斷
+const isOfflinePlaceholder = (img: HTMLImageElement) =>
+  img.naturalWidth > 0 && img.naturalWidth === img.naturalHeight
+
 interface CameraData {
   camid: string
   camname: string
@@ -29,7 +34,20 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
   const [cameras, setCameras] = useState<CameraData[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedCamera, setSelectedCamera] = useState<CameraData | null>(null)
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => new Set())
   const [serviceMessage, setServiceMessage] = useState<string | null>(null)
+
+  const markOffline = useCallback((camid: string) => {
+    setOfflineIds((prev) => (prev.has(camid) ? prev : new Set(prev).add(camid)))
+  }, [])
+
+  const visibleCameras = cameras
+    .filter((camera) => !offlineIds.has(camera.camid))
+    .slice(0, MAX_CAMERAS_TO_SHOW)
+  const activeCamera =
+    selectedCamera && !offlineIds.has(selectedCamera.camid)
+      ? selectedCamera
+      : (visibleCameras[0] ?? null)
 
   const fetchCameras = useCallback(async () => {
     setLoading(true)
@@ -53,12 +71,9 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
         throw new Error(result.message || 'API 回傳格式錯誤')
       }
 
-      const cameraList = result.data
-      setCameras(cameraList.slice(0, MAX_CAMERAS_TO_SHOW))
-
-      if (cameraList.length > 0) {
-        setSelectedCamera(cameraList[0])
-      }
+      setCameras(result.data)
+      setSelectedCamera(null)
+      setOfflineIds(new Set())
     } catch (err) {
       console.error('Failed to fetch traffic cameras:', err)
       // 發生錯誤時設置服務訊息而非錯誤（更友善的使用者體驗）
@@ -87,7 +102,7 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
     )
   }
 
-  if (cameras.length === 0) {
+  if (visibleCameras.length === 0) {
     return (
       <div className="rounded-lg bg-white p-6 shadow-md">
         <h3 className="mb-4 flex items-center text-xl font-bold">
@@ -130,18 +145,21 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
       </div>
 
       {/* 選中的攝影機影像 */}
-      {selectedCamera && (
+      {activeCamera && (
         <div className="mb-4">
           <a
-            href={`${TRAFFIC_CAMERA_SERVICE_URL}cam/${selectedCamera.camid}`}
+            href={`${TRAFFIC_CAMERA_SERVICE_URL}cam/${activeCamera.camid}`}
             target="_blank"
             rel="noopener noreferrer"
             className="group relative block aspect-video w-full overflow-hidden rounded-lg bg-gray-900"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={selectedCamera.camuri}
-              alt={selectedCamera.camname}
+              src={activeCamera.camuri}
+              alt={activeCamera.camname}
+              onLoad={(e) => {
+                if (isOfflinePlaceholder(e.currentTarget)) markOffline(activeCamera.camid)
+              }}
               className="h-full w-full object-cover transition-opacity group-hover:opacity-80"
               onError={(e) => {
                 const target = e.target as HTMLImageElement
@@ -156,11 +174,11 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
           </a>
           <div className="mt-2 flex items-center justify-between">
             <p className="text-sm text-gray-600">
-              {selectedCamera.camname}
-              {selectedCamera.direction && ` - ${selectedCamera.direction}`}
+              {activeCamera.camname}
+              {activeCamera.direction && ` - ${activeCamera.direction}`}
             </p>
             <a
-              href={`${TRAFFIC_CAMERA_SERVICE_URL}cam/${selectedCamera.camid}`}
+              href={`${TRAFFIC_CAMERA_SERVICE_URL}cam/${activeCamera.camid}`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-700"
@@ -174,11 +192,11 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
 
       {/* 攝影機列表 */}
       <div className="grid grid-cols-3 gap-2">
-        {cameras.map((camera) => (
+        {visibleCameras.map((camera) => (
           <div
             key={camera.camid}
             className={`overflow-hidden rounded-lg border-2 transition-all ${
-              selectedCamera?.camid === camera.camid
+              activeCamera?.camid === camera.camid
                 ? 'border-[#FFE70C]'
                 : 'border-transparent hover:border-gray-300'
             }`}
@@ -191,6 +209,9 @@ export const TrafficCamerasCard: React.FC<TrafficCamerasCardProps> = ({ latitude
               <img
                 src={camera.camuri}
                 alt={camera.camname}
+                onLoad={(e) => {
+                  if (isOfflinePlaceholder(e.currentTarget)) markOffline(camera.camid)
+                }}
                 className="h-full w-full object-cover"
                 onError={(e) => {
                   const target = e.target as HTMLImageElement
