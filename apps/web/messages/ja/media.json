@@ -64,6 +64,23 @@
     "fetchFailed": "天気情報を取得できませんでした",
     "serviceUnavailable": "天気サービスに接続できませんでした",
     "loading": "天気情報を読み込み中...",
-    "forecastTitle": "7日間の天気予報"
+    "forecastTitle": "7日間の天気予報",
+    "conditionClear": "晴れ",
+    "conditionPartlyCloudy": "晴れ時々曇り",
+    "conditionCloudy": "曇り",
+    "conditionOvercast": "厚い曇り",
+    "conditionShowers": "にわか雨",
+    "conditionRain": "雨",
+    "conditionThunderstorm": "雷雨",
+    "conditionFog": "霧",
+    "conditionRainOrSnow": "雨か雪",
+    "conditionSnow": "雪",
+    "comfortVeryCold": "とても寒い",
+    "comfortCold": "寒い",
+    "comfortCool": "肌寒い",
+    "comfortComfortable": "快適",
+    "comfortMuggy": "蒸し暑い",
+    "comfortHeatRisk": "熱中症に注意",
+    "comfortRange": "{from}〜{to}"
   }
 }

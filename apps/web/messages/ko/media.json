@@ -64,6 +64,23 @@
     "fetchFailed": "날씨 정보를 가져올 수 없어요",
     "serviceUnavailable": "날씨 서비스에 연결할 수 없어요",
     "loading": "날씨 정보를 불러오는 중...",
-    "forecastTitle": "7일간 날씨 예보"
+    "forecastTitle": "7일간 날씨 예보",
+    "conditionClear": "맑음",
+    "conditionPartlyCloudy": "구름 조금",
+    "conditionCloudy": "구름 많음",
+    "conditionOvercast": "흐림",
+    "conditionShowers": "소나기",
+    "conditionRain": "비",
+    "conditionThunderstorm": "뇌우",
+    "conditionFog": "안개",
+    "conditionRainOrSnow": "비 또는 눈",
+    "conditionSnow": "눈",
+    "comfortVeryCold": "매우 추움",
+    "comfortCold": "추움",
+    "comfortCool": "쌀쌀함",
+    "comfortComfortable": "쾌적함",
+    "comfortMuggy": "후텁지근함",
+    "comfortHeatRisk": "열사병 주의",
+    "comfortRange": "{from}~{to}"
   }
 }

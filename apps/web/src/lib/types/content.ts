@@ -875,6 +875,8 @@ export interface Weather {
   minTemp: number | null
   maxTemp: number | null
   condition: string | null
+  /** CWA 天氣代碼（01–42），依此翻譯天氣狀況；沒有代碼時為 null */
+  conditionCode?: number | null
   precipitation: number | null
   humidity?: number | null
   comfort?: string | null
@@ -884,6 +886,7 @@ export interface Weather {
     minTemp: number | null
     maxTemp: number | null
     condition: string | null
+    conditionCode?: number | null
     precipitation: number | null
   }>
 }
