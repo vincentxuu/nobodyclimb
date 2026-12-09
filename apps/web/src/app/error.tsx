@@ -53,7 +53,7 @@ type ErrorLocale = keyof typeof ERROR_MESSAGES
 /** 由 pathname 第一段判斷語系；預設語系 zh 沒有前綴（localePrefix: 'as-needed'） */
 function getLocaleFromPathname(pathname: string | null): ErrorLocale {
   const segment = pathname?.split('/')[1]
-  return segment && segment in ERROR_MESSAGES ? (segment as ErrorLocale) : 'zh'
+  return segment && Object.hasOwn(ERROR_MESSAGES, segment) ? (segment as ErrorLocale) : 'zh'
 }
 
 interface ErrorPageProps {

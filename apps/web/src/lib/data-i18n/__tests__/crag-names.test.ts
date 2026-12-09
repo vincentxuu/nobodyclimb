@@ -62,4 +62,9 @@ describe('岩場名稱在地化', () => {
       location: '某地',
     })
   })
+
+  it('日文對照檔缺漏、只剩英文時，主副標不重複', async () => {
+    const enOnly = await loadCragNameOverlays('en')
+    expect(localizeCragName(enOnly, 'longdong', 'ja', '龍洞', ZH_LOCATION).secondaryName).toBe('')
+  })
 })

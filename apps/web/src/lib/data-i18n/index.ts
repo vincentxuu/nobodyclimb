@@ -194,6 +194,8 @@ export function localizeCragName(
   let secondaryName = ''
   if (showOriginal) secondaryName = name !== zhName ? zhName : ''
   else secondaryName = cragNameEn(overlays, cragId, zhName)
+  // 本語系對照檔缺漏、退回英文名時，主副標會相同，不重複顯示
+  if (secondaryName === name) secondaryName = ''
   return { name, secondaryName, location }
 }
 

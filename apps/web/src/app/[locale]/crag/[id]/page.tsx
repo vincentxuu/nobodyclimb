@@ -12,7 +12,7 @@ import {
   localizeCragText,
 } from '@/lib/data-i18n'
 import { amenityLabel, joinLabels, rockTypeLabel, seasonLabel } from '@/lib/data-i18n/enum-labels'
-import { buildHreflangAlternates, buildOgLocale } from '@/lib/i18n-metadata'
+import { buildLocalizedAlternates, buildLocalizedUrl, buildOgLocale } from '@/lib/i18n-metadata'
 import CragDetailClient from './CragDetailClient'
 
 // 強制動態渲染，確保在 runtime 取得正確的 API URL
@@ -338,7 +338,7 @@ export async function generateMetadata({
       title: `${title} | ${SITE_NAME}`,
       description,
       type: 'website',
-      url: `${SITE_URL}/crag/${id}`,
+      url: buildLocalizedUrl(locale, `/crag/${id}`),
       images: [
         {
           url: `${SITE_URL}${OG_IMAGE}`,
@@ -356,10 +356,7 @@ export async function generateMetadata({
       description,
       images: [`${SITE_URL}${OG_IMAGE}`],
     },
-    alternates: {
-      canonical: `${SITE_URL}/crag/${id}`,
-      languages: buildHreflangAlternates(`/crag/${id}`),
-    },
+    alternates: buildLocalizedAlternates(locale, `/crag/${id}`),
   }
 }
 

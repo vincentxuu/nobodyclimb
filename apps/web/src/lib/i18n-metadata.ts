@@ -44,6 +44,26 @@ export function buildHreflangAlternates(pathname: string): Record<string, string
   return languages
 }
 
+/** 該語系版本的完整網址（zh 為預設語言，不加 prefix） */
+export function buildLocalizedUrl(locale: string, pathname: string): string {
+  const safeLocale: Locale = locales.includes(locale as Locale) ? (locale as Locale) : 'zh'
+  return safeLocale === 'zh' ? `${SITE_URL}${pathname}` : `${SITE_URL}/${safeLocale}${pathname}`
+}
+
+/**
+ * generateMetadata 的 alternates：canonical 指向「當前語系」的網址，languages 列出各語系版本。
+ * canonical 不可一律指向繁中網址，否則 /en、/ko 等頁會被搜尋引擎視為繁中頁的副本而不收錄。
+ */
+export function buildLocalizedAlternates(
+  locale: string,
+  pathname: string
+): { canonical: string; languages: Record<string, string> } {
+  return {
+    canonical: buildLocalizedUrl(locale, pathname),
+    languages: buildHreflangAlternates(pathname),
+  }
+}
+
 /**
  * 取得 OG locale 與 alternateLocale
  * 接受 string（來自 params）並 fallback 至預設語言
