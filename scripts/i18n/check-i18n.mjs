@@ -12,6 +12,8 @@
  *     - 譯文少用原文的參數 / 標籤 → 提醒（有時是刻意，例如英文不需要英文名）
  *     - 空字串譯文 → 錯誤；刻意留空的列在 EMPTY_ALLOWED
  *     - en / ko 譯文含漢字 → 錯誤（漏翻）；例外列在 EN_CJK_ALLOWED
+ *     - ko 譯文用「은(는)」「(으)로」這類兩可助詞 → 錯誤（讀起來像表單；改寫句子，
+ *       讓變數後面接不隨收尾音變化的助詞，例如 에、의、에서는）
  *  6. 簡中（zh-CN）由 gen-zh-cn.mjs 從繁中產生，另以 `gen-zh-cn.mjs --check` 驗證同步
  *
  * 用法：node scripts/i18n/check-i18n.mjs
@@ -35,6 +37,8 @@ const warnings = []
 const EN_CJK_ALLOWED = new Set(['LocaleSwitcher.zh', 'LocaleSwitcher.zh-CN', 'LocaleSwitcher.ja'])
 // 這些語系的譯文不該出現漢字：出現就是漏翻（ja、zh-CN 本來就用漢字，不適用）
 const NO_HAN_LOCALES = ['en', 'ko']
+// 韓文兩可助詞：은(는)、이(가)、을(를)、와(과)、(으)로、(이)라 等
+const KO_DUAL_PARTICLE = /[은는이가을를와과]\([은는이가을를와과]\)|\(으\)로|\(이\)/
 // 刻意留空的 key（例如中文「春季」的「季」，英日文不需要後綴）
 const EMPTY_ALLOWED = new Set(['CragPage.seasonSuffix'])
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/
@@ -168,7 +172,7 @@ if (unreferenced.length) {
 const entries = Object.fromEntries(LOCALES.map((l) => [l, leafEntries(byLocale[l])]))
 const fmt = (set) => [...set].sort().join(', ') || '（無）'
 const strings = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string')
-const quality = { syntax: [], extra: [], fewer: [], empty: [], enCjk: [] }
+const quality = { syntax: [], extra: [], fewer: [], empty: [], enCjk: [], koParticle: [] }
 
 for (const key of Object.keys(entries[base])) {
   let baseIcu
@@ -192,6 +196,8 @@ for (const key of Object.keys(entries[base])) {
       strings(value).some((s) => CJK.test(s))
     )
       quality.enCjk.push(`${locale} ${key} = ${JSON.stringify(value).slice(0, 60)}`)
+    if (locale === 'ko' && strings(value).some((s) => KO_DUAL_PARTICLE.test(s)))
+      quality.koParticle.push(`${key} = ${JSON.stringify(value).slice(0, 60)}`)
     if (locale === base) continue
 
     let icu
@@ -228,6 +234,10 @@ if (quality.empty.length)
 if (quality.enCjk.length)
   errors.push(
     `en/ko 譯文含漢字（疑似漏翻）${quality.enCjk.length} 筆：${listOf(quality.enCjk)}（確定要顯示中文就加進 EN_CJK_ALLOWED）`
+  )
+if (quality.koParticle.length)
+  errors.push(
+    `ko 譯文用了「은(는)」這類兩可助詞 ${quality.koParticle.length} 筆：${listOf(quality.koParticle)}（改寫句子，讓變數後面接 에、의、에서는 等不變的助詞）`
   )
 if (quality.fewer.length)
   warnings.push(

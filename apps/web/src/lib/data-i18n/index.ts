@@ -274,18 +274,42 @@ export function localizeRouteText(
 
 // ============ 套用到頁面用的資料結構 ============
 
+/**
+ * 岩區、路線名稱依語系決定主名與副名。
+ * 英文、韓文讀者看不懂漢字，以英文名為主、原名為輔（到現場對得上路線圖與路標）；
+ * 繁中、簡中、日文讀者看得懂漢字，維持原名為主、英文名為輔。
+ * 回傳的 secondary 放回原本的英文名欄位，元件在副名與主名不同時才會顯示。
+ */
+export function localizeNamePair(
+  locale: string,
+  name: string,
+  nameEn: string | null | undefined
+): { primary: string; secondary: string } {
+  const en = nameEn?.trim() ?? ''
+  const dataLocale = toDataLocale(locale)
+  if ((dataLocale === 'en' || dataLocale === 'ko') && en && en !== name) {
+    return { primary: en, secondary: name }
+  }
+  return { primary: name, secondary: en }
+}
+
 export function localizeCragAreas(
   areas: CragArea[],
   overlays: CragOverlay[],
   locale: string
 ): CragArea[] {
-  if (overlays.length === 0) return areas
-  return areas.map((area) => ({
-    ...area,
-    description: area.description
-      ? localizeAreaDescription(overlays, area.id, area.description, area.descriptionEn, locale)
-      : area.description,
-  }))
+  return areas.map((area) => {
+    const names = localizeNamePair(locale, area.name, area.nameEn)
+    return {
+      ...area,
+      name: names.primary,
+      nameEn: names.secondary,
+      description:
+        area.description && overlays.length > 0
+          ? localizeAreaDescription(overlays, area.id, area.description, area.descriptionEn, locale)
+          : area.description,
+    }
+  })
 }
 
 export function localizeCragDetail(
@@ -293,7 +317,8 @@ export function localizeCragDetail(
   overlays: CragOverlay[],
   locale: string
 ): AdaptedCragDetail {
-  if (overlays.length === 0) return crag
+  if (overlays.length === 0)
+    return { ...crag, areas: localizeCragAreas(crag.areas, overlays, locale) }
   return {
     ...crag,
     description: localizeCragText(overlays, crag.description),
@@ -312,9 +337,21 @@ export function localizeCragDetail(
   }
 }
 
-export function localizeCragRoutes(routes: CragRoute[], overlays: CragOverlay[]): CragRoute[] {
-  if (overlays.length === 0) return routes
-  return routes.map((route) => ({
+export function localizeCragRoutes(
+  routes: CragRoute[],
+  overlays: CragOverlay[],
+  locale: string
+): CragRoute[] {
+  return routes.map((route) => {
+    const names = localizeNamePair(locale, route.name, route.nameEn)
+    const named = { ...route, name: names.primary, nameEn: names.secondary }
+    if (overlays.length === 0) return named
+    return localizeRouteTexts(named, overlays)
+  })
+}
+
+function localizeRouteTexts(route: CragRoute, overlays: CragOverlay[]): CragRoute {
+  return {
     ...route,
     description: resolveOptional(
       overlays,
@@ -327,16 +364,19 @@ export function localizeCragRoutes(routes: CragRoute[], overlays: CragOverlay[])
       (o) => o.routes?.[route.id]?.protection
     ),
     tips: resolveOptional(overlays, route.tips, (o) => o.routes?.[route.id]?.tips),
-  }))
+  }
 }
 
 export function localizeRouteDetail<T extends AdaptedRouteDetail>(
   route: T,
-  overlays: CragOverlay[]
+  overlays: CragOverlay[],
+  locale: string
 ): T {
-  if (overlays.length === 0) return route
+  const names = localizeNamePair(locale, route.name, route.englishName)
+  const named = { ...route, name: names.primary, englishName: names.secondary }
+  if (overlays.length === 0) return named
   return {
-    ...route,
+    ...named,
     description: localizeRouteText(overlays, route.id, 'description', route.description),
     protection: localizeRouteText(overlays, route.id, 'protection', route.protection),
     tips: localizeRouteText(overlays, route.id, 'tips', route.tips),

@@ -597,6 +597,7 @@ CREATE TABLE IF NOT EXISTS crags (
   restrictions TEXT,
   rating_avg REAL DEFAULT 0,
   review_count INTEGER DEFAULT 0,
+  tide_location_id TEXT, -- CWA 潮汐預報點代碼（F-A0021-001 LocationId），NULL 表示不顯示潮汐
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 , metadata_source TEXT, metadata_source_url TEXT, metadata_maintainer TEXT, metadata_maintainer_url TEXT, live_video_id TEXT, live_video_title TEXT, live_video_description TEXT, transportation TEXT, amenities TEXT, google_maps_url TEXT, height_min INTEGER, height_max INTEGER);

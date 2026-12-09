@@ -444,6 +444,7 @@ function migrateToD1(
           ratingAvg: cragJson.rating || null,
           heightMin: cragJson.height?.min || null,
           heightMax: cragJson.height?.max || null,
+          tideLocationId: cragJson.tideLocationId || null,
         }
 
         // 只有有值才更新

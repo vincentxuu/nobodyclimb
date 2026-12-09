@@ -247,7 +247,7 @@ export function adaptRouteToDetail(apiRoute: ApiRoute): AdaptedRouteDetail {
     videos: videoUrls, // 使用轉換後的影片 URL 陣列
     youtubeVideos: parseJsonArray(apiRoute.youtube_videos ?? null), // 保留舊的 youtube_videos 欄位作為備用
     instagramPosts: parseJsonArray(apiRoute.instagram_posts ?? null),
-    sector: apiRoute.sector_id || '',
+    sector: apiRoute.sector_name || '',
   }
 }
 
@@ -292,7 +292,7 @@ export function adaptApiRouteToCragRoute(apiRoute: ApiRoute): CragRoute {
   return {
     id: apiRoute.id,
     areaId: apiRoute.area_id || '',
-    sector: apiRoute.sector_id || undefined,
+    sector: apiRoute.sector_name || undefined,
     name: apiRoute.name,
     nameEn: apiRoute.name_en || '',
     grade: apiRoute.grade,

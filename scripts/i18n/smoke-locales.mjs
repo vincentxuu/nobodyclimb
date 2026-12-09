@@ -97,7 +97,7 @@ async function check({ locale, path }) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { 'user-agent': 'nobodyclimb-i18n-smoke', 'accept-language': locale },
     })
-    if (res.status !== 200) return { path, error: `HTTP ${res.status}` }
+    if (res.status !== 200) return { path, status: res.status, error: `HTTP ${res.status}` }
     return { path, leaks: leakedText(await res.text(), LEAK_RULES[locale]) }
   } catch (e) {
     return { path, error: e.message }
@@ -105,6 +105,15 @@ async function check({ locale, path }) {
 }
 
 const results = await Promise.all(PAGES.map(check))
+
+// 全部頁面都回 403：網站的防護（例如 Cloudflare 擋資料中心 IP）擋下了這台機器，
+// 不是翻譯問題，也看不到內容。給警告但不讓部署失敗；只要有頁面拿到內容就照常檢查。
+// 要讓 CI 真的檢查到，需在 Cloudflare 為這個檢查開放存取（見 apps/web/messages/README.md）。
+if (results.every((r) => r.status === 403)) {
+  const msg = `所有頁面都回 HTTP 403，${BASE} 的防護擋下了這台機器，這次無法檢查漏翻`
+  console.log(process.env.GITHUB_ACTIONS ? `::warning title=i18n smoke check::${msg}` : `⚠️  ${msg}`)
+  process.exit(0)
+}
 let failed = 0
 for (const r of results) {
   if (r.error) {
