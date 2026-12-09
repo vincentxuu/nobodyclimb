@@ -947,7 +947,7 @@
       "id": "GT-095",
       "query": "關子嶺的岩場區域有哪些？",
       "category": "simple",
-      "expected_tool": "search_sql",
+      "expected_tool": "search_crags",
       "expected_answer_keywords": ["終極岩", "蓬萊島", "飛來石", "集合場", "神秘谷", "毒刺林"],
       "forbidden_answer_keywords": ["陽光牆", "鐘塔", "外牆"],
       "expected_filters": {
