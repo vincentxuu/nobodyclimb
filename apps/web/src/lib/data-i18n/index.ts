@@ -2,9 +2,10 @@
  * 岩場／岩館「說明文字」的多語系對照層
  *
  * 頁面顯示的岩場與岩館資料來自後端 API（中文）。日文與英文說明放在
- * `src/data/i18n/{ja,en}/` 的對照檔，以 id 為 key，依語系動態載入後覆蓋到 API 資料上。
+ * `src/data/i18n/{en,ja,ko,zh-CN}/` 的對照檔，以 id 為 key，依語系動態載入後覆蓋到 API 資料上。
  *
- * 取值順序：ja → 日文 → 英文 → 中文；en → 英文 → 中文；zh → 中文。
+ * 取值順序：ja → 日文 → 英文 → 中文；ko → 韓文 → 英文 → 中文；en → 英文 → 中文；
+ * zh-CN → 簡中（由 scripts/i18n/gen-zh-cn.mjs 從繁中產生）→ 中文；zh → 中文。
  *
  * 每筆對照都帶著翻譯當下的中文原文（`zh`）。只有在目前的中文與原文完全相同時才套用譯文，
  * 中文被改過（例如新增封閉、落石公告）就退回中文，避免顯示過期的譯文。
@@ -14,7 +15,7 @@ import type { AdaptedCragDetail, AdaptedRouteDetail } from '@/lib/adapters/crag-
 import type { CragArea, CragRoute } from '@/lib/crag-data'
 import type { GymDetailData } from '@/lib/gym-data'
 
-export type DataLocale = 'zh' | 'en' | 'ja'
+export type DataLocale = 'zh' | 'zh-CN' | 'en' | 'ja' | 'ko'
 
 /** 一筆對照：翻譯當下的中文原文與譯文 */
 export interface OverlayEntry {
@@ -61,11 +62,27 @@ const cragLoaders: Record<OverlayLocale, Record<string, Loader<CragOverlay>>> = 
     guanziling: asOverlay(() => import('@/data/i18n/en/crags/guanziling.json')),
     defulan: asOverlay(() => import('@/data/i18n/en/crags/defulan.json')),
   },
+  ko: {
+    longdong: asOverlay(() => import('@/data/i18n/ko/crags/longdong.json')),
+    kenting: asOverlay(() => import('@/data/i18n/ko/crags/kenting.json')),
+    shoushan: asOverlay(() => import('@/data/i18n/ko/crags/shoushan.json')),
+    guanziling: asOverlay(() => import('@/data/i18n/ko/crags/guanziling.json')),
+    defulan: asOverlay(() => import('@/data/i18n/ko/crags/defulan.json')),
+  },
+  'zh-CN': {
+    longdong: asOverlay(() => import('@/data/i18n/zh-CN/crags/longdong.json')),
+    kenting: asOverlay(() => import('@/data/i18n/zh-CN/crags/kenting.json')),
+    shoushan: asOverlay(() => import('@/data/i18n/zh-CN/crags/shoushan.json')),
+    guanziling: asOverlay(() => import('@/data/i18n/zh-CN/crags/guanziling.json')),
+    defulan: asOverlay(() => import('@/data/i18n/zh-CN/crags/defulan.json')),
+  },
 }
 
 const gymLoaders: Record<OverlayLocale, Loader<GymOverlay>> = {
   ja: asOverlay(() => import('@/data/i18n/ja/gyms.json')),
   en: asOverlay(() => import('@/data/i18n/en/gyms.json')),
+  ko: asOverlay(() => import('@/data/i18n/ko/gyms.json')),
+  'zh-CN': asOverlay(() => import('@/data/i18n/zh-CN/gyms.json')),
 }
 
 /** 各語系的退回順序（不含最後的中文） */
@@ -73,10 +90,13 @@ const FALLBACK_CHAIN: Record<DataLocale, OverlayLocale[]> = {
   zh: [],
   en: ['en'],
   ja: ['ja', 'en'],
+  ko: ['ko', 'en'],
+  // 簡中由繁中自動轉換（scripts/i18n/gen-zh-cn.mjs），沒有對照時直接退回繁中
+  'zh-CN': ['zh-CN'],
 }
 
 export function toDataLocale(locale: string): DataLocale {
-  return locale === 'ja' || locale === 'en' ? locale : 'zh'
+  return locale === 'ja' || locale === 'en' || locale === 'ko' || locale === 'zh-CN' ? locale : 'zh'
 }
 
 async function loadChain<T>(

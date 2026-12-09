@@ -26,7 +26,7 @@ const buildJsonLd = (site: { alternateName: string[]; description: string; keywo
   alternateName: site.alternateName,
   description: site.description,
   url: SITE_URL,
-  inLanguage: ['zh-TW', 'en', 'ja'],
+  inLanguage: ['zh-TW', 'zh-CN', 'en', 'ja', 'ko'],
   keywords: site.keywords,
   potentialAction: {
     '@type': 'SearchAction',
@@ -51,8 +51,17 @@ const buildJsonLd = (site: { alternateName: string[]; description: string; keywo
 // locale → html lang 屬性對應
 const localeLangMap: Record<string, string> = {
   zh: 'zh-TW',
+  'zh-CN': 'zh-CN',
   en: 'en',
   ja: 'ja',
+  ko: 'ko',
+}
+
+// 各語系額外載入的 Google Fonts（Noto Sans TC 為共用基底，一律載入）
+const localeFontMap: Record<string, string> = {
+  'zh-CN': '&family=Noto+Sans+SC:wght@300;400;500;700',
+  ja: '&family=Noto+Sans+JP:wght@300;400;500;700',
+  ko: '&family=Noto+Sans+KR:wght@300;400;500;700',
 }
 
 type Props = {
@@ -64,7 +73,7 @@ export default async function LocaleLayout({ children, params }: Props) {
   const { locale } = await params
 
   // 驗證 locale 是否有效
-  if (!routing.locales.includes(locale as 'zh' | 'en' | 'ja')) {
+  if (!routing.locales.includes(locale as (typeof routing.locales)[number])) {
     notFound()
   }
 
@@ -90,7 +99,7 @@ export default async function LocaleLayout({ children, params }: Props) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Allerta+Stencil&family=Noto+Sans+TC:wght@300;400;500;700&display=swap"
+          href={`https://fonts.googleapis.com/css2?family=Allerta+Stencil&family=Noto+Sans+TC:wght@300;400;500;700${localeFontMap[locale] ?? ''}&display=swap`}
           rel="stylesheet"
         />
         {/* Quill Editor CSS - 透過 CDN 載入避免 SSR 問題 */}

@@ -33,6 +33,19 @@ const ERROR_MESSAGES = {
     retry: '再試行',
     home: 'ホームに戻る',
   },
+  'zh-CN': {
+    title: '页面发生错误',
+    description: '抱歉，加载此页面时发生问题。请尝试重新加载或返回首页。',
+    retry: '重试',
+    home: '返回首页',
+  },
+  ko: {
+    title: '문제가 발생했어요',
+    description:
+      '죄송해요. 페이지를 불러오는 중 문제가 발생했어요. 다시 시도하거나 홈으로 돌아가 주세요.',
+    retry: '다시 시도',
+    home: '홈으로',
+  },
 } as const
 
 type ErrorLocale = keyof typeof ERROR_MESSAGES
@@ -40,7 +53,7 @@ type ErrorLocale = keyof typeof ERROR_MESSAGES
 /** 由 pathname 第一段判斷語系；預設語系 zh 沒有前綴（localePrefix: 'as-needed'） */
 function getLocaleFromPathname(pathname: string | null): ErrorLocale {
   const segment = pathname?.split('/')[1]
-  return segment === 'en' || segment === 'ja' ? segment : 'zh'
+  return segment && segment in ERROR_MESSAGES ? (segment as ErrorLocale) : 'zh'
 }
 
 interface ErrorPageProps {

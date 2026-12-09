@@ -1,0 +1,71 @@
+{
+  "GalleryUI": {
+    "title": "相片墙",
+    "description": "探索捕捉攀岩之美的攀岩摄影。",
+    "subtitle": "欣赏小人物们攀岩的英姿",
+    "photoAlt": "攀岩照片",
+    "loadFailed": "加载失败",
+    "loadError": "无法加载照片",
+    "fetchError": "加载照片时发生错误",
+    "noPhotos": "目前还没有照片",
+    "reload": "重新加载",
+    "allPhotosShown": "已显示所有照片",
+    "upload": {
+      "title": "上传照片",
+      "invalidType": "请上传 JPG、PNG 或 WebP 格式的图片",
+      "compressFailed": "图片 \"{name}\" 压缩失败",
+      "maxFiles": "最多只能上传 {max} 张照片",
+      "noFiles": "请选择要上传的图片",
+      "imageUploadFailed": "图片上传失败",
+      "photoSaveFailed": "照片数据保存失败",
+      "uploadFailed": "上传失败",
+      "partialSuccess": "{success} 张照片上传成功，{failed} 张失败",
+      "allFailed": "所有照片上传失败，请稍后再试",
+      "dropHint": "拖曳照片到这里，或点击选择",
+      "formatHint": "支持 JPG、PNG、WebP（超过 500KB 自动压缩，最多 {max} 张）",
+      "processing": "正在处理图片... ({current}/{total})",
+      "selectedCount": "已选择 {count} 张照片",
+      "compressedCount": "(已压缩 {count} 张)",
+      "clearAll": "清除全部",
+      "originalSize": "原始: {size}KB",
+      "uploadingProgress": "正在上传 {uploading} 张照片...（已完成 {done}/{total}）",
+      "captionLabel": "说明（选填，套用至所有照片）",
+      "captionPlaceholder": "为照片添加说明...",
+      "locationLabel": "拍摄地点（选填，套用至所有照片）",
+      "country": "国家",
+      "city": "城市",
+      "spot": "地点",
+      "submitProcessing": "处理中...",
+      "submitUploading": "上传中...",
+      "submitCount": "上传 {count} 张照片",
+      "submit": "上传照片"
+    },
+    "edit": {
+      "title": "编辑照片信息",
+      "updateFailed": "更新失败，请稍后再试",
+      "photoAlt": "照片",
+      "captionLabel": "说明",
+      "captionPlaceholder": "为照片添加说明...",
+      "locationLabel": "拍摄地点",
+      "country": "国家",
+      "city": "城市",
+      "spot": "地点",
+      "cancel": "取消",
+      "saving": "保存中...",
+      "save": "保存变更"
+    },
+    "popup": {
+      "uploadDate": "上传日期:"
+    }
+  },
+  "UploadPage": {
+    "loginTitle": "请先登录",
+    "loginDesc": "登录后即可上传照片到摄影集",
+    "goLogin": "前往登录",
+    "successTitle": "上传成功！",
+    "successDesc": "{count} 张照片已成功上传到摄影集",
+    "uploadMore": "继续上传",
+    "goGallery": "前往摄影集",
+    "subtitle": "分享你的攀岩照片到社区"
+  }
+}

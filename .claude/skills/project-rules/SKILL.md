@@ -58,7 +58,7 @@ description: nobodyclimb 專案憲法 — 不變量、禁令、事實表、任�
 | Node / pnpm | CI 用 Node 20；pnpm 鎖定 9.15.0（`packageManager`） |
 | Migration 編號 | 4 位數零填充遞增；**歷史上已出現重複編號（兩個 0071）**，新增前必須檢查 |
 | web/mobile lint | 各 app 的 `lint` script 也是 `biome check .` |
-| i18n | next-intl，locales `zh`(default)/`en`/`ja`；訊息檔依模組拆在 `apps/web/messages/{locale}/{module}.json`（各語系 `index.ts` 合併；模組對應見 `scripts/i18n/modules.mjs`）。檢查：`pnpm i18n:check` |
+| i18n | next-intl，locales `zh`(default，繁中)/`zh-CN`/`en`/`ja`/`ko`；`zh-CN` 由 `pnpm i18n:zh-cn`（OpenCC）從繁中產生，不手動改；訊息檔依模組拆在 `apps/web/messages/{locale}/{module}.json`（各語系 `index.ts` 合併；模組對應見 `scripts/i18n/modules.mjs`）。檢查：`pnpm i18n:check`（key 對齊、ICU 參數、漏翻、使用者端寫死中文；後台不檢查，見 `apps/web/messages/README.md`） |
 
 ## 快速索引（東西放哪裡）
 

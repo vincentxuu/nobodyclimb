@@ -14,9 +14,11 @@
   },
   "LocaleSwitcher": {
     "label": "語言",
-    "zh": "繁中",
+    "zh": "繁體中文",
+    "zh-CN": "简体中文",
     "en": "English",
-    "ja": "日本語"
+    "ja": "日本語",
+    "ko": "한국어"
   },
   "MobileMenu": {
     "openMenu": "開啟選單",

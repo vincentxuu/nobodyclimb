@@ -1,0 +1,229 @@
+{
+  "Metadata": {
+    "site": {
+      "alternateNames": ["NobodyClimb 대만 클라이밍", "대만 클라이밍 커뮤니티"],
+      "description": "대만 클라이밍 커뮤니티 플랫폼이에요. 롱동, 컨딩, Guanziling, Defulan 등 자연 암장과 실내 클라이밍장을 둘러보고, 루트·난이도 정보와 클라이밍 영상까지 한곳에서 만나 보세요. 입문자든 고수든, 마음 맞는 클라이밍 파트너를 이곳에서 찾을 수 있어요.",
+      "keywords": "클라이밍,롱동,Long Dong,컨딩,Kenting,Guanziling,Defulan,대만 클라이밍,타이완 클라이밍,야외 클라이밍,클라이밍 루트,자연 암장"
+    },
+    "about": {
+      "title": "NobodyClimb 소개",
+      "description": "NobodyClimb는 대만의 클라이밍 커뮤니티 플랫폼으로, 클라이밍을 알리고 커뮤니티를 만들며 모든 클라이머의 이야기를 기록해요.",
+      "keywords": "NobodyClimb,대만 클라이밍 커뮤니티,클라이밍 플랫폼",
+      "ogDescription": "모든 Nobody에게는 자신만의 클라이밍 이야기가 있어요."
+    },
+    "biography": {
+      "title": "클라이머 프로필",
+      "description": "대만 클라이밍 커뮤니티의 클라이머들을 만나 그들의 이야기와 경험을 들어 보고, 마음 맞는 클라이밍 파트너를 찾아보세요.",
+      "keywords": "클라이머,클라이밍 커뮤니티,클라이밍 이야기,클라이밍 파트너",
+      "ogDescription": "대만 클라이밍 커뮤니티의 클라이머들을 만나고 클라이밍 이야기를 나눠 보세요."
+    },
+    "gallery": {
+      "title": "갤러리",
+      "description": "벽 위의 빛나는 순간을 담은 클라이밍 사진 모음. 클라이밍의 힘과 아름다움을 느껴 보세요.",
+      "keywords": "클라이밍 사진,클라이밍 포토,야외 클라이밍 사진,볼더링 사진",
+      "ogDescription": "벽 위의 빛나는 순간을 담은 클라이밍 사진 모음이에요."
+    },
+    "blog": {
+      "title": "블로그",
+      "description": "기술 강좌, 경험담, 장비 리뷰, 대회 소식까지. 클라이밍 실력과 지식을 키워 줄 글을 만나 보세요.",
+      "keywords": "클라이밍 블로그,클라이밍 기술,클라이밍 강좌,클라이밍 후기,클라이밍 장비,볼더링 팁",
+      "ogDescription": "기술 강좌, 경험담, 장비 리뷰, 대회 소식 등 클라이밍 이야기를 담았어요."
+    },
+    "videos": {
+      "title": "클라이밍 영상",
+      "description": "기술 강좌, 대회 중계, 야외 클라이밍 기록 등 엄선한 클라이밍 영상. 세계적인 클라이머들의 멋진 등반을 감상해 보세요.",
+      "keywords": "클라이밍 영상,클라이밍 강좌 영상,볼더링 영상,클라이밍 대회,Adam Ondra,Janja Garnbret",
+      "ogDescription": "엄선한 클라이밍 영상으로 세계적인 클라이머들의 등반과 강좌를 만나 보세요."
+    },
+    "gym": {
+      "title": "클라이밍장",
+      "description": "대만 실내 클라이밍장 완벽 가이드. 볼더링장과 리드 클라이밍장의 주소, 영업시간, 시설, 가격 정보를 한눈에 확인하세요.",
+      "keywords": "클라이밍장,볼더링장,실내 클라이밍,타이베이 클라이밍장,타이중 클라이밍장,가오슝 클라이밍장",
+      "ogDescription": "대만 실내 클라이밍장 완벽 가이드. 가장 가까운 클라이밍장을 찾아보세요."
+    },
+    "ropeSystem": {
+      "title": "클라이밍 시스템 연습",
+      "description": "인터랙티브 게임으로 클라이밍 로프 시스템 다루는 법을 배워요. 혼자 공부할 때도, 단체 교육과 인증에도 활용할 수 있어요.",
+      "keywords": "클라이밍,로프 시스템,빌레이,리드 클라이밍,톱로프,하강,확보물",
+      "ogDescription": "인터랙티브 게임으로 클라이밍 로프 시스템 다루는 법을 배워요."
+    },
+    "chat": {
+      "title": "AI 클라이밍 어시스턴트",
+      "description": "AI 클라이밍 어시스턴트와 대화하며 루트 추천, 훈련 조언, 클라이밍 지식을 얻어 보세요"
+    },
+    "quizLanding": {
+      "title": "나는 어떤 클라이머일까? — {siteName} 클라이밍 성격 테스트",
+      "description": "24문항 클라이밍 성격 테스트로 3~5분 만에 나의 클라이밍 성향을 알아보세요. 크러셔, 스나이퍼, 방랑자, 수행자 중 나는 누구일까요? 지금 바로 테스트하고 나의 클라이밍 성격을 찾아보세요!",
+      "ogDescription": "24문항 클라이밍 성격 테스트로 3~5분 만에 나의 클라이밍 성향을 알아보세요. 크러셔, 스나이퍼, 방랑자, 수행자 중 나는 누구일까요?"
+    },
+    "quizCollection": {
+      "title": "8가지 클라이밍 성격 — {siteName} 클라이밍 성격 테스트",
+      "description": "크러셔, 단련가, 들불, 버팀목, 스나이퍼, 해독자, 방랑자, 수행자 — 8가지 클라이밍 성격 유형을 살펴보세요",
+      "ogDescription": "8가지 클라이밍 성격 유형을 살펴보고 나의 클라이밍 스타일을 찾아보세요"
+    },
+    "quizResult": {
+      "notFound": "결과를 찾을 수 없어요",
+      "title": "나는 {name} {nameEn} — {siteName} 클라이밍 성격 테스트",
+      "description": "{tagline}. {excerpt}..."
+    },
+    "quizTraining": {
+      "notFound": "훈련 계획을 찾을 수 없어요",
+      "title": "{name} 훈련 계획 — {siteName}",
+      "description": "{name} 유형을 위한 4주 클라이밍 훈련 계획. ‘나의 반대를 훈련한다’는 핵심 원칙으로 더 균형 잡힌 클라이머가 되어 보세요."
+    }
+  },
+  "AboutPage": {
+    "logoAlt": "NobodyClimb",
+    "logoMarkAlt": "NobodyClimb 로고",
+    "heroTagline": "모든 Nobody에게는 자신만의 클라이밍 이야기가 있어요",
+    "story": {
+      "title": "이야기의 시작",
+      "p1": "NobodyClimb는 한 Nobody의 클라이밍 사랑에서 시작됐어요.",
+      "p2": "클라이밍의 길 위에서 우리는 모두 평범한 사람이에요. 클라이밍장에 막 발을 들인 초보든, 여러 암장을 누빈 베테랑이든, 누구에게나 자신만의 이야기와 고민, 그리고 돌파의 순간이 있어요.",
+      "p3": "모든 클라이머가 정보를 찾고, 이야기를 나누고, 서로 연결될 수 있는 플랫폼을 만들고 싶었어요. 이곳에서는 모든 Nobody가 주목받을 자격이 있으니까요."
+    },
+    "mission": {
+      "title": "우리의 미션",
+      "promote": {
+        "title": "클라이밍 알리기",
+        "description": "암장 정보와 공략을 충실히 제공해 진입 장벽을 낮추고, 더 많은 사람이 클라이밍을 알고 사랑하게 만들어요."
+      },
+      "community": {
+        "title": "커뮤니티 만들기",
+        "description": "대만 곳곳의 클라이머를 연결하고, 교류하고 나누는 공간을 만들어 함께 성장해요."
+      },
+      "stories": {
+        "title": "이야기 기록하기",
+        "description": "클라이머 프로필과 블로그를 통해 모든 클라이머의 소중한 추억과 특별한 경험을 기록해요."
+      }
+    },
+    "features": {
+      "title": "플랫폼 기능",
+      "subtitle": "입문부터 상급까지, 클라이밍 여정에 필요한 모든 것을 준비했어요",
+      "crag": {
+        "title": "자연 암장 탐색",
+        "description": "대만 각지 자연 암장의 상세 정보와 루트 데이터"
+      },
+      "biography": {
+        "title": "클라이머 프로필",
+        "description": "클라이머들의 이야기와 그 여정을 기록해요"
+      },
+      "videos": {
+        "title": "클라이밍 영상",
+        "description": "엄선한 클라이밍 강좌와 기록 영상"
+      },
+      "gallery": {
+        "title": "갤러리",
+        "description": "클라이밍의 빛나는 순간을 담아요"
+      },
+      "blog": {
+        "title": "블로그",
+        "description": "클라이밍 지식, 경험담, 공략 공유"
+      },
+      "gym": {
+        "title": "클라이밍장 정보",
+        "description": "대만 전역 실내 클라이밍장 완벽 가이드"
+      }
+    },
+    "stats": {
+      "gyms": "클라이밍장",
+      "crags": "자연 암장",
+      "routes": "루트",
+      "biographies": "클라이머 프로필",
+      "posts": "글",
+      "videos": "영상"
+    },
+    "cta": {
+      "title": "Nobody의 일원이 되어 보세요",
+      "description": "커뮤니티에 함께해 다른 클라이머들과 나누고, 배우고, 성장해요",
+      "button": "지금 가입하기"
+    }
+  },
+  "ErrorPage": {
+    "title": "오류가 발생했어요",
+    "description": "죄송해요, 페이지에 문제가 생겼어요. 새로고침하거나 잠시 후 다시 시도해 주세요.",
+    "retry": "다시 시도",
+    "reload": "페이지 새로고침"
+  },
+  "Countries": {
+    "TW": "대만",
+    "TH": "태국",
+    "VN": "베트남",
+    "CN": "중국",
+    "JP": "일본",
+    "KR": "한국",
+    "US": "미국",
+    "ES": "스페인",
+    "FR": "프랑스",
+    "IT": "이탈리아",
+    "GR": "그리스",
+    "TR": "튀르키예",
+    "MY": "말레이시아",
+    "ID": "인도네시아",
+    "PH": "필리핀",
+    "AU": "호주",
+    "NZ": "뉴질랜드",
+    "GB": "영국",
+    "DE": "독일",
+    "CH": "스위스",
+    "OTHER": "기타"
+  },
+  "Badges": {
+    "categories": {
+      "story": "이야기 나누기",
+      "goal": "목표 추적",
+      "social": "커뮤니티 활동",
+      "footprint": "클라이밍 발자취"
+    },
+    "items": {
+      "story_beginner": {
+        "name": "이야기 새싹",
+        "description": "첫 이야기 작성하기"
+      },
+      "story_writer": {
+        "name": "이야기 달인",
+        "description": "심화 이야기 5개 완성하기"
+      },
+      "inspirator": {
+        "name": "영감을 주는 사람",
+        "description": "이야기가 10명에게 ‘힘을 얻었어요’ 표시 받기"
+      },
+      "trending": {
+        "name": "인기 이야기",
+        "description": "한 이야기에서 좋아요 50개 받기"
+      },
+      "goal_setter": {
+        "name": "목표 설정자",
+        "description": "첫 목표 설정하기"
+      },
+      "achiever": {
+        "name": "목표 달성",
+        "description": "첫 목표 완료하기"
+      },
+      "consistent": {
+        "name": "꾸준함",
+        "description": "목표 3개 완료하기"
+      },
+      "supportive": {
+        "name": "응원 대사",
+        "description": "좋아요 50개 누르기"
+      },
+      "conversationalist": {
+        "name": "이야기꾼",
+        "description": "댓글 20개 남기기"
+      },
+      "explorer": {
+        "name": "호기심 대장",
+        "description": "클라이머 프로필 20개 읽기"
+      },
+      "traveler": {
+        "name": "클라이밍 여행자",
+        "description": "클라이밍 장소 5곳 기록하기"
+      },
+      "international": {
+        "name": "글로벌 클라이머",
+        "description": "해외 클라이밍 장소 3곳 기록하기"
+      }
+    }
+  }
+}

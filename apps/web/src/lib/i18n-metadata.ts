@@ -1,20 +1,24 @@
 import { SITE_URL } from '@/lib/constants'
 
-const locales = ['zh', 'en', 'ja'] as const
+const locales = ['zh', 'zh-CN', 'en', 'ja', 'ko'] as const
 type Locale = (typeof locales)[number]
 
 // locale → hreflang 標準代碼
 const hreflangMap: Record<Locale, string> = {
   zh: 'zh-TW',
+  'zh-CN': 'zh-CN',
   en: 'en',
   ja: 'ja',
+  ko: 'ko',
 }
 
 // locale → OG locale 代碼
 const ogLocaleMap: Record<Locale, string> = {
   zh: 'zh_TW',
+  'zh-CN': 'zh_CN',
   en: 'en_US',
   ja: 'ja_JP',
+  ko: 'ko_KR',
 }
 
 /**

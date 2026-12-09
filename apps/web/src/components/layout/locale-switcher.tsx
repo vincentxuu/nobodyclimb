@@ -14,8 +14,10 @@ import { routing } from '@/i18n/routing'
 
 const localeLabels: Record<string, string> = {
   zh: '繁中',
+  'zh-CN': '简中',
   en: 'EN',
   ja: '日',
+  ko: '한',
 }
 
 export function LocaleSwitcher() {

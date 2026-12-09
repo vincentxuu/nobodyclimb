@@ -4,6 +4,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
 import { ResultPageClient } from '@/components/quiz/ResultPageClient'
+import { routing } from '@/i18n/routing'
 import { SITE_NAME, SITE_URL } from '@/lib/constants'
 import { buildHreflangAlternates, buildOgLocale } from '@/lib/i18n-metadata'
 
@@ -14,8 +15,7 @@ const EXCERPT_LENGTH: Record<string, number> = { en: 160 }
 const DEFAULT_EXCERPT_LENGTH = 100
 
 export function generateStaticParams() {
-  const locales = ['zh', 'en', 'ja']
-  return locales.flatMap((locale) => VALID_CODES.map((type) => ({ locale, type })))
+  return routing.locales.flatMap((locale) => VALID_CODES.map((type) => ({ locale, type })))
 }
 
 type Props = {

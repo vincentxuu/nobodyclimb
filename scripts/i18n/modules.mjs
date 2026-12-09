@@ -59,7 +59,7 @@ export const MODULES = {
   site: ['Metadata', 'AboutPage', 'ErrorPage', 'Countries', 'Badges'],
 }
 
-export const LOCALES = ['zh', 'en', 'ja']
+export const LOCALES = ['zh', 'zh-CN', 'en', 'ja', 'ko']
 
 /** namespace → module 的反查表 */
 export const NAMESPACE_TO_MODULE = Object.fromEntries(

@@ -112,9 +112,6 @@ export const ROUTE_NAMESPACES: Record<string, string[]> = {
     'GymPage',
     'Weather',
   ],
-  "ig-final-comparison": [
-    'InstagramEmbed',
-  ],
   "profile": [
     'Ascent',
     'Badges',

@@ -1,10 +1,10 @@
 import type { Locale as DateFnsLocale } from 'date-fns'
-import { enUS, ja, zhTW } from 'date-fns/locale'
+import { enUS, ja, ko, zhCN, zhTW } from 'date-fns/locale'
 
 /**
  * 日期語系共用工具
  *
- * 把 next-intl 的 locale（zh / en / ja）對應到：
+ * 把 next-intl 的 locale（zh / zh-CN / en / ja / ko）對應到：
  * - Intl / toLocaleDateString 用的 BCP 47 語系代碼
  * - date-fns 的 locale 物件
  *
@@ -18,14 +18,18 @@ const DEFAULT_LOCALE = 'zh'
 
 const intlLocaleMap: Record<string, string> = {
   zh: 'zh-TW',
+  'zh-CN': 'zh-CN',
   en: 'en-US',
   ja: 'ja-JP',
+  ko: 'ko-KR',
 }
 
 const dateFnsLocaleMap: Record<string, DateFnsLocale> = {
   zh: zhTW,
+  'zh-CN': zhCN,
   en: enUS,
   ja,
+  ko,
 }
 
 /** next-intl locale → Intl 語系代碼（未知語系退回 zh-TW） */
