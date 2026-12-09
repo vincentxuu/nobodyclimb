@@ -89,7 +89,7 @@
     },
     "metaNotFound": "클라이밍장을 찾을 수 없어요",
     "metaNotFoundDesc": "찾으시는 클라이밍장이 존재하지 않아요",
-    "metaDescription": "{name}은(는) {address}에 있으며 {type} 시설을 제공해요.",
+    "metaDescription": "{address}에 있는 {name}에서는 {type} 시설을 이용할 수 있어요.",
     "keywordGym": "클라이밍장",
     "keywordIndoor": "실내 클라이밍"
   }

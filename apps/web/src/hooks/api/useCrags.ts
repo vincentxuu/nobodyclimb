@@ -31,6 +31,7 @@ import {
   localizeCragDetail,
   localizeCragName,
   localizeCragRoutes,
+  localizeNamePair,
   localizeRouteDetail,
 } from '@/lib/data-i18n'
 
@@ -236,8 +237,9 @@ export function useCragDetailBySlug(slug: string) {
  * 獲取岩場路線列表（側邊欄用輕量格式，包含區域名稱）
  */
 export function useCragRoutes(cragId: string) {
+  const locale = useLocale()
   return useQuery({
-    queryKey: ['crag', cragId, 'routes'],
+    queryKey: ['crag', cragId, 'routes', locale],
     queryFn: async (): Promise<RouteSidebarItem[]> => {
       // 同時獲取路線和區域資料，以建立區域名稱映射
       const [routesResponse, areasResponse] = await Promise.all([
@@ -247,9 +249,22 @@ export function useCragRoutes(cragId: string) {
 
       const apiRoutes = routesResponse.data || []
       const apiAreas = areasResponse.data || []
-      const areaMap = new Map(apiAreas.map((a) => [a.id, a.name]))
+      const areaMap = new Map(
+        apiAreas.map((a) => [a.id, localizeNamePair(locale, a.name, a.name_en).primary])
+      )
 
-      return apiRoutes.map((route) => adaptRouteToSidebarItem(route, areaMap))
+      return apiRoutes.map((route) => {
+        const item = adaptRouteToSidebarItem(route, areaMap)
+        const names = localizeNamePair(locale, item.name, item.nameEn)
+        const sector = item.sector ? localizeNamePair(locale, item.sector, item.sectorEn) : null
+        return {
+          ...item,
+          name: names.primary,
+          nameEn: names.secondary || undefined,
+          sector: sector?.primary || item.sector,
+          sectorEn: sector?.secondary || undefined,
+        }
+      })
     },
     enabled: !!cragId,
     staleTime: STALE_TIME,
@@ -261,12 +276,16 @@ export function useCragRoutes(cragId: string) {
  * 獲取岩場區域列表（用於篩選）
  */
 export function useCragAreas(cragId: string) {
+  const locale = useLocale()
   return useQuery({
-    queryKey: ['crag', cragId, 'areas'],
+    queryKey: ['crag', cragId, 'areas', locale],
     queryFn: async (): Promise<Array<{ id: string; name: string }>> => {
       const response = await cragService.getCragAreas(cragId)
       const apiAreas = response.data || []
-      return apiAreas.map(adaptAreaToListItem)
+      return apiAreas.map((area) => ({
+        ...adaptAreaToListItem(area),
+        name: localizeNamePair(locale, area.name, area.name_en).primary,
+      }))
     },
     enabled: !!cragId,
     staleTime: STALE_TIME,
@@ -306,7 +325,11 @@ export function useCragFullRoutes(cragId: string) {
         cragService.getCragRoutes(cragId),
         loadCragOverlays(locale, cragId),
       ])
-      return localizeCragRoutes((response.data || []).map(adaptApiRouteToCragRoute), overlays)
+      return localizeCragRoutes(
+        (response.data || []).map(adaptApiRouteToCragRoute),
+        overlays,
+        locale
+      )
     },
     enabled: !!cragId,
     staleTime: STALE_TIME,
@@ -327,11 +350,12 @@ export function useRouteDetail(cragId: string, routeId: string) {
       area: { id: string; name: string } | null
     } | null> => {
       // 並行獲取路線、岩場、區域資料
-      const [routesResponse, cragResponse, areasResponse, overlays] = await Promise.all([
+      const [routesResponse, cragResponse, areasResponse, overlays, names] = await Promise.all([
         cragService.getCragRoutes(cragId),
         cragService.getCragById(cragId),
         cragService.getCragAreas(cragId),
         loadCragOverlays(locale, cragId),
+        loadCragNameOverlays(locale),
       ])
 
       const apiRoutes = routesResponse.data || []
@@ -342,15 +366,17 @@ export function useRouteDetail(cragId: string, routeId: string) {
       if (!apiCrag) return null
 
       const apiAreas = areasResponse.data || []
-      const areaName = apiRoute.area_id
-        ? apiAreas.find((a) => a.id === apiRoute.area_id)?.name || ''
+      const apiArea = apiRoute.area_id ? apiAreas.find((a) => a.id === apiRoute.area_id) : null
+      const areaName = apiArea
+        ? localizeNamePair(locale, apiArea.name, apiArea.name_en).primary
         : ''
 
       return {
-        route: localizeRouteDetail(adaptRouteToDetail(apiRoute), overlays),
+        route: localizeRouteDetail(adaptRouteToDetail(apiRoute), overlays, locale),
         crag: {
           id: apiCrag.id,
-          name: apiCrag.name,
+          name: localizeCragName(names, apiCrag.id, locale, apiCrag.name, apiCrag.location || '')
+            .name,
           slug: apiCrag.slug,
         },
         area: apiRoute.area_id ? { id: apiRoute.area_id, name: areaName } : null,
