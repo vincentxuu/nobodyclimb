@@ -1,24 +1,3 @@
-<!-- OPENSPEC:START -->
-# OpenSpec Instructions
-
-These instructions are for AI assistants working in this project.
-
-Always open `@/openspec/AGENTS.md` when the request:
-
-- Mentions planning or proposals (words like proposal, spec, change, plan)
-- Introduces new capabilities, breaking changes, architecture shifts, or big performance/security work
-- Sounds ambiguous and you need the authoritative spec before coding
-
-Use `@/openspec/AGENTS.md` to learn:
-
-- How to create and apply change proposals
-- Spec format and conventions
-- Project structure and guidelines
-
-Keep this managed block so 'openspec update' can refresh the instructions.
-
-<!-- OPENSPEC:END -->
-
 ## 專案規範
 
 進行任何開發工作（規劃、實作、除錯、review）前，先讀 `.claude/skills/project-rules/SKILL.md` 了解專案規範。
@@ -33,9 +12,9 @@ commit 時必須依序執行：
 
 ### 品質檢查指令
 
-- `pnpm run lint` — ESLint（turbo 跑所有 packages）
-- `pnpm run typecheck` — TypeScript 類型檢查（turbo 跑所有 packages）
-- `pnpm run format` — Prettier 自動修復格式問題
+- `pnpm run lint` — Biome（`biome check .`）
+- `pnpm run typecheck` — TypeScript 類型檢查（`pnpm -r` 跑各 package；不會先 build 共用 packages，新環境先跑 `pnpm --filter "./packages/*" build`；mobile 沒有 typecheck script，要在 `apps/mobile` 手動跑 `npx tsc --noEmit`）
+- `pnpm run format` — Biome 自動修復格式問題（`biome format --write .`）
 
 ## Push 流程
 
