@@ -119,10 +119,10 @@ Release workflow 的 `smoke` job 會在每次 push main 後執行（`scripts/rel
 
 1. 等這個 commit 觸發的 Deploy API／Deploy Web 跑完；任一失敗就標紅並提示回滾。
 2. `https://nobodyclimb.cc/` 回 200、`https://api.nobodyclimb.cc/health` 回 `{"status":"ok"}`。
-3. 用 `PROD_SMOKE_JWT_TOKEN` 對 `/api/v1/ai/ask` 問一題（`no_cache: true`），必須有回答。
+3. 用 `PROD_SMOKE_EMAIL`／`PROD_SMOKE_PASSWORD` 登入測試帳號（access token 只有 15 分鐘，所以每次執行時才登入；沒設帳密才退回 `PROD_SMOKE_JWT_TOKEN`），對 `/api/v1/ai/ask` 問一題（`no_cache: true`），必須有回答。
 4. 用回應的 `X-Trace-Id` 到 gatelane 查 judge 分數，最多等 3 分鐘；沒看到只警告（judge 是背景執行），需人工確認。
 
-本機也能跑：`SMOKE_JWT_TOKEN=… pnpm release:smoke https://api.nobodyclimb.cc`。
+本機也能跑：`SMOKE_EMAIL=… SMOKE_PASSWORD=… pnpm release:smoke https://api.nobodyclimb.cc`。
 
 ## 回滾
 
@@ -269,7 +269,41 @@ Trace：
 
 1. 新增 secret `RELEASE_PAT`：fine-grained token，只授權這個 repo 的 Contents（read/write）與 Pull requests（read/write）。用它開的發布 PR 才會觸發 CI；沒有它時 workflow 改用 `GITHUB_TOKEN`，PR 上的 CI 需要手動觸發（例如關閉再打開 PR）。
 2. 若不設 `RELEASE_PAT`：到 Settings → Actions → General 勾選「Allow GitHub Actions to create and approve pull requests」，否則 workflow 無法開 PR。
-3. 新增 secret `PROD_SMOKE_JWT_TOKEN`：production 上專用測試帳號的 JWT（一般使用者權限），給冒煙測試呼叫 `/ai/ask`；沒設時只測 health。
+3. 新增 secret `PROD_SMOKE_EMAIL`／`PROD_SMOKE_PASSWORD`（production 測試帳號，一般使用者權限）與 `EVAL_EMAIL`／`EVAL_PASSWORD`（preview 測試帳號）。冒煙測試與 RAG 評估都在執行時登入；access token 只有 15 分鐘，所以不要再用固定 JWT（`PROD_SMOKE_JWT_TOKEN`、`EVAL_JWT_TOKEN` 只當備援）。帳密都沒設時冒煙測試只測 health，評估直接失敗。
 4. 確認 `GATELANE_PUBLIC_KEY`／`GATELANE_SECRET_KEY` 所屬的 gatelane project 同時收得到 preview 評估與 production trace；若 production 寫到另一個 project，冒煙測試查不到分數，需另外提供該 project 的 key。
-5. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
-6. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
+5. 讓 GitHub Actions 通過 Cloudflare 的 bot 防護，見下一節。
+6. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
+7. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
+
+## CI 通過 Cloudflare bot 防護
+
+nobodyclimb.cc 是 Free 方案並開著 **Bot Fight Mode**。GitHub Actions runner 來自 Microsoft 的 ASN 8075，會被 Bot Fight Mode 回 Managed Challenge（HTTP 403、「Just a moment...」），所以 RAG 評估、冒煙測試和 i18n 冒煙測試都拿不到內容。Security Events 裡這些請求的 Service 欄是 Bot Fight Mode。
+
+- Bot Fight Mode 不在 Ruleset Engine 上，WAF custom rule 的 Skip 對它無效（[官方文件](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/#limitations)）。
+- 帳號裡沒有 Cloudflare Access 應用程式，所以 `CF-Access-Client-Id`／`CF-Access-Client-Secret` header 不影響這件事。
+- 不要把 GitHub Actions 的 IP 範圍整段放行（IP Access rule），範圍太大，等於對所有 Actions 使用者開門。
+
+CI 會在設定了 secret `NBC_CI_TOKEN` 時帶上 `x-nbc-ci: <NBC_CI_TOKEN>` header（評估、冒煙測試、i18n 冒煙測試都有帶）。Cloudflare 規則用這個 header 認出 CI，二選一：
+
+**做法 A（免費）：關掉 Bot Fight Mode，改用可豁免的 custom rule。**
+
+1. Security → Settings → Bot traffic → Bot fight mode：關閉。
+2. Security → WAF → Custom rules → Create rule：
+   - Name：`Challenge datacenter traffic (CI exempt)`
+   - Expression（Edit expression）：
+     ```
+     (http.host in {"nobodyclimb.cc" "preview.nobodyclimb.cc" "api.nobodyclimb.cc" "api-preview.nobodyclimb.cc"})
+     and (ip.src.asnum in {8075 16509 14618 15169 396982 14061 24940 16276 63949 20473 45102 37963 132203})
+     and not cf.client.bot
+     and not any(http.request.headers["x-nbc-ci"][*] eq "<NBC_CI_TOKEN 的值>")
+     ```
+   - Action：Managed Challenge
+3. 放在其他 custom rule 前面。這條規則挑戰常見雲端機房 ASN（Microsoft、AWS、Google、DigitalOcean、Hetzner、OVH、Linode、Vultr、阿里雲、騰訊雲），已驗證的搜尋引擎爬蟲（`cf.client.bot`）和帶正確 header 的 CI 除外。
+
+**做法 B（付費 Pro）：改用 Super Bot Fight Mode。** 它在 Ruleset Engine 上，可以 Skip：
+
+1. 升級 Pro，到 Security → Settings → Bot traffic 關掉 Bot Fight Mode，開 Super Bot Fight Mode（Definitely automated：Managed Challenge）。
+2. 新增 custom rule：Expression 為 `(http.host in {"nobodyclimb.cc" "preview.nobodyclimb.cc" "api.nobodyclimb.cc" "api-preview.nobodyclimb.cc"}) and any(http.request.headers["x-nbc-ci"][*] eq "<NBC_CI_TOKEN 的值>")`，Action 選 Skip，勾選 **All Super Bot Fight Mode rules** 與 **All remaining custom rules**，並放在最前面。
+
+`NBC_CI_TOKEN` 輪替：產生新值 → `gh secret set NBC_CI_TOKEN` → 更新上面規則裡的值。
+
