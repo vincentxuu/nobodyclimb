@@ -33,6 +33,7 @@ import {
 } from './llm-response'
 import { buildThinkingParams } from './model-params'
 import { isContextDependentQuery } from './nlp'
+import { withTransientRetry } from './transient-retry'
 import type { LLMResponse } from './types'
 
 // 追問常見的指代詞：這些 / 那條 / 其中 / 哪一條 / 上面 / 剛剛 / 它們 / 第二條 ...
@@ -46,6 +47,9 @@ const MAX_CARRY_OVER_SOURCES = 10
 const RESPONSE_MATCH_LENGTH = 30
 /** 改寫 LLM 的超時（毫秒）；這段在 pipeline 開始前串行執行，不能太長 */
 const REWRITE_TIMEOUT_MS = 2500
+/** 改寫遇到暫時性錯誤時的重試等待與最少剩餘時間（毫秒） */
+const REWRITE_RETRY_BACKOFF_MS = 200
+const REWRITE_RETRY_MIN_REMAINING_MS = 1200
 /** 改寫結果長度上限；超過視為模型失控，退回原 query */
 const REWRITE_MAX_LENGTH = 160
 
@@ -279,15 +283,25 @@ export async function rewriteFollowUpQuery(
       ) => Promise<LLMResponse>
     }
     const rewriteStartedAt = new Date()
+    // 容量不足（3040）等暫時性錯誤通常立刻回來，時間還夠就再打一次；改寫失敗追問會失去上下文
+    const rewriteDeadline = Date.now() + REWRITE_TIMEOUT_MS
     const result = await withTimeout(
-      ai.run(
-        model,
+      withTransientRetry(
+        () =>
+          ai.run(
+            model,
+            {
+              messages: [{ role: 'user', content: prompt }],
+              max_tokens: 120,
+              ...buildThinkingParams(model, false),
+            },
+            gatewayOptions
+          ),
         {
-          messages: [{ role: 'user', content: prompt }],
-          max_tokens: 120,
-          ...buildThinkingParams(model, false),
-        },
-        gatewayOptions
+          deadlineAt: rewriteDeadline,
+          backoffMs: REWRITE_RETRY_BACKOFF_MS,
+          minRemainingMs: REWRITE_RETRY_MIN_REMAINING_MS,
+        }
       ),
       REWRITE_TIMEOUT_MS,
       'followup-rewrite'
