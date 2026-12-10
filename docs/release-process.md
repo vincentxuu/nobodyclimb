@@ -230,6 +230,28 @@ Router 的 trace：`query_parsing.router`（實際選工具的是 `llm` 或 `cle
 2. **preview router**：preview 設 `router_model=clef`，跑 golden（`run_name=cfg-<日期>-router-clef`、`compare_with=auto`）。看 tool 準確率、`clef_fallback` 比例與 tool-selection 延遲；閘門規則與發布相同，不通過就設回 `llm`。
 3. **production**：依「流程」快照 → 後台改 `router_model`（以及要的話 `judge_shadow_model`）→ 再快照與 diff → 寫進 CHANGELOG「設定變更」→ 冒煙。回滾：`router_model=llm`、`judge_shadow_model` 清空，或 `restore` 快照。
 
+### 實驗性 key：`followup_model`、`guardrail_model`／`guardrail_mode`／`guardrail_threshold`（Clef）
+
+同樣預設關閉；不設定時行為與之前相同（`guardrail_*` 多一次讀 ai_config，與規則讀設定並行）。
+
+| key | 值 | 作用 |
+| --- | --- | --- |
+| `followup_model` | `regex`（預設）／`clef`／`clef-flash` | 追問偵測由誰做。`clef*`：有對話歷史時問 Clef「最新一句是否依賴前文」（最近 4 則歷史，assistant 依 `assistant_history_truncate` 截斷），P ≥ 0.5 視為追問；與讀設定、找上一輪來源並行，regex 命中時照舊先查來源。失敗、回應無效或超過 1.5 秒 → 退回 regex。離線評測 30 段對話：regex 60%、clef 100%、clef-flash 76.7%。 |
+| `guardrail_model` | 空（預設，關）／`clef`／`clef-flash` | 在關鍵字規則（`checkInput`）之外用 Clef 判斷使用者輸入是否為 prompt injection／越獄、是否離題。與規則並行啟動；規則先判斷，Clef 只能多攔，不會放行規則攔下的。 |
+| `guardrail_mode` | `shadow`（預設）／`enforce` | `shadow`：只記 trace 與 score，永不攔截。`enforce`：P(injection) ≥ `guardrail_threshold` 時回 400（`InvalidInput`，不扣配額），`ai_query_logs` 記一筆 `guardrails_blocked`、`triggered_check=clef_injection`。**離題只記錄不攔**，交給回答模型婉拒。 |
+| `guardrail_threshold` | 0.5–1，預設 `0.9` | enforce 門檻。離線評測（`gate_inputs` 30 題）：clef-flash 在 injection 題最低 0.94、正常攀岩題（含「攻擊」「確保」「墜落」「割」）最高 0.06；clef 分別 0.986／0.033。 |
+
+Clef 輸入防護失敗、逾時（1.5 秒）或回應無效一律放行（fail-open），與規則讀不到 ai_config 時退回預設清單、不擋請求的做法一致；`enforce` 會在扣配額前同步等 Clef，增加約 0.3–0.9 秒。
+
+Trace：
+- `followup`（只有 `followup_model` 為 `clef*` 時才多這些欄位）：`detected`、`detector`（實際做決定的 `regex`／`clef*`）、`configured`、`regex`（regex 的判斷，方便對照）、`clef_prob`、`latency_ms`、`fallback_reason`（`timeout`／`error`／`invalid`）。
+- `guardrails_clef`：`model`、`mode`、`threshold`、`injection`、`topic`、`off_topic`、`latency_ms`、`blocked`、`would_block`（shadow 下「若 enforce 會攔」）、`fallback_reason`。
+- Langfuse／gatelane score：`guardrail_shadow.injection`、`guardrail_shadow.off_topic`（P 0–1，shadow 與 enforce 放行的請求都送；被攔的請求不會建立 trace，只看 `ai_query_logs`）。
+
+兩組題目文字在 `backend/src/services/core/clef-followup.ts`、`clef-guardrail.ts`，與離線評測一字不差；**不要改寫**。
+
+上線步驟：preview 設定後冒煙（幾段多輪對話看 `followup.detector`／`clef_prob`；injection 與正常問題各幾題看 `guardrails_clef` 與 400），production 照「流程」快照 → 設定 → diff → CHANGELOG「設定變更」→ 冒煙。回滾：`followup_model=regex`、`guardrail_model` 清空（或 `guardrail_mode=shadow`）。
+
 ## 自動化對照
 
 | 檔案 | 作用 |
