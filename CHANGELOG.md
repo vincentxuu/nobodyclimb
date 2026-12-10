@@ -32,6 +32,16 @@
 - tool registry 的工具描述改成較明確的選工具判準（Clef 離線評測用的版本），LLM 的 tool selection prompt 也會用到
 - 建立正式發布流程：CHANGELOG、CalVer 版本號、prepare-release／release workflow、golden 評估發布閘門、`ai_config` 快照與還原腳本
 
+### 設定變更
+
+production `ai_config`／`ai_prompts`，在本版部署完成後套用（preview rc3 驗證結果見發布 PR）：
+
+- `llm_model`: `@cf/meta/llama-4-scout-17b-16e-instruct` → `@cf/deepseek-ai/deepseek-v4.1-flash-1017`
+- `simple_model`: `@cf/meta/llama-4-scout-17b-16e-instruct` → `@cf/deepseek-ai/deepseek-v4.1-flash-1017`
+- `lightweight_model`: `@cf/meta/llama-4-scout-17b-16e-instruct` → `@cf/deepseek-ai/deepseek-v4.1-flash-1017`
+- `ai_prompts.sql_result_assembly_prompt`：v1 → v2（v1 封存；內容與 preview 相同）
+- `router_model`／`judge_shadow_model` 維持未設定（Clef router 不在本版啟用）
+
 ## 正式發布流程建立前的上線紀錄
 
 以下是導入版本號前、以「merge to prod」PR（develop → main）上線的內容，沒有對應的 tag。
