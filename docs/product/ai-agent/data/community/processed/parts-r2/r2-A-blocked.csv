@@ -1,0 +1,18 @@
+category,sub_category,name,city,district,recommended_for,mention_count,sentiment,sample_quote,source_urls,latest_mention_date,notes
+learning,gym,STONE 抱石館（輔大附近）,新北市,新莊區,抱石入門場地,3,recommend,Dcard 三位留言者推輔大附近的 STONE,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 Dcard；older post；同串 3 位不同留言者
+learning,gym,紅石攀岩 Redrock,台北市,士林區,抱石場地；選手帶的免費抱石課,2,mixed,民營抱石場不錯；免費課換教練後小孩不想上,https://www.dcard.tw/f/sport/p/224787761|https://atc0317.pixnet.net/blog/posts/10325898640,2016-09,R2 Dcard＋Pixnet；older post；課程已停（2016）
+learning,gym,內湖運動中心攀岩館（光合作用）,台北市,內湖區,上攀場地,1,mixed,場地很優，但不適合新手,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 Dcard；older post
+learning,gym,iClimb 風城攀岩（成功館／勝利館）,新竹縣,竹北市,室內上攀,1,recommend,留言稱新竹風城是當時最高的室內岩場,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 Dcard；older post
+learning,gym,Mega STONE Climbing Gym,新北市,新莊區,抱石初體驗,1,recommend,第一次抱石，入口隱密、可租鞋,https://saralovefly.pixnet.net/blog/posts/15318438644,2020-01-16,R2 Pixnet 個人遊記（原文寫 MaGa抱石場，頭前庄站）
+learning,gym,原岩攀岩館 萬華店,台北市,萬華區,抱石入門（星光時段）,1,recommend,平日晚上星光時段首訪，下班人潮多,https://xenia9.pixnet.net/blog/posts/16020334518,2020-09-23,R2 Pixnet 個人遊記
+learning,gym,B-topia 攀岩館,高雄市,前鎮區,抱石入門,1,recommend,第一次去有人教安全落地，近捷運不算貴,https://penguinruby.pixnet.net/blog/posts/48628840,2023-03-19,R2 Pixnet 個人遊記；南部
+learning,gym,文山運動中心攀岩場,台北市,文山區,小型攀岩場，有老師，收費低,1,recommend,小型攀岩場有專業老師，收費不高,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 新列；Dcard；older post；現況未查
+learning,gym,中央大學攀岩場（岩塔）,桃園市,中壢區,戶外岩塔上攀與抱石場,1,recommend,留言稱中央的岩塔是很優的岩場,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 新列；older post；校園場地對外開放規則未查
+learning,gym,蕃薯藤抱石場,桃園市,,抱石場,1,recommend,桃園的蕃薯藤抱石場不錯,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 新列；older post；是否仍營運未查
+learning,gym,頂呱呱抱石場（楊梅）,桃園市,楊梅區,抱石場,1,recommend,楊梅的頂呱呱抱石場不錯,https://www.dcard.tw/f/sport/p/224787761,2016-09,R2 新列；older post；是否仍營運未查
+gear,shop,登山友 Ting San Iou,台北市,中正區,初學者買第一雙岩鞋的諮詢,1,recommend,初學者直接去登山友，會給足夠諮詢,https://atc0317.pixnet.net/blog/posts/10031696828,2012-03-21,R2 Pixnet；older post；文中點名店員（見 practitioner-r2-A）
+gear,shop,迪卡儂 Decathlon（Simond）,全台,,入門吊帶與岩鞋,1,recommend,不確定會不會持續爬，先買平價又安全的,https://www.mobile01.com/topicdetail.php?f=293&t=6153599,2020-07-29,R2 Mobile01；原 PO 自述用過
+gear,shoes,Five Ten Coyote,,,入門岩鞋,1,mixed,入門款，比試穿的 La Sportiva 難穿,https://www.mobile01.com/topicdetail.php?f=293&t=995024,2009-03-29,R2 新列；Mobile01；older post；TW
+gear,general,（一般提醒）第一雙岩鞋：一定要試穿、別買太小,,,岩鞋尺寸與購買方式,2,recommend,比平常小半號到一號即可，一定要試穿,https://www.mobile01.com/topicdetail.php?f=293&t=6153599|https://atc0317.pixnet.net/blog/posts/10031696828,2020-07-29,R2 新列；通則列非店家；Pixnet 文另建議初學者勿網購（2012 older post）
+injury_medical,general,（一般提醒）抱石過度使用造成高爾夫球肘：岩友經驗,,,高爾夫球肘、前臂過度使用,2,mixed,復健科熱敷電療感覺沒用，自費 PT 放鬆加調整強度才好,https://www.dcard.tw/f/fitness/p/244419263,2023-07-16,R2 新列；通則列非機構；2 位攀岩相關留言者；未點名台灣院所；另提國外線上攀岩 PT
+injury_medical,hospital,中國醫藥大學附設醫院（自費浮針）,台中市,北區,高爾夫球肘,1,warning,岩友伴侶試過自費浮針，持續一段時間無效,https://www.dcard.tw/f/fitness/p/244419263,2023-07-14,R2 新列；原文寫「中國醫藥學院」，院區不明；單一案例，不構成療效評價；轉述

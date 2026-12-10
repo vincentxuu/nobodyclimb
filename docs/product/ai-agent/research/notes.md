@@ -1,0 +1,13 @@
+# raw notes
+- TFDA 醫用軟體分類分級參考指引 (104.4.13 制定; 109.12.24; 111.9.15 修正) https://www.fda.gov.tw/tc/siteListContent.aspx?id=41636 ; 判定原則6點(醫材法第3條定義/分類分級辦法第4條附表/是否宣稱診斷治療/對治療重要性/對診斷貢獻/危害程度)；健康促進軟體(體重、運動(肌力、健身訓練)管理、運動紀錄、睡眠..)非醫材；記錄飲食熱量非醫材；協助選擇健康生活型態降低慢病風險非醫材，但「用於治療或改善特定疾病或症狀」則可能是 (彰化衛生局轉載週報842期 https://www.chshb.gov.tw/node/219114263)
+- Schöffl 2003 WEM 14:94-100 PMID 12825883: 604 injured climbers; pulley 20%; grade 1 39%,2 25%,3 30%,4 6%; 1-3 conservative, 4 surgery
+- Table (Schöffl 2003 reproduced sportEX): G1 none immob, functional 2-4wk, tape; easy after 4wk; full 6wk; taping 3mo. G2 10d immob; 2-4wk; tape; easy after 4wk; full 6-8wk; tape 3mo. G3 10-14d; 4wk; thermoplastic/soft-cast ring; easy after 6-8wk; full 3mo; tape 6mo. G4 surgery; postop 14d; 4wk; ring; easy 4mo; full 6mo; tape >12mo. https://content.yudu.com/A1o90d/MDOnline/resources/685.htm
+- Miro..Schöffl 2021 WEM 32:247 PMID 33966972: US first-line imaging, MRI if inconclusive; conservative incl immobilization, H-tape, pulley protective splint for I-III; surgery IV
+- Schöffl I 2007 J Appl Biomech 23:52 PMID 17585178: H-tape reduced tendon-bone distance 16% (n=8), crimp strength +13% (n=12), circular taping no sig. 
+- Schweizer 2000 J Hand Surg: circular taping ~10% bowstring force; Warme&Brooks 2000 AJSM: no sig diff load to failure taped vs untaped -> taping not preventive
+- Schneeberger & Schweizer 2016 WEM 27:211 pulley protection splint 47 cases
+- Growth plate: BMC guide; Halsey BOA 2023 "Teenage climbers should not train on campus boards until physes closed; unexplained PIP pain not settling after 2 weeks rest -> X-ray (Salter-Harris III base middle phalanx), then MRI"; Morrison & Schöffl: campus board not recommended <18; Schöffl 2018 Res Sports Med PMID 30431364 pediatric
+- Joubert 2020 Front Sports Act Living PMID 33345077: DE (EAT-26>=20) 8.6%; male 6.3%, female 16.5%; female DE associated with ability level
+- IOC REDs 2023 Mountjoy BJSM 57:1073 doi 10.1136/bjsports-2023-106994
+- IFSC REDs policy Feb 2024: LEAF-Q/LEAM-Q + EDE-QS screening, NF clearance; random BMI/HR/BP testing
+- Michael, Witard, Joubert 2019 Cogent Med 6:1667199: CHO 3-7 g/kg/d; ~10-11 kcal/min; fluid ~250mL/h
