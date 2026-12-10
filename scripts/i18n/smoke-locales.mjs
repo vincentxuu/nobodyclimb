@@ -95,7 +95,12 @@ async function check({ locale, path }) {
     const res = await fetch(url, {
       redirect: 'follow',
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { 'user-agent': 'nobodyclimb-i18n-smoke', 'accept-language': locale },
+      headers: {
+        'user-agent': 'nobodyclimb-i18n-smoke',
+        'accept-language': locale,
+        // NBC_CI_TOKEN：讓 Cloudflare WAF 規則豁免 CI（見 docs/release-process.md）
+        ...(process.env.NBC_CI_TOKEN && { 'x-nbc-ci': process.env.NBC_CI_TOKEN }),
+      },
     })
     if (res.status !== 200) return { path, status: res.status, error: `HTTP ${res.status}` }
     return { path, leaks: leakedText(await res.text(), LEAK_RULES[locale]) }

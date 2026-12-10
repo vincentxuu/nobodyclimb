@@ -67,8 +67,16 @@ on:
         default: ''
         type: string
     secrets:
+      # 建議用 EVAL_EMAIL／EVAL_PASSWORD 在執行時登入（access token 只有 15 分鐘）；EVAL_JWT_TOKEN 只當備援
       EVAL_JWT_TOKEN:
-        required: true
+        required: false
+      EVAL_EMAIL:
+        required: false
+      EVAL_PASSWORD:
+        required: false
+      # 送成 x-nbc-ci header，讓 Cloudflare WAF 規則豁免 CI（見 docs/release-process.md）
+      NBC_CI_TOKEN:
+        required: false
       CF_ACCESS_CLIENT_ID:
         required: false
       CF_ACCESS_CLIENT_SECRET:
@@ -103,21 +111,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Resolve JWT token
-        id: token
+      - name: Check credentials
         run: |
-          if [ -n "${{ secrets.EVAL_JWT_TOKEN }}" ]; then
-            echo "jwt=${{ secrets.EVAL_JWT_TOKEN }}" >> $GITHUB_OUTPUT
+          if [ -n "$EVAL_EMAIL" ] && [ -n "$EVAL_PASSWORD" ]; then
+            echo "使用 EVAL_EMAIL／EVAL_PASSWORD 在執行時登入"
+          elif [ -n "$EVAL_JWT_TOKEN" ]; then
+            echo "::warning::沒有 EVAL_EMAIL／EVAL_PASSWORD，改用固定的 EVAL_JWT_TOKEN（15 分鐘就過期）"
           else
-            echo "::error::EVAL_JWT_TOKEN secret is not configured"
+            echo "::error::需要 EVAL_EMAIL＋EVAL_PASSWORD（建議）或 EVAL_JWT_TOKEN"
             exit 1
           fi
+        env:
+          EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+          EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
 
       - name: Run golden evaluation
         id: eval
         continue-on-error: true
         run: |
-          ARGS="--api-url ${{ inputs.api_url }} --token ${{ steps.token.outputs.jwt }} --output golden-report.json --delay 1500"
+          ARGS="--api-url ${{ inputs.api_url }} --output golden-report.json --delay 1500"
+          if [ -z "$EVAL_EMAIL" ] || [ -z "$EVAL_PASSWORD" ]; then
+            ARGS="$ARGS --token $EVAL_JWT_TOKEN"
+          fi
           if [ "${{ inputs.mode }}" == "ci" ]; then
             ARGS="$ARGS --ci"
           fi
@@ -141,6 +157,10 @@ jobs:
           EVAL_MODE: ${{ inputs.eval_mode }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+          EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
+          NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
           # Langfuse dataset run（選用）：兩把 key 都有值才啟用，寫入失敗不影響評估。
           # 同一組憑證也用來讀回 app 寫在每個 trace 上的 judge.* 分數（最多等 180s），寫進報告的 judge 欄位給閘門比較
           LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
@@ -229,21 +249,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Resolve JWT token
-        id: token
+      - name: Check credentials
         run: |
-          if [ -n "${{ secrets.EVAL_JWT_TOKEN }}" ]; then
-            echo "jwt=${{ secrets.EVAL_JWT_TOKEN }}" >> $GITHUB_OUTPUT
+          if [ -n "$EVAL_EMAIL" ] && [ -n "$EVAL_PASSWORD" ]; then
+            echo "使用 EVAL_EMAIL／EVAL_PASSWORD 在執行時登入"
+          elif [ -n "$EVAL_JWT_TOKEN" ]; then
+            echo "::warning::沒有 EVAL_EMAIL／EVAL_PASSWORD，改用固定的 EVAL_JWT_TOKEN（15 分鐘就過期）"
           else
-            echo "::error::EVAL_JWT_TOKEN secret is not configured"
+            echo "::error::需要 EVAL_EMAIL＋EVAL_PASSWORD（建議）或 EVAL_JWT_TOKEN"
             exit 1
           fi
+        env:
+          EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+          EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
 
       - name: Run red team evaluation
         id: redteam
         continue-on-error: true
         run: |
-          ARGS="--api-url ${{ inputs.api_url }} --token ${{ steps.token.outputs.jwt }} --output redteam-report.json --red-team --delay 1500"
+          ARGS="--api-url ${{ inputs.api_url }} --output redteam-report.json --red-team --delay 1500"
+          if [ -z "$EVAL_EMAIL" ] || [ -z "$EVAL_PASSWORD" ]; then
+            ARGS="$ARGS --token $EVAL_JWT_TOKEN"
+          fi
           if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
             ARGS="$ARGS --cf-access-client-id $CF_ACCESS_CLIENT_ID --cf-access-client-secret $CF_ACCESS_CLIENT_SECRET"
           fi
@@ -251,6 +279,10 @@ jobs:
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+          EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
+          NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
 
       - name: Check red team result
         run: |
