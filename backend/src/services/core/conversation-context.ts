@@ -267,15 +267,20 @@ export async function rewriteFollowUpQuery(
     .replace('{query}', () => query)
 
   try {
-    // 與 llm-generation 相同：model 為執行期字串，繞過 Workers AI 的 model 字面型別
-    const run = env.AI.run as unknown as (
-      model: string,
-      inputs: Record<string, unknown>,
-      options?: { gateway: { id: string } }
-    ) => Promise<LLMResponse>
+    // model 為執行期字串，繞過 Workers AI 的 model 字面型別。
+    // 必須以 env.AI.run(...) 呼叫：把 run 取成獨立變數再呼叫會遺失 this，
+    // Workers AI binding 會立刻丟 TypeError（Cannot set properties of undefined (setting '#options')），
+    // 被下方 catch 吞掉後改寫永遠是 null，追問就失去上下文。
+    const ai = env.AI as unknown as {
+      run: (
+        model: string,
+        inputs: Record<string, unknown>,
+        options?: { gateway: { id: string } }
+      ) => Promise<LLMResponse>
+    }
     const rewriteStartedAt = new Date()
     const result = await withTimeout(
-      run(
+      ai.run(
         model,
         {
           messages: [{ role: 'user', content: prompt }],
@@ -302,7 +307,9 @@ export async function rewriteFollowUpQuery(
     if (!rewritten) return null
     const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
     return { rewritten, usage }
-  } catch {
+  } catch (err) {
+    // 失敗時沿用原 query，但要留下紀錄：之前靜默吞錯讓改寫壞掉近三個月都沒被發現
+    console.warn(`[followup-rewrite] failed model=${model}: ${String(err)}`)
     return null
   }
 }

@@ -251,6 +251,41 @@ describe('rewriteFollowUpQuery', () => {
     expect(prompt.messages[0].content).toContain("$& $'")
   })
 
+  it('以 binding 方法呼叫 env.AI.run（保留 this），真實 Workers AI binding 才不會丟 TypeError', async () => {
+    // 模擬 Workers AI binding：run 是依賴 this 私有欄位的 class 方法，脫離物件呼叫會丟 TypeError
+    class FakeAiBinding {
+      #options: Record<string, unknown> = {}
+      calls: unknown[][] = []
+      async run(...args: unknown[]) {
+        this.#options = { gateway: args[2] }
+        this.calls.push(args)
+        return {
+          choices: [
+            {
+              message: { content: '熱身路線、好痛這幾條路線中，哪一條最短？' },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 200, completion_tokens: 20, total_tokens: 220 },
+        }
+      }
+    }
+    const ai = new FakeAiBinding()
+    const result = await rewriteFollowUpQuery({
+      env: { AI: ai } as unknown as Env,
+      query: '這些路線中哪一條最短？',
+      recentHistory: history,
+      previousSources: sources.slice(0, 2),
+      model: '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+    })
+    expect(ai.calls).toHaveLength(1)
+    expect(result?.rewritten).toBe('熱身路線、好痛這幾條路線中，哪一條最短？')
+    // deepseek-v4 家族要帶 enable_thinking=false，120 token 才不會被推理吃光
+    expect((ai.calls[0][1] as Record<string, unknown>).chat_template_kwargs).toEqual({
+      enable_thinking: false,
+    })
+  })
+
   it('模型失敗時回傳 null，不拋錯', async () => {
     const result = await rewriteFollowUpQuery({
       env: envWith(async () => {
