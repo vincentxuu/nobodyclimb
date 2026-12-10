@@ -18,7 +18,7 @@ import { detectUnknownPlace } from './unknown-place-guard'
 export const PERSONAL_QUERY_PATTERN =
   /我.{0,6}(爬過|完攀|攀了|爬了|評了)|我(有幾條|的路線|的紀錄|的完攀|最高|最難)/
 
-const SQL_COUNT_PATTERN = /有幾條|幾條路線|多少條|共有幾|路線數量|路線數|數量統計/
+export const SQL_COUNT_PATTERN = /有幾條|幾條路線|多少條|共有幾|路線數量|路線數|數量統計/
 const SQL_LIST_PATTERN = /有哪些.*路線|列出.*路線|有什麼.*路線|路線有哪些|路線有什麼/
 /** 跨岩場統計（「各岩場」「每個岩場」「哪個岩場最多」）→ 不綁單一岩場，改用 RANK_CRAGS_BY_ROUTES */
 const CROSS_CRAG_PATTERN =
@@ -439,12 +439,23 @@ function applyUnknownPlaceGuard(
   const guardTrace: Record<string, unknown> = { place: unknownPlace }
 
   // 1) 已落到 GK（LLM 直接選或信心 fallback）→ 改走 search_crags，讓 RAG 回報「找不到」
-  if (output.queryType === 'general-knowledge') {
-    guardTrace.rerouted_from = output.parsedQuery?.tool ?? 'general_knowledge'
+  // 1b) 被判成缺岩場要反問（missing-crag；未標 type 時 text-to-sql 也當 missing-crag 回「哪個岩場」）：
+  //     問題其實已指名地點，只是不在資料庫，反問沒有意義，同樣改走 search_crags 回報找不到。
+  //     Clef 路徑在 router 內就會把「單一岩場模板 + 找不到岩場」判成 missing-crag，所以這條要排在它之後
+  const missingCragWithPlace =
+    output.queryType === 'clarification-needed' && output.clarificationType !== 'intent'
+  if (output.queryType === 'general-knowledge' || missingCragWithPlace) {
+    guardTrace.rerouted_from = missingCragWithPlace
+      ? 'clarification-needed'
+      : (output.parsedQuery?.tool ?? 'general_knowledge')
+    output.sqlTemplate = undefined
+    output.sqlParams = undefined
+    output.clarificationType = undefined
     output.queryType = 'simple'
     output.effectiveLlmModel = config.simple_model
+    const { template: _t, clarification_type: _c, ...rest } = output.parsedQuery ?? {}
     output.parsedQuery = {
-      ...(output.parsedQuery ?? {}),
+      ...rest,
       tool: 'search_crags',
       query_type: 'simple',
       params: { crag_name: unknownPlace },

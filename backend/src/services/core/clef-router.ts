@@ -8,7 +8,9 @@
  * ParsedQuery 的組法：
  * - tool：Clef 選的工具；query_type：registry 的 queryType（search_routes / search_crags 用 Clef 的複雜度）
  * - params：沿用既有規則（inferSqlQuery、extractRouteFilters、岩場 / 區域 / 地區清單比對），不讓 Clef 填
- * - template：Clef 選的 SQL 模板（只在 search_sql 時使用）；需要路線名稱的模板規則補不出 route_name → 退回 LLM
+ * - template：Clef 選的 SQL 模板（只在 search_sql 時使用）；需要路線名稱的模板規則補不出 route_name → 退回 LLM；
+ *   LIST_ROUTES_AT_GRADE 一律改 LIST_ROUTES_BY_CRITERIA、只指定區域的無條件清單改走 search_routes（皆同 LLM prompt 規則）
+ * - query_type：search_sql 固定 sql（缺岩場才是 clarification-needed），不看 Clef 的複雜度
  * - confidence 固定 1.0：信心 < 門檻改走 GK 的規則是為 LLM 自評分數設計的，不套在 Clef 路徑
  * - strategy_hint 固定 baseline：不採用 Clef 的策略判斷
  * 後續的 correctSqlTemplate、regex 安全網、未知地點防護（#467）都在 parseQuery 照常套用。
@@ -19,7 +21,12 @@ import { TOOL_SELECTION_PROMPT } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
 import { logGeneration } from '../../utils/langfuse'
 import toolRegistry from '../orchestrators/tool-registry'
-import { extractRouteFilters, inferSqlQuery, type ParsedQueryResult } from '../tools/parse-query'
+import {
+  extractRouteFilters,
+  inferSqlQuery,
+  type ParsedQueryResult,
+  SQL_COUNT_PATTERN,
+} from '../tools/parse-query'
 import { type ClefAnswer, type ClefModel, type ClefQuestion, runClef, topProbability } from './clef'
 
 /** Clef 呼叫逾時（毫秒）；超過就退回 LLM，最壞情況比原本多等這麼久 */
@@ -54,6 +61,9 @@ const ROUTE_NAME_TEMPLATES = new Set([
   'LIST_VIDEOS_FOR_ROUTE',
 ])
 
+/** 路線清單模板：問題指定岩場區域時改走 search_routes（SQL 沒有區域篩選） */
+const LIST_TEMPLATES = new Set(['LIST_ROUTES_BY_CRITERIA', 'LIST_ROUTES_AT_GRADE'])
+
 /** 需要單一岩場的模板：問題裡找不到岩場時比照 LLM 規則改成 clarification-needed（missing-crag） */
 const SINGLE_CRAG_TEMPLATES = new Set([
   'COUNT_ROUTES_AT_CRAG',
@@ -76,6 +86,8 @@ export function buildClefRouterState(
   areas: string[],
   regions: string[]
 ): string {
+  // 註：第一個「已知岩場」出現在規則第一行，所以實際只帶到「重要規則：- 若問題提及」。
+  // 離線評測（golden 59 + holdout 20 + rc 96）帶完整規則反而少對 1 題，判準以 criteria 為主，維持原切法
   const rulesStart = TOOL_SELECTION_PROMPT.indexOf('重要規則：')
   const rulesEnd = TOOL_SELECTION_PROMPT.indexOf('已知岩場')
   return [
@@ -113,8 +125,11 @@ function longestMatch(query: string, names: string[]): string | undefined {
   return [...names].filter((n) => n && query.includes(n)).sort((a, b) => b.length - a.length)[0]
 }
 
+/** Clef 答案被規則改寫的紀錄（寫進 trace 的 query_parsing.clef.adjust，方便對照 Clef 原始選擇） */
+export type ClefAdjust = { from: string; reason: 'area_list' | 'list_template' }
+
 export type ClefRouteOutcome =
-  | { kind: 'ok'; parsed: ParsedQueryResult }
+  | { kind: 'ok'; parsed: ParsedQueryResult; adjust?: ClefAdjust }
   | { kind: 'fallback'; reason: string }
 
 /**
@@ -151,12 +166,41 @@ export function buildParsedQueryFromClef(
   }
 
   if (tool === 'search_sql') {
-    const template = answers.template?.choice
+    let template = answers.template?.choice
+    let adjust: ClefAdjust | undefined
     if (!template || !(template in CLEF_SQL_TEMPLATE_CRITERIA)) {
       return { kind: 'fallback', reason: 'invalid_template' }
     }
     if (ROUTE_NAME_TEMPLATES.has(template)) {
       return { kind: 'fallback', reason: 'route_name_template' }
+    }
+    // 只指定岩場區域、沒有難度 / 類型條件的路線清單（「龍洞鐘塔有哪些路線」）：SQL 模板沒有區域篩選，
+    // 會退化成整個岩場不分條件的清單，比照 LLM 規則改走 search_routes（filter-build 有 area 篩選）。
+    // 有難度 / 類型條件（「關子嶺終極岩有哪些 5.12 以上的路線」）或計數題維持 SQL
+    if (
+      LIST_TEMPLATES.has(template) &&
+      areaName &&
+      Object.keys(filters).length === 0 &&
+      !SQL_COUNT_PATTERN.test(query)
+    ) {
+      const routeParams: Record<string, unknown> = { area_name: areaName }
+      if (cragName) routeParams.crag_name = cragName
+      return {
+        kind: 'ok',
+        parsed: {
+          ...base,
+          tool: 'search_routes',
+          query_type: 'simple',
+          params: routeParams,
+        },
+        adjust: { from: `search_sql:${template}`, reason: 'area_list' },
+      }
+    }
+    // 岩場內依難度 / 類型列路線一律用 LIST_ROUTES_BY_CRITERIA（同 LLM prompt 規則）：
+    // 它同時支援單一難度、基礎難度（5.10 → 5.10a–d）、範圍與類型，不必非得有精確 grade
+    if (template === 'LIST_ROUTES_AT_GRADE') {
+      template = 'LIST_ROUTES_BY_CRITERIA'
+      adjust = { from: 'LIST_ROUTES_AT_GRADE', reason: 'list_template' }
     }
     let params: Record<string, unknown>
     const inferred = inferSqlQuery(query, crags, areas)
@@ -184,6 +228,7 @@ export function buildParsedQueryFromClef(
         params,
         ...(missingCrag ? { clarification_type: 'missing-crag' } : {}),
       },
+      ...(adjust ? { adjust } : {}),
     }
   }
 
@@ -230,6 +275,8 @@ export type ClefRouterMeta = {
   template_top_prob?: number | null
   input_tokens?: number
   error?: string
+  /** 規則改寫了 Clef 的選擇（區域清單改 search_routes、LIST_ROUTES_AT_GRADE 改 BY_CRITERIA） */
+  adjust?: ClefAdjust
 }
 
 /**
@@ -277,6 +324,7 @@ export async function routeWithClef(
     })
     const outcome = buildParsedQueryFromClef(res.answers, query, crags, areas, regions)
     if (outcome.kind === 'fallback') return { result: null, fallbackReason: outcome.reason, meta }
+    if (outcome.adjust) meta.adjust = outcome.adjust
     return { result: outcome.parsed, meta }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

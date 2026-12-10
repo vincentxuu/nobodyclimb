@@ -184,6 +184,71 @@ describe('router_model=clef：Clef 一次問工具 + 複雜度 + 模板', () => 
     expect(out.clarificationType).toBe('missing-crag')
   })
 
+  it.each([
+    ['太魯閣有 5.15a 的路線嗎？', 'COUNT_ROUTES_AT_CRAG', '太魯閣'],
+    ['太魯閣岩場最難的路線是幾級？', 'GRADE_DISTRIBUTION', '太魯閣'],
+    ['柴山猴岩大概有幾條路線？', 'COUNT_ROUTES_AT_CRAG', '柴山猴岩大概'],
+  ])('search_sql：指名資料庫沒有的地點「%s」→ 不反問岩場，未知地點防護改走 search_crags', async (q, template, place) => {
+    const { exec, llm } = setup(async () => answers('search_sql', { template }), {
+      routerModel: 'clef',
+    })
+    const out = await exec(q)
+    expect(llm).not.toHaveBeenCalled()
+    expect(out.queryType).toBe('simple')
+    expect(out.clarificationType).toBeUndefined()
+    expect(out.sqlTemplate).toBeUndefined()
+    expect(out.parsedQuery?.tool).toBe('search_crags')
+    expect(out.parsedQuery?.template).toBeUndefined()
+    expect(out.parsedQuery?.params).toEqual({ crag_name: place })
+    expect(out.trace.query_parsing.unknown_place_guard).toMatchObject({
+      place,
+      rerouted_from: 'clarification-needed',
+    })
+  })
+
+  it('search_sql：LIST_ROUTES_AT_GRADE 一律改用 LIST_ROUTES_BY_CRITERIA（同 LLM 規則），不會因基礎難度失敗退回重路徑', async () => {
+    const { exec } = setup(
+      async () => answers('search_sql', { template: 'LIST_ROUTES_AT_GRADE' }),
+      { routerModel: 'clef' }
+    )
+    const out = await exec('龍洞有哪些 5.10 的路線？')
+    expect(out.queryType).toBe('sql')
+    expect(out.sqlTemplate).toBe('LIST_ROUTES_BY_CRITERIA')
+    expect(out.sqlParams).toEqual({ crag_name: '龍洞', grade: '5.10' })
+    expect(out.trace.query_parsing.clef).toMatchObject({
+      template: 'LIST_ROUTES_AT_GRADE',
+      adjust: { from: 'LIST_ROUTES_AT_GRADE', reason: 'list_template' },
+    })
+  })
+
+  it('search_sql：只指定區域、沒有條件的路線清單 → search_routes（SQL 沒有區域篩選）', async () => {
+    const { exec } = setup(
+      async () => answers('search_sql', { template: 'LIST_ROUTES_BY_CRITERIA' }),
+      { routerModel: 'clef' }
+    )
+    const out = await exec('龍洞鐘塔有哪些路線？')
+    expect(out.parsedQuery?.tool).toBe('search_routes')
+    expect(out.queryType).toBe('simple')
+    expect(out.parsedQuery?.params).toEqual({ crag_name: '龍洞', area_name: '鐘塔' })
+    expect(out.sqlTemplate).toBeUndefined()
+    expect(out.trace.query_parsing.clef).toMatchObject({
+      adjust: { from: 'search_sql:LIST_ROUTES_BY_CRITERIA', reason: 'area_list' },
+    })
+  })
+
+  it.each([
+    ['龍洞鐘塔有哪些 5.11 以上的路線？', 'LIST_ROUTES_BY_CRITERIA'],
+    ['龍洞鐘塔有幾條路線？', 'COUNT_ROUTES_AT_CRAG'],
+  ])('search_sql：區域問題帶條件或是計數（「%s」）→ 維持 SQL', async (q, template) => {
+    const { exec } = setup(async () => answers('search_sql', { template }), {
+      routerModel: 'clef',
+    })
+    const out = await exec(q)
+    expect(out.parsedQuery?.tool).toBe('search_sql')
+    expect(out.queryType).toBe('sql')
+    expect(out.sqlTemplate).toBe(template)
+  })
+
   it('search_routes：query_type 用 Clef 的複雜度，params 帶岩場 / 區域，strategy_hint 固定 baseline', async () => {
     const { exec, llm } = setup(
       async () => answers('search_routes', { complexity: 'complex', p: 0.55 }),
