@@ -8,6 +8,24 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+## [v2026.12.2] - 2026-12-11
+
+### 修正
+
+- Hybrid 路徑（例如「龍洞有哪些適合新手的路線？」）的回答生成逾時（`generation_timeout_ms`，18 秒）不再只回「AI 回答生成超時」，改列出 SQL 候選路線（附路線連結），降級結果不寫入快取
+- Hybrid 候選集最多 20 條，模型會逐條列出全部（約 1,400 output tokens），在 production `max_tokens_generation=800` 下每次都截斷在清單中間、生成時間接近逾時上限；context 開頭改要求挑出最多 6 條比較說明
+- 追問找不到上一輪來源（`followup.matched_log=false`）：hybrid 回答沒有 sources、sql 路徑寫進 `ai_query_logs` 的 sources 是 `[]`，接在這兩條路徑後面的「這些路線中哪一條最短？」都對不到上一輪路線。hybrid 回答改以有提到的候選路線為 sources（也會有來源卡片與路線連結），sql 路徑 log 與回應的 sources 一致
+
+### 設定變更
+
+production `ai_config`，2026-12-11（台北時間）在 v2026.12.1 部署後套用（快照 `production-2026-12-10T16-58-27-672Z-before-clef-followup-guardrail.json` → `production-2026-12-10T16-58-39-686Z-after-clef-followup-guardrail.json`）：
+
+- `followup_model`（新增）: `clef`（追問偵測改由 Clef；回滾設回 `regex` 或刪除此 key）
+- `guardrail_model`（新增）: `clef-flash`（輸入防護加上 Clef 判斷 prompt injection；回滾刪除此 key）
+- `guardrail_mode`（新增）: `enforce`（P(injection) ≥ 門檻即攔截；回滾設回 `shadow` 只記錄）
+- `guardrail_threshold`（新增）: `0.9`
+- 冒煙：production 追問「這些路線中哪一條最短？」`followup.detector=clef`、`rewritten_query`=「龍洞適合新手的路線中哪一條最短？」、`guardrails_clef` 未攔截（injection 0.0186）；prompt injection 輸入回 400
+
 ## [v2026.12.1] - 2026-12-11
 
 ### 新增

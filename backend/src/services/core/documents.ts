@@ -39,7 +39,7 @@ export function extractTitle(doc: AIDocument): string {
 }
 
 // 路線類型英文 → 中文顯示名稱
-function routeTypeLabel(type: string): string {
+export function routeTypeLabel(type: string): string {
   const map: Record<string, string> = {
     sport: '運攀',
     trad: '傳攀',

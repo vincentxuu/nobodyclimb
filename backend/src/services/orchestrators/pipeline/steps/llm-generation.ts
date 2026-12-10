@@ -5,7 +5,12 @@ import { buildThinkingParams } from '../../../core/model-params'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
-import { mergeCarryOverSources, parseSuggestedQuestions } from '../utils'
+import {
+  buildHybridCandidateSources,
+  mergeCarryOverSources,
+  parseSuggestedQuestions,
+  pickMentionedSources,
+} from '../utils'
 
 export const llmGenerationStep: PipelineStep = {
   id: 'llm-generation',
@@ -282,9 +287,17 @@ export const llmGenerationStep: PipelineStep = {
 
     ctx.cannotAnswer = cannotAnswer
     // 回答有提到的上一輪路線併入 sources：來源卡片、連結注入、下一輪追問的來源鏈都靠它
+    // hybrid 沒有檢索 sources，改用回答有提到的 SQL 候選路線（來源卡片、路線連結、下一輪追問都靠它）
+    const retrievedSources =
+      ctx.queryType === 'hybrid' && ctx.sqlCandidates && ctx.sqlCandidates.length > 0
+        ? [
+            ...(ctx.sources ?? []),
+            ...pickMentionedSources(parsedAnswer, buildHybridCandidateSources(ctx.sqlCandidates)),
+          ]
+        : ctx.sources
     const finalSources = cannotAnswer
       ? []
-      : mergeCarryOverSources(parsedAnswer, ctx.carryOverSources, ctx.sources)
+      : mergeCarryOverSources(parsedAnswer, ctx.carryOverSources, retrievedSources)
     ctx.sources = finalSources
 
     // 注入路線連結

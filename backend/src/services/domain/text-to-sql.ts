@@ -285,7 +285,7 @@ export class TextToSqlService {
       const routeType = this.normalizeRouteType(params.route_type as string | undefined)
 
       let sql =
-        'SELECT r.id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE 1=1'
+        'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE 1=1'
       const binds: unknown[] = []
 
       if (cragId) {

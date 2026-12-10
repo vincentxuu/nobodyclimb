@@ -123,3 +123,35 @@ export function mergeCarryOverSources(
   }
   return merged
 }
+
+/**
+ * Hybrid 路徑的 SQL 候選轉成路線 sources。
+ * 以前 hybrid 回答完全沒有 sources：前端沒有來源卡片與路線連結，ai_query_logs 也存成 []，
+ * 下一輪「這些路線中哪一條最短？」找不到上一輪來源（followup.matched_log=false）。
+ */
+export function buildHybridCandidateSources(
+  candidates: Array<Record<string, unknown>> | undefined
+): AISource[] {
+  const sources: AISource[] = []
+  for (const r of candidates ?? []) {
+    const id = typeof r.id === 'string' ? r.id : ''
+    const title = typeof r.name === 'string' ? r.name.trim() : ''
+    if (!id || !title) continue
+    const cragId = typeof r.crag_id === 'string' ? r.crag_id : ''
+    const excerpt = [r.grade, r.crag_name].filter((v) => typeof v === 'string' && v).join('，')
+    sources.push({
+      id,
+      type: 'route',
+      title,
+      url: cragId ? `/crag/${cragId}/route/${id}` : undefined,
+      excerpt,
+      score: 0,
+    })
+  }
+  return sources
+}
+
+/** 只留回答有提到名稱的候選（候選集最多 20 條，回答通常只挑其中幾條） */
+export function pickMentionedSources(answer: string, sources: AISource[]): AISource[] {
+  return sources.filter((s) => s.title && answer.includes(s.title))
+}

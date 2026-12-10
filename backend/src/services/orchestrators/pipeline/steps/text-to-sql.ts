@@ -289,7 +289,8 @@ async function handleSqlPath(
       userId: ctx.userId ?? null,
       query,
       response: answer,
-      sources: [],
+      // 與回應的 sources 相同；下一輪追問（findPreviousTurnSources）靠這欄找回上一輪列出的路線
+      sources: sqlSources,
       latencyMs: Date.now() - ctx.startTime,
       tokenCount: totalTokens > 0 ? totalTokens : (llmNorm.usage?.total_tokens ?? null),
       queryType: 'sql',
@@ -383,7 +384,9 @@ async function handleHybridPath(
       .join('\n')
 
     ctx.sqlCandidates = candidates
-    ctx.sqlContext = sqlContext
+    // 候選集最多 20 條，模型不加限制時會逐條列出全部（deepseek 約 1,400 output tokens），
+    // production max_tokens_generation=800 會截斷在清單中間，生成時間也拉長到接近 generation_timeout_ms
+    ctx.sqlContext = `${buildHybridContextHeader(candidates.length)}\n${sqlContext}`
 
     const candidateDetails = candidates.map((r) => ({
       name: r.name,
@@ -411,6 +414,14 @@ async function handleHybridPath(
     ctx.trace.hybrid_error = err instanceof Error ? err.message : String(err)
     return fallbackToRag(ctx, 'hybrid_error')
   }
+}
+
+/** Hybrid 候選集最多推薦幾條（模型從候選中挑選並比較，不逐條列出全部） */
+export const HYBRID_MAX_RECOMMENDATIONS = 6
+
+/** Hybrid 候選集的 context 開頭：說明這是候選池，請模型挑選而非全部列出 */
+export function buildHybridContextHeader(count: number): string {
+  return `【符合條件的候選路線，共 ${count} 條，依難度由低到高】請從中挑出最符合問題的路線（最多 ${HYBRID_MAX_RECOMMENDATIONS} 條）比較特色與差異，不必逐條列出全部候選。`
 }
 
 // Clarification 路徑：組裝回問
