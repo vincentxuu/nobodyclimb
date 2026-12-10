@@ -104,3 +104,9 @@ jobs:
             -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" \
             -H "Content-Type: application/json" \
             --data '{"purge_everything":true}' || echo "Cache purge failed, continuing..."
+
+      # 部署後抓英文列表頁，檢查畫面有沒有漏出中文（不會回滾，失敗時 job 變紅提醒）
+      - name: i18n smoke check
+        run: |
+          sleep 15
+          node scripts/i18n/smoke-locales.mjs ${{ github.ref == 'refs/heads/main' && 'https://nobodyclimb.cc' || 'https://preview.nobodyclimb.cc' }}

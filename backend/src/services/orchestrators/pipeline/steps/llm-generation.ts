@@ -1,22 +1,11 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
+import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
-import { buildThinkingParams } from '../../ai-graph/providers/cloudflare'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
 import { mergeCarryOverSources, parseSuggestedQuestions } from '../utils'
-
-// 相容 Workers AI 標準格式（response）與 OpenAI chat completions 格式（choices[0].message.content）
-function extractLLMResponse(result: unknown): string {
-  const r = result as Record<string, unknown>
-  if (typeof r.response === 'string' && r.response) return r.response
-  const choices = r.choices as Array<{ message?: { content?: string } }> | undefined
-  const content = choices?.[0]?.message?.content
-  if (typeof content === 'string' && content) return content
-  const thinking = r.thinking
-  if (typeof thinking === 'string' && thinking) return thinking
-  return ''
-}
 
 export const llmGenerationStep: PipelineStep = {
   id: 'llm-generation',
@@ -63,25 +52,17 @@ export const llmGenerationStep: PipelineStep = {
         ...thinkingOffParams,
       }
       const gkStartedAt = new Date()
-      const llmResult = (await env.AI.run(
-        effectiveLlmModel,
-        gkParams,
-        gatewayOptions
-      )) as LLMResponse
-      const rawAnswer = extractLLMResponse(llmResult) || '抱歉，無法生成回答，請稍後再試。'
+      const llmResult = (await env.AI.run(effectiveLlmModel, gkParams, gatewayOptions)) as unknown
+      const llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'llm-generation-gk', effectiveLlmModel)
+      const rawAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-gk',
         startTime: gkStartedAt,
         model: effectiveLlmModel,
         input: gkParams.messages,
         output: rawAnswer,
-        usage: llmResult.usage
-          ? {
-              promptTokens: llmResult.usage.prompt_tokens,
-              completionTokens: llmResult.usage.completion_tokens,
-              totalTokens: llmResult.usage.total_tokens,
-            }
-          : undefined,
+        usage: toLangfuseUsage(llmNorm.usage),
       })
       const { answer: rawGkAnswer, suggested_questions } = parseSuggestedQuestions(rawAnswer)
       const { output: gkFiltered, trace: gkOutputTrace } = checkOutput(
@@ -92,9 +73,11 @@ export const llmGenerationStep: PipelineStep = {
       const answer = gkFiltered || '抱歉，無法生成回答，請稍後再試。'
       trace.guardrails_output = gkOutputTrace
 
-      if (llmResult.usage) {
+      if (llmNorm.usage) {
         tokenBreakdown.main_generation = {
-          ...llmResult.usage,
+          prompt_tokens: llmNorm.usage.prompt_tokens,
+          completion_tokens: llmNorm.usage.completion_tokens,
+          total_tokens: llmNorm.usage.total_tokens,
           model: effectiveLlmModel,
           estimated: false,
         }
@@ -141,7 +124,7 @@ export const llmGenerationStep: PipelineStep = {
         tokenCount:
           totalTokens > 0
             ? totalTokens
-            : (llmResult.usage?.total_tokens ??
+            : (llmNorm.usage?.total_tokens ??
               Math.ceil((gkPersonalized.length + query.length + answer.length) / 2)),
         queryType: 'general-knowledge',
         modelUsed: effectiveLlmModel,
@@ -235,23 +218,25 @@ export const llmGenerationStep: PipelineStep = {
         effectiveLlmModel,
         ragParams,
         gatewayOptions
-      )) as LLMResponse & { thinking?: string }
+      )) as unknown
 
-      rawLLMAnswer = extractLLMResponse(llmResult) || '抱歉，無法生成回答，請稍後再試。'
-      llmUsage = llmResult.usage
+      const llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'llm-generation-rag', effectiveLlmModel)
+      rawLLMAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
+      llmUsage = llmNorm.usage
+        ? {
+            prompt_tokens: llmNorm.usage.prompt_tokens,
+            completion_tokens: llmNorm.usage.completion_tokens,
+            total_tokens: llmNorm.usage.total_tokens,
+          }
+        : undefined
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-rag',
         startTime: ragStartedAt,
         model: effectiveLlmModel,
         input: llmMessages,
         output: rawLLMAnswer,
-        usage: llmResult.usage
-          ? {
-              promptTokens: llmResult.usage.prompt_tokens,
-              completionTokens: llmResult.usage.completion_tokens,
-              totalTokens: llmResult.usage.total_tokens,
-            }
-          : undefined,
+        usage: toLangfuseUsage(llmNorm.usage),
       })
     }
 

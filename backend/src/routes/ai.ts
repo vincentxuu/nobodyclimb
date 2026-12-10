@@ -477,6 +477,10 @@ aiRoutes.post(
           : null
       }
 
+      // Langfuse trace id 不是機密，回給呼叫端方便對照 trace（eval 腳本用來建 dataset run item）
+      const traceId = queryService.getLastTraceId()
+      if (traceId) c.header('X-Trace-Id', traceId)
+
       return c.json({ success: true, data: { ...aiResult, answer: filteredAnswer, quota } })
     } catch (error) {
       // 所有錯誤都退還配額（408 超時、503 熔斷、500 內部錯誤）

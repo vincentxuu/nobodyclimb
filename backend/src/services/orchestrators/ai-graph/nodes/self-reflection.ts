@@ -59,6 +59,7 @@ export async function selfReflectionNode(state: GraphState): Promise<Partial<Gra
     try {
       const retryResult = await state.llmProvider!.chat(llmMessages, {
         model: effectiveLlmModel,
+        thinking: false,
         maxTokens: pipelineConfig.max_tokens_generation,
         gatewayOptions: state.gatewayOptions,
       })

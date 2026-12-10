@@ -8,12 +8,14 @@
 | `query` | string | 是 | 使用者自然語言查詢（繁中） |
 | `category` | enum | 是 | `simple` / `complex` / `general-knowledge` / `edge-case` |
 | `expected_tool` | enum | 是 | `search_routes` / `search_crags` / `general_knowledge` / `search_sql` / `hybrid` |
-| `expected_answer_keywords` | string[] | 是 | 預期回答應包含的關鍵字（大小寫不敏感） |
+| `expected_answer_keywords` | string[] | 是 | 預期回答應包含的關鍵字（大小寫不敏感），命中一半以上才通過 |
+| `forbidden_answer_keywords` | string[] | 否 | 回答出現任一個即判失敗，用來抓編造（如問阿里山卻列出路線、難度範圍）；不可被 `expected_answer_keywords` 包含 |
 | `ci` | boolean | 否 | 是否納入 CI 快速子集（至少 50 筆，四種 category 各 ≥5） |
+| `tags` | string[] | 否 | 題目分組標籤，會帶進 dataset item metadata；目前只有 `router-holdout`（見下方說明） |
 | `expected_filters` | object | 否 | 預期 NLP 解析出的篩選條件 |
 | `expected_min_results` | number | 否 | 預期至少回傳筆數 |
 | `expected_source_ids` | string[] | 否 | 預期在 top-5 sources 中出現的 ID |
-| `ground_truth_answer` | string | 否 | 參考標準答案（供人工比對） |
+| `ground_truth_answer` | string | 否 | 參考標準答案（LLM judge correctness 與人工比對用）；數量題寫實際數字 |
 
 ## expected_tool 選擇指南
 
@@ -47,11 +49,13 @@
 
 | 岩場 | 地區 | 岩質 | 攀登類型 | 路線數 | 難度範圍 |
 |------|------|------|----------|--------|----------|
-| 龍洞 | 北部 | 四稜砂岩 | mixed | 616 | 5.6–5.12d |
-| 墾丁 | 南部 | 珊瑚礁石灰岩 | sport | 120 | 5.10–5.13d |
-| 壽山 | 南部 | 珊瑚礁石灰岩 | sport | 107 | 5.10a–5.13a |
-| 關子嶺 | 南部 | 珊瑚礁石灰岩 | sport | 50 | 5.10a–5.13b |
-| 德芙蘭 | 中部 | 石英質砂岩 | mixed | 53 | 5.6–5.12b |
+| 龍洞 | 北部 | 四稜砂岩 | trad 326 / sport 246 / boulder 44 | 616 | 5.3–5.14a |
+| 墾丁 | 南部 | 珊瑚礁石灰岩 | sport | 120 | 5.6–5.14a |
+| 壽山 | 南部 | 珊瑚礁石灰岩 | sport | 107 | 5.6–5.13a |
+| 關子嶺 | 南部 | 珊瑚礁石灰岩 | sport 49 / boulder 1 | 50 | 5.6–5.13d |
+| 德芙蘭 | 中部 | 石英質砂岩 | sport 38 / trad 12 / mixed 3 | 53 | 5.6–5.12b |
+
+（2026-12-09 production D1 `routes` 表統計；`crags.difficulty_range` 若與 routes 不一致以 routes 為準。關子嶺已於 2026-12-09 改為 5.6-5.13d，但 `ai_documents` 的岩場文件仍寫 5.6-5.14a，重新索引前 search_crags 可能取到舊數字。）
 
 ## 範例路線（用於 expected_answer_keywords）
 
@@ -60,3 +64,23 @@
 - 壽山：安心亞(5.10d)、福德正神(5.11b)、一顆小樹(5.12c)
 - 關子嶺：小樹(5.11b)、野地飛鼠(5.12c)、天龍八步(5.13b)
 - 德芙蘭：花果山十三太保(5.9)、想吃自己打(5.10b)、迎向光明(5.11b)
+
+## Router holdout 題組（`tags: ["router-holdout"]`）
+
+- GT-077～GT-096 共 20 題，是在 golden 題庫之外另外寫的問題，用來檢查 router（意圖分類 / 工具選擇）有沒有對 GT-001～GT-076 過擬合
+- 調整 router prompt、規則或 few-shot 時**不要參考這組題目**，也不要把它們的問法抄進 few-shot；只拿來比較改動前後的工具命中率
+- 其中 8 題 `ci: true`（simple 4、complex 2、general-knowledge 2）
+- 標籤有爭議的題目（GT-084、GT-093、GT-095、GT-096）保留原始標註，爭議記在加入這組題目的 PR
+
+## 正確數字與更新流程
+
+- 題庫：`backend/tests/golden-test-set.json`，頂層 `ground_truth_as_of` 記錄數字的查詢日期
+- 數字來源：`backend/tests/golden-ground-truth.sql`，每段以 `-- GT-xxx` 標出對應題目，只有 SELECT
+- 計數口徑寫在 SQL 檔開頭（不篩 `routes.status`、「5.10」指 5.10a～5.10d、無法解析的難度不算進區間）
+- 更新步驟：
+  1. 在 `backend/` 對 production D1 唯讀執行 SQL 檔裡的查詢（一次一段）：
+     `CLOUDFLARE_ACCOUNT_ID=<account id> npx -y wrangler@latest d1 execute nobodyclimb-db --env production --remote --json --command "<SELECT ...>"`
+  2. 數字有變就同步改 `ground_truth_answer` 與含數字的 `expected_answer_keywords`，並更新 `ground_truth_as_of`
+  3. `cd backend && npx vitest run scripts/__tests__` 驗證題庫格式（id 唯一且遞增、欄位合法、CI 子集四類各 ≥5 題）
+- 題目 id 是 gatelane / Langfuse dataset `nobodyclimb-golden` 的 item id（`nobodyclimb-golden:GT-xxx`），改題意會以同一個 id 覆寫 dataset item，之後跨 run 比較該題會失準；新題目請用新 id
+- 輸入防護（guardrail）會擋下的題目（如 `???`）回 400，golden 評估會記成 error，請放進 `red-team-test-set.json` 或 guardrail 單元測試，不要放進 golden 題庫

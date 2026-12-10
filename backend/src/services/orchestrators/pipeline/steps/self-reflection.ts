@@ -1,6 +1,8 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
-import { LLMResponse, PipelineContext, PipelineStep } from '../types'
+import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
+import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
 
 export const selfReflectionStep: PipelineStep = {
@@ -66,35 +68,37 @@ export const selfReflectionStep: PipelineStep = {
       const regenStartedAt = new Date()
       const retryResult = (await (env.AI.run as Function)(
         effectiveLlmModel,
-        { messages: llmMessages, max_tokens: pipelineConfig.max_tokens_generation },
+        {
+          messages: llmMessages,
+          max_tokens: pipelineConfig.max_tokens_generation,
+          ...buildThinkingParams(effectiveLlmModel, false),
+        },
         gatewayOptions
-      )) as LLMResponse
+      )) as unknown
+      const retryNorm = normalizeAIResult(retryResult)
+      warnIfOutputStarved(retryNorm, 'self-reflection-regen', effectiveLlmModel)
 
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'self-reflection-regen',
         startTime: regenStartedAt,
         model: effectiveLlmModel,
         input: llmMessages,
-        output: retryResult.response ?? '',
-        usage: retryResult.usage
-          ? {
-              promptTokens: retryResult.usage.prompt_tokens,
-              completionTokens: retryResult.usage.completion_tokens,
-              totalTokens: retryResult.usage.total_tokens,
-            }
-          : undefined,
+        output: retryNorm.text,
+        usage: toLangfuseUsage(retryNorm.usage),
       })
 
-      if (retryResult.usage) {
+      if (retryNorm.usage) {
         tokenBreakdown.self_reflection_regen = {
-          ...retryResult.usage,
+          prompt_tokens: retryNorm.usage.prompt_tokens,
+          completion_tokens: retryNorm.usage.completion_tokens,
+          total_tokens: retryNorm.usage.total_tokens,
           model: effectiveLlmModel,
           estimated: false,
         }
       } else {
         const msgLen = llmMessages.reduce((sum, m) => sum + m.content.length, 0)
         const estP = Math.ceil(msgLen / 2)
-        const estC = Math.ceil((retryResult.response ?? '').length / 2)
+        const estC = Math.ceil(retryNorm.text.length / 2)
         tokenBreakdown.self_reflection_regen = {
           prompt_tokens: estP,
           completion_tokens: estC,
@@ -104,7 +108,10 @@ export const selfReflectionStep: PipelineStep = {
         }
       }
 
-      const retryParsed = parseSuggestedQuestions(retryResult.response ?? ctx.rawAnswer ?? '')
+      // 重生成拿不到正文（例如推理吃光 max_tokens）時保留原回答，不拿空字串去 judge
+      if (!retryNorm.text) return ctx
+
+      const retryParsed = parseSuggestedQuestions(retryNorm.text)
       const finalSources = ctx.sources ?? []
       const regenAnswer =
         !ctx.cannotAnswer && finalSources.length > 0

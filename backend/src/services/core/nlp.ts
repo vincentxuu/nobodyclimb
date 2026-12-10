@@ -127,23 +127,17 @@ export function similarGradeRange(gradeNumeric: number, steps = 2): { $gte: numb
 }
 
 // 偵測 query 是否有「推薦相似/類似路線」意圖
+// 完攀某條路線（rp / redpoint）的說法：要有「我」當主詞或「了／完／過」完成語氣，
+// 只問術語（「什麼是 redpoint？」）不算，交給 LLM 判斷（通常是 general_knowledge）
+const REDPOINT_DONE_PATTERN =
+  /我.{0,8}(?<![a-z])(rp|red\s?point)(?![a-z])|(?<![a-z])(rp|red\s?point)(?![a-z])\s*(了|完|過)/i
+
 export function hasSimilarRouteIntent(query: string): boolean {
-  return [
-    '差不多',
-    '類似',
-    '相似',
-    '爬完',
-    '完攀',
-    '爬過',
-    '爬了',
-    '攀了',
-    '下一條',
-    '下一個',
-    'rp',
-    'RP',
-    'redpoint',
-    'red point',
-  ].some((k) => query.includes(k))
+  return (
+    ['差不多', '類似', '相似', '爬完', '完攀', '爬過', '爬了', '攀了', '下一條', '下一個'].some(
+      (k) => query.includes(k)
+    ) || REDPOINT_DONE_PATTERN.test(query)
+  )
 }
 
 // 偵測 query 是否含有指代前文的 context-dependent 詞（需從對話歷史補充位置）

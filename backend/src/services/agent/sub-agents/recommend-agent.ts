@@ -60,6 +60,8 @@ export const recommendSubAgent: SubAgent = {
         model: ctx.models.orchestrator.model,
         maxTokens: ctx.models.orchestrator.maxTokens ?? 1024,
         temperature: 0.3,
+        // 與 agent-loop 收尾一致：預設關 thinking，admin 可在 agent_models 設 thinking: true 重新開啟
+        thinking: ctx.models.orchestrator.thinking ?? false,
       }
     )
 

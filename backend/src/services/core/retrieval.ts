@@ -12,7 +12,14 @@ import type {
 } from '../orchestrators/pipeline/types'
 import toolRegistry from '../orchestrators/tool-registry'
 import { EmbeddingService } from './embedding'
-import { estimateTokens, extractResponseText, type LLMResponse, type SearchResult } from './types'
+import {
+  normalizeAIResult,
+  toLangfuseUsage,
+  toTokenUsageInfo,
+  warnIfOutputStarved,
+} from './llm-response'
+import { buildThinkingParams } from './model-params'
+import type { LLMResponse, SearchResult } from './types'
 
 export type RetrievalDeps = {
   env: Env
@@ -216,30 +223,28 @@ async function decideNextAction(
       ? { gateway: { id: env.AI_GATEWAY_SLUG } }
       : undefined
     const decisionStartedAt = new Date()
-    const result = (await env.AI.run(
+    const result = (await (env.AI.run as Function)(
       model,
-      { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
+      {
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 200,
+        ...buildThinkingParams(model, false),
+      },
       gatewayOptions
     )) as LLMResponse
 
-    const raw = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'agentic-decision', model)
+    const raw = resultNorm.text
     logGeneration(langfuseParent ?? null, {
       name: 'agentic-decision',
       startTime: decisionStartedAt,
       model,
       input: [{ role: 'user', content: prompt }],
       output: raw,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, raw), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
 
     const jsonMatch = raw.match(/\{[\s\S]*\}/)
     if (!jsonMatch) return { action: { type: 'ANSWER' }, usage }

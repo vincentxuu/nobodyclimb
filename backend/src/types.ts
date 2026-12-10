@@ -295,6 +295,34 @@ export interface AnalyticsEngineDataset {
   writeDataPoint(event: { blobs?: string[]; doubles?: number[]; indexes?: string[] }): void
 }
 
+// Tide API Types（CWA F-A0021-001）
+export interface TideEvent {
+  /** ISO 8601，台灣時間（+08:00） */
+  time: string
+  type: 'high' | 'low'
+  /** 潮高（公分），相對當地平均海平面 */
+  heightCm: number | null
+}
+
+export interface TideDay {
+  /** yyyy-MM-dd（台灣時間） */
+  date: string
+  /** 潮差：大潮、中潮、小潮 */
+  tideRange: 'large' | 'medium' | 'small' | null
+  events: TideEvent[]
+}
+
+export interface TideForecast {
+  locationId: string
+  /** CWA 預報點名稱（中文） */
+  locationName: string
+  latitude: number | null
+  longitude: number | null
+  /** 預報點與岩場的距離（公尺），任一方沒有座標時為 null */
+  distanceMeters: number | null
+  days: TideDay[]
+}
+
 // Weather API Types
 export interface CwaWeatherElement {
   elementName: string
@@ -320,6 +348,8 @@ export interface WeatherData {
   minTemp: number | null
   maxTemp: number | null
   condition: string | null
+  /** CWA 天氣代碼（01–42），前端依此翻譯天氣狀況；沒有代碼時為 null */
+  conditionCode?: number | null
   precipitation: number | null // 降雨機率 %
   humidity?: number | null
   comfort?: string | null
@@ -329,6 +359,7 @@ export interface WeatherData {
     minTemp: number | null
     maxTemp: number | null
     condition: string | null
+    conditionCode?: number | null
     precipitation: number | null
   }>
 }

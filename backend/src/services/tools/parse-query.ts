@@ -8,6 +8,7 @@
  */
 
 import toolRegistry from '../orchestrators/tool-registry'
+import { detectUnknownPlace } from './unknown-place-guard'
 
 // ---------------------------------------------------------------------------
 // 共用 regex + helper（原本在兩個檔案各複製一份）
@@ -17,35 +18,106 @@ import toolRegistry from '../orchestrators/tool-registry'
 export const PERSONAL_QUERY_PATTERN =
   /我.{0,6}(爬過|完攀|攀了|爬了|評了)|我(有幾條|的路線|的紀錄|的完攀|最高|最難)/
 
-const SQL_COUNT_PATTERN = /有幾條|幾條路線|多少條|共有幾/
+export const SQL_COUNT_PATTERN = /有幾條|幾條路線|多少條|共有幾|路線數量|路線數|數量統計/
 const SQL_LIST_PATTERN = /有哪些.*路線|列出.*路線|有什麼.*路線|路線有哪些|路線有什麼/
+/** 跨岩場統計（「各岩場」「每個岩場」「哪個岩場最多」）→ 不綁單一岩場，改用 RANK_CRAGS_BY_ROUTES */
+const CROSS_CRAG_PATTERN =
+  /各(個)?岩場|每(一)?個岩場|所有岩場|哪(一)?個岩場.*(最多|最少)|岩場.*排名/
+const CROSS_CRAG_STAT_PATTERN = /幾條|多少|數量|統計|最多|最少|排名/
+const GRADE_DISTRIBUTION_PATTERN = /各難度|難度分佈|難度分布|每個難度/
 
 /** 推薦/類似意圖偵測 */
 export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下一條|下一個|suggest/i
 
-/** 從 query + 岩場名稱推斷 SQL 模板（regex 安全網） */
-export function inferSqlQuery(
-  query: string,
-  cragNames: string[]
-): { template: string; params: Record<string, unknown> } | null {
-  const isCount = SQL_COUNT_PATTERN.test(query)
-  const isList = SQL_LIST_PATTERN.test(query)
-  if (!isCount && !isList) return null
-
-  const sorted = [...cragNames].sort((a, b) => b.length - a.length)
-  const cragName = sorted.find((name) => query.includes(name))
-  if (!cragName) return null
-
-  const params: Record<string, unknown> = { crag_name: cragName }
-  const gradeMatch = query.match(/5\.\d+[a-d]?/)
-  if (gradeMatch) params.grade = gradeMatch[0]
+/**
+ * 從 query 擷取難度 / 類型條件；「5.11 以上」→ grade_min、「5.10 以下」→ grade_max、
+ * 「5.11 到 5.12」→ grade_min + grade_max（text-to-sql 以數值比較，基礎難度上限含 a–d）
+ */
+export function extractRouteFilters(query: string): Record<string, unknown> {
+  const params: Record<string, unknown> = {}
+  const rangeMatch = query.match(/(5\.\d+[a-d]?)\s*(?:到|至|~|～|-)\s*(5\.\d+[a-d]?)/i)
+  const gradeMatch = rangeMatch
+    ? null
+    : query.match(/(5\.\d+[a-d]?)\s*\+?\s*(含|及|或)?(以上|以下)?/i)
+  if (rangeMatch) {
+    params.grade_min = rangeMatch[1].toLowerCase()
+    params.grade_max = rangeMatch[2].toLowerCase()
+  } else if (gradeMatch) {
+    const grade = gradeMatch[1].toLowerCase()
+    if (gradeMatch[3] === '以上') params.grade_min = grade
+    else if (gradeMatch[3] === '以下') params.grade_max = grade
+    else params.grade = grade
+  }
   if (/運攀|sport/i.test(query)) params.route_type = 'sport'
   else if (/傳攀|trad/i.test(query)) params.route_type = 'trad'
   else if (/抱石|boulder/i.test(query)) params.route_type = 'boulder'
+  return params
+}
 
+/**
+ * 從 query + 岩場名稱推斷 SQL 模板（regex 安全網）
+ *
+ * 岩場內依難度 / 類型列路線（「龍洞有哪些 5.10 的路線」）走 SQL：回傳該岩場全部符合條件的路線
+ * （最多 50 條、依難度排序），比 search_routes 的語義搜尋（前 10 筆相近文件）完整且精確。
+ * 問到岩場區域（「龍洞校門口有什麼路線」）的清單不覆寫：SQL 模板沒有區域篩選，
+ * 會退化成整個岩場的難度分佈，交給 search_routes（filter-build 有 area 篩選）。
+ */
+export function inferSqlQuery(
+  query: string,
+  cragNames: string[],
+  areaNames: string[] = []
+): { template: string; params: Record<string, unknown> } | null {
+  const sorted = [...cragNames].sort((a, b) => b.length - a.length)
+  const cragName = sorted.find((name) => query.includes(name))
+
+  // 跨岩場統計：「各岩場 5.11 以上的路線數量統計」
+  if (!cragName && CROSS_CRAG_PATTERN.test(query) && CROSS_CRAG_STAT_PATTERN.test(query)) {
+    return {
+      template: 'RANK_CRAGS_BY_ROUTES',
+      params: { ...extractRouteFilters(query), limit: 20 },
+    }
+  }
+
+  const isCount = SQL_COUNT_PATTERN.test(query)
+  const isList = SQL_LIST_PATTERN.test(query)
+  if (!isCount && !isList) return null
+  if (!cragName) return null
+  if (!isCount && areaNames.some((name) => name && query.includes(name))) return null
+
+  const params: Record<string, unknown> = { crag_name: cragName, ...extractRouteFilters(query) }
+
+  if (isCount && GRADE_DISTRIBUTION_PATTERN.test(query))
+    return { template: 'GRADE_DISTRIBUTION', params }
   if (isCount) return { template: 'COUNT_ROUTES_AT_CRAG', params }
-  if (!params.grade && !params.route_type) return { template: 'GRADE_DISTRIBUTION', params }
+  if (!params.grade && !params.grade_min && !params.grade_max && !params.route_type)
+    return { template: 'GRADE_DISTRIBUTION', params }
   return { template: 'LIST_ROUTES_BY_CRITERIA', params }
+}
+
+/** 需要單一岩場的模板：LLM 對跨岩場問題選了這些模板時，缺 crag 會直接失敗退回 RAG */
+const SINGLE_CRAG_TEMPLATES = new Set([
+  'COUNT_ROUTES_AT_CRAG',
+  'GRADE_DISTRIBUTION',
+  'ROUTE_TYPE_DISTRIBUTION',
+  'LIST_ROUTES_BY_CRITERIA',
+  'LIST_ROUTES_AT_GRADE',
+])
+
+/**
+ * 校正 LLM 選的 SQL 模板：跨岩場統計問題卻選了單一岩場模板（如 GRADE_DISTRIBUTION 沒有 crag_name），
+ * 改用 regex 推斷的 RANK_CRAGS_BY_ROUTES；其餘情況維持 LLM 的選擇。
+ */
+export function correctSqlTemplate(
+  query: string,
+  cragNames: string[],
+  template: string | undefined,
+  params: Record<string, unknown> | undefined
+): { template: string; params: Record<string, unknown> } | null {
+  if (template && !SINGLE_CRAG_TEMPLATES.has(template)) return null
+  if (params?.crag_name || params?.crag_id) return null
+  const inferred = inferSqlQuery(query, cragNames)
+  if (inferred?.template !== 'RANK_CRAGS_BY_ROUTES') return null
+  return inferred
 }
 
 /** 從個人查詢推斷 SQL 模板 */
@@ -71,6 +143,21 @@ export interface ParseQueryDeps {
     gatewayOptions: { gateway: { id: string } } | undefined,
     prompt: string
   ) => Promise<{ result: ParsedQueryResult | null; usage?: TokenUsageInfo }>
+  /**
+   * Clef router（ai_config router_model = clef | clef-flash 時才會呼叫）。
+   * result 為 null 表示要退回 LLM（multi_tool、失敗、逾時、需要 route_name 的模板）。
+   */
+  routeWithClef?: (
+    query: string,
+    model: 'clef' | 'clef-flash',
+    cragNames: string[],
+    areaNames: string[],
+    regionNames: string[]
+  ) => Promise<{
+    result: ParsedQueryResult | null
+    fallbackReason?: string
+    meta: Record<string, unknown>
+  }>
 }
 
 export interface ParsedQueryResult {
@@ -82,6 +169,7 @@ export interface ParsedQueryResult {
   params?: Record<string, unknown>
   clarification_type?: string
   retrieval_method?: string
+  strategy_hint?: string
   multi_tool?: {
     steps: Array<{ tool: string; purpose?: string; query?: string; params?: unknown }>
     execution_mode?: string
@@ -107,6 +195,8 @@ export interface ParseQueryInput {
     simple_model: string
     rag_strategy: string
     tool_confidence_threshold: number
+    /** ai_config router_model：llm（預設）| clef | clef-flash */
+    router_model?: string
   }
 }
 
@@ -131,6 +221,8 @@ export interface ParseQueryOutput {
     tool_selection: Record<string, unknown>
   }
   usage?: TokenUsageInfo
+  /** 這次實際由誰選工具：llm 或 clef / clef-flash（Clef 退回 LLM 時為 llm） */
+  router: string
 }
 
 // ---------------------------------------------------------------------------
@@ -149,15 +241,32 @@ export async function parseQuery(
     toolRegistry.generatePromptBlock()
   )
 
-  const { result: parsedQuery, usage } = await deps.parseQueryWithLLM(
-    query,
-    llmModel,
-    cragNames,
-    areaNames,
-    regionNames,
-    gatewayOptions,
-    prompt
-  )
+  // Clef router（ai_config router_model）：選到 multi_tool 或失敗 / 逾時就退回 LLM
+  let parsedQuery: ParsedQueryResult | null = null
+  let usage: TokenUsageInfo | undefined
+  let routerTrace: Record<string, unknown> | undefined
+  const routerModel = config.router_model
+  if ((routerModel === 'clef' || routerModel === 'clef-flash') && deps.routeWithClef) {
+    const clef = await deps.routeWithClef(query, routerModel, cragNames, areaNames, regionNames)
+    parsedQuery = clef.result
+    routerTrace = clef.result
+      ? { router: routerModel, clef: clef.meta }
+      : { router: 'llm', clef_fallback: clef.fallbackReason ?? 'unknown', clef: clef.meta }
+  }
+  if (!parsedQuery) {
+    const llm = await deps.parseQueryWithLLM(
+      query,
+      llmModel,
+      cragNames,
+      areaNames,
+      regionNames,
+      gatewayOptions,
+      prompt
+    )
+    parsedQuery = llm.result
+    usage = llm.usage
+  }
+  const router = (routerTrace?.router as string | undefined) ?? 'llm'
 
   // 預設值
   const output: ParseQueryOutput = {
@@ -176,18 +285,21 @@ export async function parseQuery(
             params: (parsedQuery.params ?? {}) as Record<string, unknown>,
             fallback_used: false,
             confidence_fallback: false,
+            ...(routerTrace ?? {}),
           }
-        : {},
+        : { ...(routerTrace ?? {}) },
       tool_selection: parsedQuery
         ? {
             selected_tool: parsedQuery.tool,
             confidence: parsedQuery.confidence ?? 1.0,
             ...(parsedQuery.alternative ? { alternative: parsedQuery.alternative } : {}),
             fallback: { triggered: false },
+            ...(routerTrace ? { router } : {}),
           }
         : {},
     },
     usage,
+    router,
   }
 
   // --- queryType 判定 ---
@@ -198,6 +310,16 @@ export async function parseQuery(
     output.queryType = parsedQuery.query_type ?? 'sql'
     output.sqlTemplate = parsedQuery.template
     output.sqlParams = parsedQuery.params as Record<string, unknown>
+    const corrected = correctSqlTemplate(query, cragNames, parsedQuery.template, output.sqlParams)
+    if (corrected) {
+      output.queryType = 'sql'
+      output.sqlTemplate = corrected.template
+      output.sqlParams = corrected.params
+      output.trace.query_parsing = {
+        ...output.trace.query_parsing,
+        sql_template_corrected: { from: parsedQuery.template ?? null, to: corrected.template },
+      }
+    }
     output.clarificationType = parsedQuery.clarification_type
     output.effectiveLlmModel = config.lightweight_model
   } else if (parsedQuery?.tool === 'hybrid') {
@@ -239,7 +361,7 @@ export async function parseQuery(
         personal_query_fallback: true,
       }
     } else {
-      const sqlOverride = inferSqlQuery(query, cragNames)
+      const sqlOverride = inferSqlQuery(query, cragNames, areaNames)
       if (sqlOverride) {
         output.queryType = 'sql'
         output.sqlTemplate = sqlOverride.template
@@ -296,5 +418,60 @@ export async function parseQuery(
     }
   }
 
+  applyUnknownPlaceGuard(output, query, [...cragNames, ...areaNames, ...regionNames], config)
+
   return output
+}
+
+// ---------------------------------------------------------------------------
+// 未知地點防護：指名資料庫沒有的地點時，不讓 GK 路徑憑空回答路線 / 難度
+// ---------------------------------------------------------------------------
+
+function applyUnknownPlaceGuard(
+  output: ParseQueryOutput,
+  query: string,
+  knownNames: string[],
+  config: ParseQueryInput['config']
+): void {
+  const unknownPlace = detectUnknownPlace(query, knownNames)
+  if (!unknownPlace) return
+
+  const guardTrace: Record<string, unknown> = { place: unknownPlace }
+
+  // 1) 已落到 GK（LLM 直接選或信心 fallback）→ 改走 search_crags，讓 RAG 回報「找不到」
+  // 1b) 被判成缺岩場要反問（missing-crag；未標 type 時 text-to-sql 也當 missing-crag 回「哪個岩場」）：
+  //     問題其實已指名地點，只是不在資料庫，反問沒有意義，同樣改走 search_crags 回報找不到。
+  //     Clef 路徑在 router 內就會把「單一岩場模板 + 找不到岩場」判成 missing-crag，所以這條要排在它之後
+  const missingCragWithPlace =
+    output.queryType === 'clarification-needed' && output.clarificationType !== 'intent'
+  if (output.queryType === 'general-knowledge' || missingCragWithPlace) {
+    guardTrace.rerouted_from = missingCragWithPlace
+      ? 'clarification-needed'
+      : (output.parsedQuery?.tool ?? 'general_knowledge')
+    output.sqlTemplate = undefined
+    output.sqlParams = undefined
+    output.clarificationType = undefined
+    output.queryType = 'simple'
+    output.effectiveLlmModel = config.simple_model
+    const { template: _t, clarification_type: _c, ...rest } = output.parsedQuery ?? {}
+    output.parsedQuery = {
+      ...rest,
+      tool: 'search_crags',
+      query_type: 'simple',
+      params: { crag_name: unknownPlace },
+    }
+    output.fallbackEnabled = false
+  }
+
+  // 2) 空結果時的備援工具若是 GK，也一併關掉，避免檢索空了又繞回 GK 編造
+  if (output.alternativeTool === 'general_knowledge') {
+    guardTrace.alternative_dropped = 'general_knowledge'
+    output.alternativeTool = undefined
+    output.fallbackEnabled = false
+  }
+
+  output.trace.query_parsing = {
+    ...output.trace.query_parsing,
+    unknown_place_guard: guardTrace,
+  }
 }

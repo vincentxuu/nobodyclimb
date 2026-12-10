@@ -132,6 +132,7 @@ export async function agenticDecisionNode(state: GraphState): Promise<Partial<Gr
     try {
       const llmResult = await state.llmProvider.chat([{ role: 'user', content: prompt }], {
         model: pipelineConfig.lightweight_model,
+        thinking: false,
         maxTokens: 200,
         gatewayOptions: state.gatewayOptions,
       })

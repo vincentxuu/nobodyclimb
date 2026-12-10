@@ -21,6 +21,7 @@ export interface JudgeAnswerDeps {
       timeoutMs: number
       contextTruncate: number
       promptTemplate: string
+      scoreNamePrefix?: string
     }
   ) => Promise<{
     groundedness: number | null
@@ -49,6 +50,8 @@ export interface JudgeAnswerInput {
     system_prompt_leakage_patterns: string[]
   }
   judgePromptTemplate: string
+  /** Langfuse score 名稱前綴；重生成後的再次評估傳 'judge.regen'，與首次的 judge.* 區隔 */
+  scoreNamePrefix?: string
 }
 
 export interface JudgeAnswerOutput {
@@ -77,6 +80,7 @@ export async function judgeAnswer(
     timeoutMs: config.judge_timeout_ms,
     contextTruncate: config.judge_context_truncate,
     promptTemplate: input.judgePromptTemplate,
+    ...(input.scoreNamePrefix ? { scoreNamePrefix: input.scoreNamePrefix } : {}),
   })
 
   // constraint_ok = false 時強制 quality = 1

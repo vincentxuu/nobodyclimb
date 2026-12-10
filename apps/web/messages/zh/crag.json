@@ -266,7 +266,23 @@
         "name": "大砲岩",
         "description": "高雄壽山天然岩場，適合初學者體驗戶外攀岩"
       }
-    }
+    },
+    "conditionsSunTitle": "日出日落",
+    "sunrise": "日出",
+    "sunset": "日落",
+    "civilDusk": "天黑",
+    "civilDuskHint": "太陽落到地平線下 6°，之後沒有頭燈就看不清楚路",
+    "taiwanTime": "台灣時間",
+    "tideTitle": "潮汐預報",
+    "tideHigh": "滿潮",
+    "tideLow": "乾潮",
+    "tideRangeLarge": "大潮",
+    "tideRangeMedium": "中潮",
+    "tideRangeSmall": "小潮",
+    "tideHeight": "{height} 公分",
+    "tideSource": "資料來源：中央氣象署，預報點距岩場約 {distance} 公里",
+    "tideSourcePoint": "預報點：{name}",
+    "tideDisclaimer": "這是天文潮預報，實際潮位會受風浪、氣壓、颱風影響；接近路線沿海的岩區，請以現場狀況為準。"
   },
   "CragData": {
     "rock": {

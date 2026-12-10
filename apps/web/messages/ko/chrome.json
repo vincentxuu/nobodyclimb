@@ -1,0 +1,65 @@
+{
+  "Navbar": {
+    "biography": "클라이머 프로필",
+    "crag": "자연 암장",
+    "gym": "클라이밍장",
+    "gallery": "갤러리",
+    "videos": "영상",
+    "blog": "블로그"
+  },
+  "Footer": {
+    "joinUs": "함께해요, 당신의 클라이밍 이야기를 남겨 보세요",
+    "joinButton": "지금 가입하기",
+    "copyright": "NobodyClimb © {year}."
+  },
+  "LocaleSwitcher": {
+    "label": "언어",
+    "zh": "繁體中文",
+    "zh-CN": "简体中文",
+    "en": "English",
+    "ja": "日本語",
+    "ko": "한국어"
+  },
+  "MobileMenu": {
+    "openMenu": "메뉴 열기",
+    "closeMenu": "메뉴 닫기",
+    "menuTitle": "메뉴",
+    "exploreTab": "탐색",
+    "personalTab": "내 정보",
+    "guestMessage": "당신도 클라이머인가요? 가입하고 이야기를 남겨 보세요",
+    "writeArticle": "글쓰기",
+    "uploadPhoto": "사진 업로드",
+    "login": "로그인",
+    "register": "회원가입",
+    "logout": "로그아웃",
+    "profile": "클라이머 프로필",
+    "recommendations": "추천",
+    "memory": "기억",
+    "goals": "목표",
+    "bucketList": "버킷리스트",
+    "ascents": "등반 기록",
+    "stats": "성과",
+    "articles": "글",
+    "photos": "사진",
+    "bookmarks": "북마크",
+    "settings": "설정"
+  },
+  "UserMenu": {
+    "create": "만들기",
+    "writeArticle": "글쓰기",
+    "uploadPhoto": "사진 업로드",
+    "exploreTab": "탐색",
+    "personalTab": "내 정보",
+    "logout": "로그아웃",
+    "myProfile": "내 클라이머 프로필",
+    "bucketList": "인생 버킷리스트",
+    "ascents": "등반 기록",
+    "recommendations": "AI 추천",
+    "stats": "등반 성과",
+    "photos": "내 사진",
+    "articles": "내 글",
+    "bookmarks": "내 북마크",
+    "settings": "계정 설정",
+    "login": "로그인"
+  }
+}

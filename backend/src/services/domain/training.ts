@@ -10,6 +10,9 @@ import type { AIWeekPlan } from '../../schemas/ai-training'
 import { AIWeekPlanSchema } from '../../schemas/ai-training'
 import type { Env } from '../../types'
 import { generateId } from '../../utils/id'
+import { buildThinkingParams } from '../core/model-params'
+
+const TRAINING_PLAN_MODEL = '@cf/google/gemma-3-12b-it'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -431,9 +434,10 @@ days 陣列必須剛好 3 個元素。`,
 
     // 10. Call Workers AI
     try {
-      const aiResponse = (await this.env.AI.run('@cf/google/gemma-3-12b-it', {
+      const aiResponse = (await (this.env.AI.run as Function)(TRAINING_PLAN_MODEL, {
         messages,
         response_format: { type: 'json_object' },
+        ...buildThinkingParams(TRAINING_PLAN_MODEL, false),
       })) as { response: string }
 
       const parsed = JSON.parse(aiResponse.response)

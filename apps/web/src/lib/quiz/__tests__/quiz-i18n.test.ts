@@ -1,11 +1,13 @@
 import { PERSONALITY_TYPES, QUIZ_QUESTIONS, TRAINING_PLANS } from '@nobodyclimb/constants'
 import en from '../../../../messages/en'
 import ja from '../../../../messages/ja'
+import ko from '../../../../messages/ko'
 import zh from '../../../../messages/zh'
+import zhCN from '../../../../messages/zh-CN'
 import { translateTrainingText } from '../training-i18n'
 
 // constants 的測驗資料是繁中單一來源；這裡確保新增／修改資料時，譯文不會漏掉
-const MESSAGES = { zh, en, ja } as const
+const MESSAGES = { zh, 'zh-CN': zhCN, en, ja, ko } as const
 const HAN_ONLY = /^[一-鿿\s，。、：；！？「」（）]+$/
 
 function collectTrainingTexts(): string[] {
@@ -27,7 +29,7 @@ function collectTrainingTexts(): string[] {
 }
 
 describe('測驗在地化資料', () => {
-  it.each(['zh', 'en', 'ja'] as const)('%s 訊息檔涵蓋所有題目', (locale) => {
+  it.each(['zh', 'zh-CN', 'en', 'ja', 'ko'] as const)('%s 訊息檔涵蓋所有題目', (locale) => {
     const questions = MESSAGES[locale].Quiz.questions as Record<string, string>
     for (const question of QUIZ_QUESTIONS) {
       expect(questions[question.id]).toBeTruthy()
@@ -41,7 +43,7 @@ describe('測驗在地化資料', () => {
     }
   })
 
-  it.each(['zh', 'en', 'ja'] as const)('%s 訊息檔涵蓋所有人格類型', (locale) => {
+  it.each(['zh', 'zh-CN', 'en', 'ja', 'ko'] as const)('%s 訊息檔涵蓋所有人格類型', (locale) => {
     const personalities = MESSAGES[locale].Quiz.personalities as Record<
       string,
       { name: string; strengths: string[]; blindSpots: string[] }
@@ -54,18 +56,18 @@ describe('測驗在地化資料', () => {
     }
   })
 
-  it.each(['en', 'ja'] as const)('訓練計畫的每段文字都有 %s 譯文', (locale) => {
+  it.each(['en', 'ja', 'ko', 'zh-CN'] as const)('訓練計畫的每段文字都有 %s 譯文', (locale) => {
     const untranslated = collectTrainingTexts().filter((text) => {
       const translated = translateTrainingText(text, locale)
-      // 日文譯文可能與繁中同形（純漢字詞），只有英文才要求一定不同
-      return !translated || (locale === 'en' && translated === text)
+      // 日文、簡中譯文可能與繁中同形（純漢字詞），只有英文、韓文才要求一定不同
+      return !translated || ((locale === 'en' || locale === 'ko') && translated === text)
     })
     expect(untranslated).toEqual([])
   })
 
-  it('英文譯文不殘留純中文內容', () => {
+  it.each(['en', 'ko'] as const)('%s 譯文不殘留純中文內容', (locale) => {
     const leftovers = collectTrainingTexts()
-      .map((text) => translateTrainingText(text, 'en'))
+      .map((text) => translateTrainingText(text, locale))
       .filter((text) => HAN_ONLY.test(text))
     expect(leftovers).toEqual([])
   })

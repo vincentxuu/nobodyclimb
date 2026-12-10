@@ -3,9 +3,21 @@ import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
-import { formatSqlRowForLLM } from '../../../core/documents'
+import {
+  buildSqlResultHeader,
+  formatSqlFallback,
+  formatSqlRowForLLM,
+} from '../../../core/documents'
+import {
+  type NormalizedLLMResult,
+  normalizeAIResult,
+  toLangfuseUsage,
+  warnIfOutputStarved,
+} from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
+import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
-import { LLMResponse, PipelineContext, PipelineStep } from '../types'
+import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
 
 export const textToSqlStep: PipelineStep = {
@@ -61,14 +73,21 @@ async function handleSqlPath(
 ): Promise<PipelineContext> {
   const { env, request, pipelineConfig, gatewayOptions, trace, queryService } = ctx
   const { query } = request
-  const template = ctx.sqlTemplate
 
-  if (!template || !TextToSqlService.isSupported(template)) {
+  if (!ctx.sqlTemplate || !TextToSqlService.isSupported(ctx.sqlTemplate)) {
     return fallbackToRag(ctx, 'no_template')
   }
 
+  // 「最難 / 最簡單的路線」：清單依數值難度排序，必要時從分佈模板改成清單（GT-078）
+  const sorted = applyGradeSortIntent(
+    ctx.sqlTemplate,
+    { ...(ctx.sqlParams || {}) } as Record<string, unknown>,
+    query
+  )
+  const template = sorted.template
+
   try {
-    const params = { ...(ctx.sqlParams || {}) } as Record<string, unknown>
+    const params = sorted.params
 
     // 個人完攀模板注入 user_id
     if (TextToSqlService.isPersonalTemplate(template)) {
@@ -153,38 +172,55 @@ async function handleSqlPath(
       : result.rows
     const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
 
-    const formattedRows = assemblyRows.map((r) => formatSqlRowForLLM(r)).join('\n')
+    const resultMeta = { total: result.total, sort: result.sort }
+    // 第一行是查詢摘要（真實總數 / 數量已套用的條件 / 封閉路線提醒），D1 覆寫的 prompt 也會拿到
+    const resultHeader = buildSqlResultHeader({
+      template,
+      rows: assemblyRows,
+      params,
+      meta: resultMeta,
+    })
+    const formattedRows = [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+      .filter(Boolean)
+      .join('\n')
 
     const assemblyPromptTemplate =
       ctx.prompts['SQL_RESULT_ASSEMBLY_PROMPT'] ?? SQL_RESULT_ASSEMBLY_PROMPT
     const assemblyPrompt = assemblyPromptTemplate
       .replace('{query}', query)
       .replace('{count}', String(result.rows.length))
+      .replace('{total}', String(result.total ?? result.rows.length))
       .replace('{results}', formattedRows)
 
     const assemblyStartedAt = new Date()
     // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
     // 這裡以 generation_timeout_ms 為上限，逾時改用程式化格式化結果，使用者仍拿得到答案。
-    let llmResult: Partial<LLMResponse>
+    let llmNorm: NormalizedLLMResult
     let assemblyTimedOut = false
     try {
-      llmResult = (await withTimeout(
-        env.AI.run(
+      const llmResult = await withTimeout(
+        (env.AI.run as Function)(
           pipelineConfig.lightweight_model,
-          { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
+          {
+            messages: [{ role: 'user', content: assemblyPrompt }],
+            max_tokens: assemblyMaxTokens,
+            ...buildThinkingParams(pipelineConfig.lightweight_model, false),
+          },
           gatewayOptions
-        ) as Promise<LLMResponse>,
+        ) as Promise<unknown>,
         pipelineConfig.generation_timeout_ms,
         'text-to-sql-assembly'
-      )) as LLMResponse
+      )
+      llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'text-to-sql', pipelineConfig.lightweight_model)
     } catch (err) {
       if (!(err instanceof TimeoutError)) throw err
       assemblyTimedOut = true
-      llmResult = {}
+      llmNorm = normalizeAIResult(undefined)
       trace.sql_assembly_timeout = true
     }
 
-    const answer = llmResult.response || formatFallback(query, result.rows, template)
+    const answer = llmNorm.text || formatSqlFallback(result.rows, template, resultMeta)
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
     const { answer: cleanedAnswer, suggested_questions: sqlSuggestions } =
       parseSuggestedQuestions(answer)
@@ -194,13 +230,7 @@ async function handleSqlPath(
       model: pipelineConfig.lightweight_model,
       input: [{ role: 'user', content: assemblyPrompt }],
       output: cleanedAnswer,
-      usage: llmResult.usage
-        ? {
-            promptTokens: llmResult.usage.prompt_tokens,
-            completionTokens: llmResult.usage.completion_tokens,
-            totalTokens: llmResult.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(llmNorm.usage),
       ...(assemblyTimedOut
         ? {
             level: 'WARNING' as const,
@@ -214,9 +244,11 @@ async function handleSqlPath(
     })
 
     // 追蹤 token 使用
-    if (llmResult.usage) {
+    if (llmNorm.usage) {
       ctx.tokenBreakdown.text_to_sql = {
-        ...llmResult.usage,
+        prompt_tokens: llmNorm.usage.prompt_tokens,
+        completion_tokens: llmNorm.usage.completion_tokens,
+        total_tokens: llmNorm.usage.total_tokens,
         model: pipelineConfig.lightweight_model,
         estimated: false,
       }
@@ -235,6 +267,9 @@ async function handleSqlPath(
     trace.text_to_sql = {
       template,
       row_count: result.rows.length,
+      ...(result.total !== undefined ? { total_count: result.total } : {}),
+      ...(params.sort ? { sort: params.sort } : {}),
+      ...(template !== ctx.sqlTemplate ? { template_rerouted_from: ctx.sqlTemplate } : {}),
       path: 'sql',
       ...(assemblyTimedOut ? { assembly_timeout: true } : {}),
     }
@@ -256,7 +291,7 @@ async function handleSqlPath(
       response: answer,
       sources: [],
       latencyMs: Date.now() - ctx.startTime,
-      tokenCount: totalTokens > 0 ? totalTokens : (llmResult.usage?.total_tokens ?? null),
+      tokenCount: totalTokens > 0 ? totalTokens : (llmNorm.usage?.total_tokens ?? null),
       queryType: 'sql',
       modelUsed: pipelineConfig.lightweight_model,
       retrievalScore: 0,
@@ -490,36 +525,6 @@ async function emptyPersonalResponse(
     query_route: 'sql' as const,
   }
   return ctx
-}
-
-// 程式化格式化 fallback（LLM 組裝失敗時使用）
-const ROUTE_TYPE_ZH: Record<string, string> = {
-  sport: '運攀',
-  trad: '傳攀',
-  boulder: '抱石',
-  mixed: '混合攀登',
-}
-function formatFallback(query: string, rows: Record<string, unknown>[], template: string): string {
-  if (rows.length === 0) return '找不到符合條件的資料。'
-
-  // 計數模板
-  if (template === 'COUNT_ROUTES_AT_CRAG') {
-    const count = (rows[0] as { count?: number })?.count ?? rows.length
-    return `共有 ${count} 條路線。`
-  }
-
-  // 清單模板：格式化為 markdown 列表
-  const lines = rows.map((r) => {
-    const name = r.name as string
-    const grade = r.grade as string | null
-    const type = ROUTE_TYPE_ZH[(r.route_type as string) ?? ''] ?? ''
-    const parts = [name]
-    if (grade) parts.push(`(${grade})`)
-    if (type) parts.push(`(${type})`)
-    return `- ${parts.join(' ')}`
-  })
-
-  return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
 }
 
 // Fallback：回復為 complex，讓 pipeline 繼續走 RAG

@@ -1,6 +1,12 @@
 import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import {
+  buildSqlResultHeader,
+  formatSqlFallback,
+  formatSqlRowForLLM,
+} from '../../../core/documents'
+import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { GraphState } from '../state'
 
@@ -68,15 +74,22 @@ async function handleSqlPath(
 ): Promise<Partial<GraphState>> {
   const { request, pipelineConfig, queryService } = state
   const { query } = request
-  const template = state.sqlTemplate
 
-  if (!template || !TextToSqlService.isSupported(template)) {
+  if (!state.sqlTemplate || !TextToSqlService.isSupported(state.sqlTemplate)) {
     endSpan(span, { output: { path: 'sql', fallback: 'no_template' } })
     return fallbackToRag('no_template')
   }
 
+  // 「最難 / 最簡單的路線」：清單依數值難度排序，必要時從分佈模板改成清單（GT-078）
+  const sorted = applyGradeSortIntent(
+    state.sqlTemplate,
+    { ...(state.sqlParams || {}) } as Record<string, unknown>,
+    query
+  )
+  const template = sorted.template
+
   try {
-    const params = { ...(state.sqlParams || {}) } as Record<string, unknown>
+    const params = sorted.params
 
     // 個人完攀模板注入 user_id
     if (TextToSqlService.isPersonalTemplate(template)) {
@@ -138,9 +151,20 @@ async function handleSqlPath(
       : result.rows
     const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
 
+    const resultMeta = { total: result.total, sort: result.sort }
+    const resultHeader = buildSqlResultHeader({
+      template,
+      rows: assemblyRows,
+      params,
+      meta: resultMeta,
+    })
+    const formattedRows = [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+      .filter(Boolean)
+      .join('\n')
     const assemblyPrompt = SQL_RESULT_ASSEMBLY_PROMPT.replace('{query}', query)
       .replace('{count}', String(result.rows.length))
-      .replace('{results}', JSON.stringify(assemblyRows, null, 2))
+      .replace('{total}', String(result.total ?? result.rows.length))
+      .replace('{results}', formattedRows)
 
     let answer: string
     let tokenBreakdownUpdate: GraphState['tokenBreakdown'] = {}
@@ -148,9 +172,10 @@ async function handleSqlPath(
     if (state.llmProvider) {
       const llmResult = await state.llmProvider.chat([{ role: 'user', content: assemblyPrompt }], {
         model: pipelineConfig.lightweight_model,
+        thinking: false,
         maxTokens: assemblyMaxTokens,
       })
-      answer = llmResult.content || formatFallback(query, result.rows, template)
+      answer = llmResult.content || formatSqlFallback(result.rows, template, resultMeta)
       if (llmResult.usage) {
         tokenBreakdownUpdate = {
           text_to_sql: {
@@ -173,7 +198,7 @@ async function handleSqlPath(
         }
       }
     } else {
-      answer = formatFallback(query, result.rows, template)
+      answer = formatSqlFallback(result.rows, template, resultMeta)
       const estP = Math.ceil(assemblyPrompt.length / 2)
       const estC = Math.ceil(answer.length / 2)
       tokenBreakdownUpdate = {
@@ -191,6 +216,8 @@ async function handleSqlPath(
       text_to_sql: {
         template,
         row_count: result.rows.length,
+        ...(result.total !== undefined ? { total_count: result.total } : {}),
+        ...(params.sort ? { sort: params.sort } : {}),
         path: 'sql',
       },
     }
@@ -518,36 +545,6 @@ async function handleEmptyPersonalResponse(
     },
     trace: traceUpdate,
   }
-}
-
-// 程式化格式化 fallback（LLM 組裝失敗時使用）
-const ROUTE_TYPE_ZH: Record<string, string> = {
-  sport: '運攀',
-  trad: '傳攀',
-  boulder: '抱石',
-  mixed: '混合攀登',
-}
-function formatFallback(query: string, rows: Record<string, unknown>[], template: string): string {
-  if (rows.length === 0) return '找不到符合條件的資料。'
-
-  // 計數模板
-  if (template === 'COUNT_ROUTES_AT_CRAG') {
-    const count = (rows[0] as { count?: number })?.count ?? rows.length
-    return `共有 ${count} 條路線。`
-  }
-
-  // 清單模板：格式化為 markdown 列表
-  const lines = rows.map((r) => {
-    const name = r.name as string
-    const grade = r.grade as string | null
-    const type = ROUTE_TYPE_ZH[(r.route_type as string) ?? ''] ?? ''
-    const parts = [name]
-    if (grade) parts.push(`(${grade})`)
-    if (type) parts.push(`(${type})`)
-    return `- ${parts.join(' ')}`
-  })
-
-  return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
 }
 
 // Fallback：回復為 complex，讓 pipeline 繼續走 RAG

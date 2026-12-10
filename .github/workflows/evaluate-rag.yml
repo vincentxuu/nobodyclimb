@@ -1,4 +1,6 @@
 name: RAG Evaluation
+# 發布閘門（prepare-release）以 run_name = 版本號呼叫，執行標題帶上版本方便查找
+run-name: ${{ inputs.run_name && format('RAG Evaluation {0}', inputs.run_name) || 'RAG Evaluation' }}
 
 on:
   workflow_dispatch:
@@ -18,6 +20,25 @@ on:
           - ci
           - red-team
           - all
+      run_name:
+        description: 'gatelane dataset run 名稱（發布閘門用版本號，如 v2026.12.1）；留空用 <sha>-<host>'
+        required: false
+        default: ''
+        type: string
+      eval_mode:
+        description: '強制 orchestrator（default = 依 production 設定）'
+        required: false
+        default: 'default'
+        type: choice
+        options:
+          - default
+          - pipeline
+          - agent
+      compare_with:
+        description: '與哪一版比較：tag（如 v2026.12.0）、auto（最新 GitHub Release）；留空不比較'
+        required: false
+        default: ''
+        type: string
 
   workflow_call:
     inputs:
@@ -30,12 +51,34 @@ on:
         required: false
         default: 'ci'
         type: string
+      run_name:
+        description: 'gatelane dataset run 名稱；留空用 <sha>-<host>'
+        required: false
+        default: ''
+        type: string
+      eval_mode:
+        description: 'default / pipeline / agent'
+        required: false
+        default: 'default'
+        type: string
+      compare_with:
+        description: '與哪一版比較：tag、auto 或留空不比較；有退步時 job 失敗'
+        required: false
+        default: ''
+        type: string
     secrets:
       EVAL_JWT_TOKEN:
         required: true
       CF_ACCESS_CLIENT_ID:
         required: false
       CF_ACCESS_CLIENT_SECRET:
+        required: false
+      # gatelane（Langfuse 相容）憑證：有設定時 golden 評估會記成 dataset run，未設定則略過
+      GATELANE_PUBLIC_KEY:
+        required: false
+      GATELANE_SECRET_KEY:
+        required: false
+      GATELANE_HOST:
         required: false
 
 jobs:
@@ -81,11 +124,28 @@ jobs:
           if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
             ARGS="$ARGS --cf-access-client-id $CF_ACCESS_CLIENT_ID --cf-access-client-secret $CF_ACCESS_CLIENT_SECRET"
           fi
+          if [ -n "$RUN_NAME" ]; then
+            ARGS="$ARGS --run-name $RUN_NAME"
+          fi
+          if [ -n "$EVAL_MODE" ] && [ "$EVAL_MODE" != "default" ]; then
+            ARGS="$ARGS --eval-mode $EVAL_MODE"
+          fi
+          set +e
           npx tsx backend/scripts/evaluate-rag.ts $ARGS
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
         env:
           EXIT_CODE: ${{ job.status }}
+          RUN_NAME: ${{ inputs.run_name }}
+          EVAL_MODE: ${{ inputs.eval_mode }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          # Langfuse dataset run（選用）：兩把 key 都有值才啟用，寫入失敗不影響評估。
+          # 同一組憑證也用來讀回 app 寫在每個 trace 上的 judge.* 分數（最多等 180s），寫進報告的 judge 欄位給閘門比較
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
 
       - name: Check evaluation result
         run: |
@@ -99,13 +159,54 @@ jobs:
             fi
           fi
 
+      # 發布閘門：與上一版（GitHub Release 附的 golden-report.json 與 gatelane run）比較，退步就失敗
+      - name: Compare with previous release
+        id: compare
+        if: inputs.compare_with != ''
+        run: |
+          if [ "${{ steps.eval.outputs.exit_code }}" == "2" ] || [ ! -s golden-report.json ]; then
+            echo "::error::golden 評估沒有跑完（連續錯誤或沒有報告），閘門不通過"
+            exit 1
+          fi
+          prev="$COMPARE_WITH"
+          if [ "$prev" == "auto" ]; then
+            prev=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
+          fi
+          args=(--current golden-report.json --summary compare-summary.md --wait-scores 300)
+          if [ -n "$prev" ] && gh release download "$prev" --repo "$GITHUB_REPOSITORY" \
+              --pattern golden-report.json --output previous-report.json 2>/dev/null; then
+            args+=(--previous previous-report.json)
+          else
+            echo "::notice::找不到上一版（${prev:-無}）的 golden-report.json，只記錄這次結果"
+          fi
+          if [ -n "$prev" ] && [ -n "$RUN_NAME" ]; then
+            args+=(--previous-run "$prev" --current-run "$RUN_NAME")
+          fi
+          set +e
+          node scripts/release/compare-eval.mjs "${args[@]}"
+          code=$?
+          set -e
+          cat compare-summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPARE_WITH: ${{ inputs.compare_with }}
+          RUN_NAME: ${{ inputs.run_name }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
+
       - name: Upload golden report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: golden-evaluation-report
-          path: golden-report.json
-          retention-days: 30
+          # 發布閘門的報告以版本命名，Release workflow 會找它附到 GitHub Release
+          name: golden-evaluation-report${{ inputs.run_name && format('-{0}', inputs.run_name) || '' }}
+          path: |
+            golden-report.json
+            compare-summary.md
+          if-no-files-found: warn
+          retention-days: 90
 
   red-team-evaluation:
     name: Red Team Evaluation

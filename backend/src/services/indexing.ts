@@ -1,6 +1,7 @@
 import { AIDocumentMetadata, Crag, Env, Route } from '../types'
 import { CONTEXTUAL_CHUNK_PROMPT } from '../utils/ai-prompts'
 import { EmbeddingService } from './core/embedding'
+import { buildThinkingParams } from './core/model-params'
 import { extractResponseText } from './core/types'
 
 const CONTEXT_GENERATION_BATCH_SIZE = 5 // 並行 LLM 呼叫上限，避免超出 Workers AI 速率限制
@@ -335,8 +336,9 @@ export class IndexingService {
       const result = await (this.env.AI.run as Function)(model, {
         messages: [{ role: 'user', content: prompt }],
         max_tokens: IndexingService.CONTEXTUAL_MAX_TOKENS[type] ?? 80,
+        ...buildThinkingParams(model, false),
       })
-      return extractResponseText(result as { response?: unknown })
+      return extractResponseText(result)
     } catch {
       return ''
     }

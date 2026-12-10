@@ -1,3 +1,4 @@
+import { isRecommendationQuery } from '../../../core/route-closure'
 import { popularityRerank } from '../../../tools/popularity-rerank'
 import { PipelineContext, PipelineStep } from '../types'
 
@@ -33,6 +34,7 @@ export const popularityRerankStep: PipelineStep = {
         documents: ctx.documents ?? new Map(),
         climbedRouteIds: ctx.climbed_route_ids,
         referenceRouteInfo: ctx.referenceRouteInfo,
+        excludeClosedRoutes: isRecommendationQuery(ctx.request.query),
         config: {
           reranker_weight: ctx.pipelineConfig.reranker_weight,
           popularity_weight: ctx.pipelineConfig.popularity_weight,

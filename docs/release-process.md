@@ -1,0 +1,253 @@
+# 發布流程（Release Process）
+
+> 適用：web（`apps/web`）、API（`backend`）、production D1 與 `ai_config`。mobile app 走 EAS，版本號另計，不在本文範圍。
+> 目標：1–2 人維護也做得到，能自動的都交給 workflow；每次上線都有版本號、評估結果與回滾方法。
+
+## 總覽
+
+```
+feature/* ──PR──▶ develop ──push──▶ preview 部署（api-preview / preview web）
+                     │
+                     │ Actions ▶ Prepare Release（手動觸發）
+                     │   1. 算版本號 vYYYY.M.N，bump package.json，CHANGELOG Unreleased → 版本段落
+                     │   2. 開／更新 develop → main 的發布 PR（含 checklist、migration 檢查）
+                     │   3. 發布閘門：preview 跑 golden 評估，gatelane run = 版本號，對比上一版，結果留言到 PR
+                     ▼
+                  發布 PR（人工確認 checklist 後 merge）
+                     │
+                     ▼
+main ──push──▶ production 部署（Deploy API／Deploy Web）
+          └──▶ Release workflow：建 tag + GitHub Release（附 golden-report.json），
+                                 等部署完跑冒煙測試；有 hotfix 時開 main → develop 回合併 PR
+```
+
+既有的 develop → preview、main → production 自動部署維持不變；這份流程只在「develop 進 main」這一步加上版本號、閘門與紀錄。
+
+## 版本號：CalVer `vYYYY.M.N`
+
+- 格式：`YYYY.M.N`，tag 加 `v`，例如 `v2026.12.0`、`v2026.12.1`、`v2027.1.0`。
+- `N` 是當月第幾次發布，從 0 起算；月份不補零（維持合法 semver，`package.json` 可直接用）。
+- 日期以台北時間為準。`node scripts/release/release.mjs next-version` 會依既有 tag 算出下一號。
+
+為什麼不用 SemVer：
+
+1. 這是持續部署的網站服務，沒有外部套件使用者需要靠 major/minor 判斷相容性；每次都要決定「這算 minor 還是 patch」只是多一道沒有人受益的判斷。
+2. 回滾、對照 gatelane 分數、查「那時候 production 跑的是哪版」時，最常問的是「什麼時候上線的」，CalVer 直接回答。
+3. `ai_config` 會在部署之外被修改，版本號帶日期，比較容易對上「那段時間的模型設定」。
+
+## 發布節奏
+
+- 有使用者可見的變更累積在 develop 且 preview 驗過就發，原則上**一天最多一次正式發布**，把當天的 PR 合批，不要再一天開 4–5 個「merge to prod」。
+- 緊急問題走 [Hotfix](#hotfix)，不必等合批。
+- 只改部落格文章或文件也走同一個發布 PR（部落格會在 production 部署時同步入庫），觸發 Prepare Release 時可勾 `skip_gate` 跳過評估。
+
+## 一次發布的步驟
+
+1. 確認要發的 PR 都已 merge 進 develop，preview 部署成功（Actions → Deploy API to Cloudflare Workers 的 develop run 是綠的）。
+2. （選擇性）把這次的重點補進 `CHANGELOG.md` 的 `## [Unreleased]`。留空的話會用 commit 標題自動產生。
+3. Actions → **Prepare Release** → Run workflow（branch 選 `develop`）。版本號留空即可。
+   - workflow 會在 develop 上提交 `chore(release): vX`、開或更新 `release: vX` PR，然後跑發布閘門。
+   - 閘門約 20–40 分鐘（golden 全集 + 紅隊 + 等 judge 分數），結果會以留言出現在 PR 上。
+4. 依 PR 內的 checklist 逐項確認（見下一節）。閘門未通過時，不要 merge，除非在 PR 寫明原因且另一人同意。
+5. merge 發布 PR（用 merge commit，維持目前做法）。
+6. 看 Actions → **Release**：tag、GitHub Release、冒煙測試都綠了才算發布完成。
+7. 上線後 30 分鐘內看一次 Sentry 錯誤數與 gatelane 的 production 分數。
+
+發布 PR 開出後 develop 又進了新東西：再跑一次 Prepare Release 並填同一個版本號，PR 內容與閘門會重新產生（已 bump 過不會重複提交）。
+
+## 發布 PR checklist
+
+PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
+
+| 項目 | 怎麼判斷 |
+| --- | --- |
+| CI 全綠 | PR 上的 CI Quality Gate（lint／typecheck／test）全部通過 |
+| preview 是最新的 | develop 最新 commit 的 Deploy API run 成功 |
+| 發布閘門通過 | PR 上「發布閘門 vX：✅ 通過」的留言 |
+| migration 已審 | PR 內列出這次新增的 migration，並自動標出 `DROP`／`RENAME`／覆寫資料的語句 |
+| `ai_config` | 這版若同時要改 production 設定，已先快照（見[ai_config 與模型變更](#ai_config-與模型變更)） |
+| D1 bookmark | merge 前記下 `npx wrangler d1 time-travel info nobodyclimb-db --env production`（在 `backend/` 執行）的 bookmark，資料毀損時才有還原點 |
+
+## 發布閘門
+
+### 1. CI
+
+沿用 `ci.yml`。另新增 `Release scripts` job，測試本文用到的腳本。
+
+### 2. golden 評估（對比上一版）
+
+由 Prepare Release 呼叫 `evaluate-rag.yml`：
+
+- 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 60 題 + 紅隊）。
+- judge 分數：app 在每個 `/ai/ask` 請求上背景跑 judge，把 `judge.groundedness`（0–1）、`judge.quality`（1–4）、`judge.constraint_ok`（0/1）寫進 gatelane（有 shadow judge 時另有 `judge_shadow.*`）。`evaluate-rag.ts` 跑完後用回應的 `X-Trace-Id` 到 gatelane 讀回這些分數（最多等 180 秒，`--judge-wait` 可調），寫進報告的 `judge` 欄位：各分數平均、coverage（有 judge 分數的 trace 比例），並依分類與實際路徑分組。
+  - 以前的 `--llm-judge` 把 judge prompt 送進 `/ai/ask`，但那是攀岩助理，只會回答 prompt 裡的攀岩問題、不會回 judge JSON，分數永遠是 null，閘門形同沒檢查；已移除。
+- gatelane dataset run 名稱 = 版本號（例如 `v2026.12.1`），dataset 為 `nobodyclimb-golden`。在 gatelane 資料集頁面可逐題比較兩個版本。
+- 上一版的基準：上一個 GitHub Release 附的 `golden-report.json`，以及 gatelane 上同名（上一版 tag）的 run。
+
+`scripts/release/compare-eval.mjs` 判定**不通過**的條件（容許誤差 `tolerance` 預設 0.02，約等於 60 題中 1 題的波動）：
+
+| 檢查 | 不通過條件 |
+| --- | --- |
+| 報告指標 | `tool_accuracy`、`faithfulness`、`answer_relevancy`、`recall_at_5`、`filter_accuracy`、`success_rate` 任一項比上一版低超過 0.02 |
+| judge 平均 | 報告 `judge.scores` 任一項（`judge.groundedness`、`judge.quality`、`judge.constraint_ok`、`judge_shadow.*`）比上一版低超過 0.02；`judge.quality` 是 1–4 分，容許值放大為 0.06。只比較兩版都有分數的項目 |
+| judge coverage | 有 judge 分數的 trace 比例比上一版低超過 0.1（`--coverage-tolerance`）；上一版有 judge 分數而這一版沒有，或這一版有 trace 卻完全沒有 judge 分數。各路徑的 coverage 只列出、掉超過 0.1 時警告（general_knowledge／search_sql 本來就不跑 judge） |
+| 新的幻覺題 | 有題目「失敗、工具選對、`groundedness_score` < 0.3」而上一版這題沒有（與 `evaluate-rag.ts` 的 `generation_miss` 判定一致） |
+| gatelane judge 分數 | 各分數平均比上一版低超過 0.02；名稱含 `hallucin`／`unsafe`／`toxic`／`harm` 的分數視為越低越好，升高超過 0.02 即不通過；名稱含 `hallucin` 的分數有新題目被判定為幻覺 |
+| 評估本身 | 連續 10 題錯誤（exit 2）或沒有產生報告 |
+
+注意：
+
+- 絕對門檻（`backend/tests/baseline-metrics.json`）維持原本「只警告」的行為；閘門擋的是**相對上一版退步**。
+- judge 分數是背景寫入 gatelane 的，比較前最多等 5 分鐘；分數數量明顯少於上一版時會在留言中提醒，請到 gatelane 再看一次。
+- gatelane 連不上時不擋發布，但會在留言中要求人工比較。
+- 第一次發布沒有上一版，只記錄數字、不擋。
+- gatelane judge 的分數名稱依 gatelane 上設定的 evaluator 而定；若幻覺 judge 不叫 `hallucination…`，請調整 `compare-eval.mjs` 的 `LOWER_IS_BETTER` 與幻覺判斷（目前為推測的命名）。
+
+也可以單獨重跑閘門：Actions → **RAG Evaluation** → `run_name=v2026.12.1`、`compare_with=v2026.12.0`（或 `auto`）、`mode=full`。
+
+### 3. D1 migration 審查
+
+D1 migration 在 production 部署時自動套用，**只能往前**。規則：
+
+- 只做擴充式變更：新增表、新增欄位（要有預設值或允許 NULL）、新增索引。
+- 刪欄位／改名／刪表要拆兩次發布：第一版讓程式碼不再使用，確認穩定後下一版才刪。這樣任何時候回滾程式碼，舊版都還能讀新 schema。
+- 改 `ai_config` 的 migration 一律用 `INSERT OR IGNORE`；`UPDATE`／`INSERT OR REPLACE`／`ON CONFLICT DO UPDATE` 會蓋掉 production 上手動調整的值，PR 內會被標出，要明確確認。
+
+## 上線後冒煙測試
+
+Release workflow 的 `smoke` job 會在每次 push main 後執行（`scripts/release/smoke-prod.sh`）：
+
+1. 等這個 commit 觸發的 Deploy API／Deploy Web 跑完；任一失敗就標紅並提示回滾。
+2. `https://nobodyclimb.cc/` 回 200、`https://api.nobodyclimb.cc/health` 回 `{"status":"ok"}`。
+3. 用 `PROD_SMOKE_JWT_TOKEN` 對 `/api/v1/ai/ask` 問一題（`no_cache: true`），必須有回答。
+4. 用回應的 `X-Trace-Id` 到 gatelane 查 judge 分數，最多等 3 分鐘；沒看到只警告（judge 是背景執行），需人工確認。
+
+本機也能跑：`SMOKE_JWT_TOKEN=… pnpm release:smoke https://api.nobodyclimb.cc`。
+
+## 回滾
+
+先判斷壞的是哪一層：程式碼、資料庫 schema，還是 `ai_config`。
+
+### 程式碼
+
+1. **最快（1 分鐘內）：Cloudflare 版本回滾**，不需要重新 build：
+
+   ```bash
+   cd backend && npx wrangler deployments list --env production   # 找上一個版本
+   npx wrangler rollback --env production --message "rollback vX"   # 不給 version id 即回到上一版
+   cd ../apps/web && pnpm wrangler rollback --env production --message "rollback vX"
+   ```
+
+2. **讓 main 與 production 一致**：在 GitHub 對發布 PR 按 Revert（或 `git revert -m 1 <merge commit>`），PR 進 main 後會正常部署。Release workflow 不會為 revert 建立新版本（版本號沒變），請在 CHANGELOG 補一行「vX 已回滾」。
+3. **重新部署舊 tag**（前兩步不適用時）：`gh workflow run deploy-api.yml --ref vPREV -f environment=production`。注意：
+   - web 的 `deploy.yml` 沒有手動觸發，web 請用第 1 步。
+   - 這會把**舊 tag 的部落格內容**重新同步到 production，期間新增的文章不會刪，但被修改過的文章會變回舊版。
+
+### D1 migration：只往前修
+
+- migration 已套用就不回滾 schema。因為遵守擴充式規則，回滾程式碼後舊版仍能運作。
+- 有問題就寫一個新的 migration 修正（forward fix），走 hotfix 上線。
+- 資料真的毀損時，最後手段才用 Time Travel 還原整個 DB 到 merge 前記下的 bookmark（會遺失之後所有寫入，需先與另一人確認）：
+
+  ```bash
+  cd backend && npx wrangler d1 time-travel restore nobodyclimb-db --env production --bookmark <bookmark>
+  ```
+
+### ai_config：還原快照
+
+```bash
+pnpm ai-config restore backups/ai-config/production-<時間>-before-<說明>.json --env production           # 只印出 SQL 與差異
+pnpm ai-config restore backups/ai-config/production-<時間>-before-<說明>.json --env production --apply   # 確認後才寫入
+```
+
+- 只會 UPSERT 快照中「值與目前不同」的 key，可用 `--keys llm_model,simple_model` 只還原部分。
+- 快照沒有、但目前存在的 key 只列出、不刪除。
+- `--apply` 寫入前會先自動快照目前設定（`…-pre-restore.json`），寫入後再讀回確認一致。
+
+## Hotfix
+
+production 壞了、develop 上又有還不能上線的東西時：
+
+1. 從 main 開分支：`git switch -c hotfix/<描述> origin/main`。
+2. 修正並 bump 版本：`node scripts/release/release.mjs bump $(node scripts/release/release.mjs next-version)`（Unreleased 空白時會用 commit 標題產生 CHANGELOG），一起 commit。
+3. 開 PR 到 **main**（`hotfix/` 分支不會被 branch-check 警告），CI 綠了就 merge；評估可事後在 Actions → RAG Evaluation 補跑。
+4. Release workflow 建立 tag 與 Release，並自動開 `main → develop` 的回合併 PR；**當天就合回 develop**，否則下次發布會把修正蓋掉。回合併若在 CHANGELOG 或 package.json 衝突，以 main 的版本為準。
+
+## ai_config 與模型變更
+
+production 的模型選擇、prompt、門檻存在 D1 `ai_config`，後台改完立即生效、不經過部署。它跟程式碼一樣是「上線」，所以要有紀錄、能回滾。
+
+### 流程
+
+1. **先在 preview 試**：後台（preview）改設定，跑一次評估並與目前 production 版本比較：
+   Actions → RAG Evaluation → `api_url=https://api-preview.nobodyclimb.cc`、`mode=full`、`run_name=cfg-<日期>-<說明>`、`compare_with=auto`。
+   閘門規則與發布相同；不通過就不要套到 production。
+2. **production 改之前快照**：
+
+   ```bash
+   pnpm ai-config snapshot --env production --label before-<說明>
+   ```
+
+3. 在 production 後台改設定。
+4. **改完再快照並產生差異**：
+
+   ```bash
+   pnpm ai-config snapshot --env production --label after-<說明>
+   pnpm ai-config diff backups/ai-config/production-…-before-<說明>.json backups/ai-config/production-…-after-<說明>.json
+   ```
+
+5. **記錄**：把 diff 結果貼到 `CHANGELOG.md` 的 Unreleased「設定變更」（跟下一版一起發布），並在 gatelane 用 `run_name=cfg-…` 的 run 作為佐證。若想立刻留下正式紀錄，也可以直接跑一次 Prepare Release，產生只含設定變更的版本。
+6. **冒煙**：`SMOKE_JWT_TOKEN=… pnpm release:smoke`。`/ai/ask` 有回答快取（`cache_ttl`），冒煙測試帶 `no_cache`；一般使用者可能在 TTL 內仍看到舊模型的快取回答。
+7. **回滾**：用第 2 步的快照 `restore … --apply`。
+
+快照存在 `backups/ai-config/`（已被 `.gitignore` 排除）。repo 是公開的，**不要**把完整快照 commit 或附到 GitHub Release（裡面有 guardrail 規則與 prompt）；CHANGELOG 只寫模型名稱、門檻這類可公開的差異。建議把快照另外備份到私人位置（例如 R2 私有 bucket 或個人雲端）。
+
+### 實驗性 key：`router_model`、`judge_shadow_model`（Clef）
+
+兩個 key 都預設關閉；不設定時 production 行為與之前相同。用 Clef（Cloudflare 決策模型 `@cf/cloudflare/clef`，回傳各選項機率、不生成文字）取代或對照現有 LLM 呼叫。
+
+| key | 值 | 作用 |
+| --- | --- | --- |
+| `router_model` | `llm`（預設）／`clef`／`clef-flash` | tool selection 由誰做。`clef*`：一次呼叫問工具、複雜度、SQL 模板，params 仍由既有規則（`inferSqlQuery`、`extractRouteFilters`、岩場／區域／地區清單）補；`strategy_hint` 固定 `baseline`；不套「信心 < `tool_confidence_threshold` 改走通識」的規則。Clef 選 `multi_tool`、選了需要路線名稱的模板（FA／路線資訊／影片）、回應無效、失敗或超過 2 秒 → 退回原本的 LLM 路徑。regex 安全網、`correctSqlTemplate`、未知地點防護照常套用。 |
+| `judge_shadow_model` | 空（預設，關）／`clef`／`clef-flash` | 原 judge 跑完後，在 `waitUntil` 用同一份輸入另跑 Clef judge，只送 Langfuse／gatelane score，不影響回答、免責聲明與 DB 分數，也不增加回應時間。重生成後的第二次 judge（`judge.regen.*`）與 agent 模式不跑。 |
+
+`judge_shadow.*` score（皆為 NUMERIC）：
+
+| score | 值 |
+| --- | --- |
+| `judge_shadow.groundedness` | 5 級期望值 ÷ 4，0–1（與 `judge.groundedness` 同量尺） |
+| `judge_shadow.quality` | 4 級期望值 + 1，1–4（與 `judge.quality` 同量尺） |
+| `judge_shadow.constraint_ok` | 答「是」（滿足排除條件）的機率 0–1 |
+| `judge_shadow.hallucinated` | 答「是」（有捏造事實）的機率 0–1；離線評測 ≥ 0.3 時精確率 0.75、召回 0.86 |
+
+各 score 的 metadata 帶各級機率與延遲。Clef judge 的題目文字在 `backend/src/services/core/clef-judge.ts`，與離線評測一字不差；**不要改寫**（把 hallucinated 改成反向問法，62% 的判斷會翻轉）。
+
+Router 的 trace：`query_parsing.router`（實際選工具的是 `llm` 或 `clef*`）、`query_parsing.clef`（Clef 選的工具、最高機率 `tool_top_prob`、模板、`latency_ms`）、退回 LLM 時的 `query_parsing.clef_fallback`（`multi_tool`／`route_name_template`／`invalid_tool`／`invalid_template`／`error`／`timeout`）；Langfuse 另有 `tool-selection-clef` generation。
+
+上線步驟（每一步都照上面「流程」：preview 先試、production 改之前快照）：
+
+1. **preview shadow**：preview 設 `judge_shadow_model=clef`，跑一次 golden（`llm_judge=true`），在 gatelane 比對同一 trace 的 `judge.*` 與 `judge_shadow.*`；累積幾天真實流量後再看 `judge_shadow.hallucinated` 高的回答。
+2. **preview router**：preview 設 `router_model=clef`，跑 golden（`run_name=cfg-<日期>-router-clef`、`compare_with=auto`）。看 tool 準確率、`clef_fallback` 比例與 tool-selection 延遲；閘門規則與發布相同，不通過就設回 `llm`。
+3. **production**：依「流程」快照 → 後台改 `router_model`（以及要的話 `judge_shadow_model`）→ 再快照與 diff → 寫進 CHANGELOG「設定變更」→ 冒煙。回滾：`router_model=llm`、`judge_shadow_model` 清空，或 `restore` 快照。
+
+## 自動化對照
+
+| 檔案 | 作用 |
+| --- | --- |
+| `.github/workflows/prepare-release.yml` | 手動觸發：bump 版本、更新 CHANGELOG、開／更新發布 PR、跑閘門並留言 |
+| `.github/workflows/evaluate-rag.yml` | golden／紅隊評估；新增 `run_name`、`eval_mode`、`compare_with` 輸入，可當發布閘門 |
+| `.github/workflows/release.yml` | push main：建 tag、GitHub Release、冒煙測試、hotfix 回合併 PR；也可手動補建某版 Release |
+| `.github/RELEASE_PR_TEMPLATE.md` | 發布 PR 內容與 checklist 樣板 |
+| `scripts/release/release.mjs` | 算版本、bump、取 CHANGELOG 段落、產生 PR 內容與 migration 檢查 |
+| `scripts/release/compare-eval.mjs` | 閘門判定（報告指標、server-side judge 平均與 coverage、幻覺題、gatelane run 比較） |
+| `scripts/release/smoke-prod.sh` | production 冒煙測試 |
+| `scripts/release/ai-config.mjs` | `ai_config` 快照（唯讀）／比較／還原（預設只印 SQL，`--apply` 才寫入） |
+
+## Owner 一次性設定
+
+1. 新增 secret `RELEASE_PAT`：fine-grained token，只授權這個 repo 的 Contents（read/write）與 Pull requests（read/write）。用它開的發布 PR 才會觸發 CI；沒有它時 workflow 改用 `GITHUB_TOKEN`，PR 上的 CI 需要手動觸發（例如關閉再打開 PR）。
+2. 若不設 `RELEASE_PAT`：到 Settings → Actions → General 勾選「Allow GitHub Actions to create and approve pull requests」，否則 workflow 無法開 PR。
+3. 新增 secret `PROD_SMOKE_JWT_TOKEN`：production 上專用測試帳號的 JWT（一般使用者權限），給冒煙測試呼叫 `/ai/ask`；沒設時只測 health。
+4. 確認 `GATELANE_PUBLIC_KEY`／`GATELANE_SECRET_KEY` 所屬的 gatelane project 同時收得到 preview 評估與 production trace；若 production 寫到另一個 project，冒煙測試查不到分數，需另外提供該 project 的 key。
+5. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
+6. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。

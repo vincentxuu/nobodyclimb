@@ -1,4 +1,5 @@
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import { isRecommendationQuery } from '../../../core/route-closure'
 import { popularityRerank } from '../../../tools/popularity-rerank'
 import { GraphState } from '../state'
 
@@ -24,6 +25,7 @@ export async function popularityRerankNode(state: GraphState): Promise<Partial<G
         documents: state.documents ?? new Map(),
         climbedRouteIds: state.climbed_route_ids ?? undefined,
         referenceRouteInfo: state.referenceRouteInfo,
+        excludeClosedRoutes: isRecommendationQuery(state.request.query),
         config: {
           reranker_weight: state.pipelineConfig.reranker_weight,
           popularity_weight: state.pipelineConfig.popularity_weight,

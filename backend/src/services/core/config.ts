@@ -147,6 +147,16 @@ export async function loadPipelineConfig(db: D1Database): Promise<PipelineConfig
     reranker_min_keep: num(cfg['reranker_min_keep'], 2, 1, 20),
     // Tool Selection 信心
     tool_confidence_threshold: num(cfg['tool_confidence_threshold'], 0.7, 0, 1),
+    // Tool selection 由誰做：llm（預設，TOOL_SELECTION_PROMPT）| clef | clef-flash（Clef 決策模型，見 core/clef-router.ts）
+    router_model: (() => {
+      const v = cfg['router_model']
+      return v === 'clef' || v === 'clef-flash' ? v : ('llm' as const)
+    })(),
+    // Shadow judge：空字串（預設）= 關；clef | clef-flash = 原 judge 跑完後在 waitUntil 另跑 Clef judge，只送 Langfuse score
+    judge_shadow_model: (() => {
+      const v = cfg['judge_shadow_model']
+      return v === 'clef' || v === 'clef-flash' ? v : ('' as const)
+    })(),
     // LangGraph 引擎
     use_langgraph_engine: cfg['use_langgraph_engine'] === '1',
     // RAG 工具預設開關（custom 模式用）
