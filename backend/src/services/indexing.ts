@@ -1,5 +1,6 @@
 import { AIDocumentMetadata, Crag, Env, Route } from '../types'
 import { CONTEXTUAL_CHUNK_PROMPT } from '../utils/ai-prompts'
+import { formatRouteLength } from './core/documents'
 import { EmbeddingService } from './core/embedding'
 import { buildThinkingParams } from './core/model-params'
 import { extractResponseText } from './core/types'
@@ -72,8 +73,8 @@ export class IndexingService {
     if (route.first_ascent) {
       parts.push(`首攀：${route.first_ascent}`)
     }
-    if (route.height) {
-      parts.push(`路線長度：${route.height} 公尺`)
+    if (formatRouteLength(route.height)) {
+      parts.push(`路線長度：${formatRouteLength(route.height)}`)
     }
 
     return parts.join('\n')

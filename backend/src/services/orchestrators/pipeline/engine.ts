@@ -1,8 +1,12 @@
 import { AIAskResponse } from '../../../types'
 import { endSpan, startSpan } from '../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../utils/timeout'
+import { isTransientAIError } from '../../core/transient-retry'
 import { extractMemoriesFromQuery } from '../../domain/memory'
-import { applyGenerationTimeoutFallback } from './generation-fallback'
+import {
+  applyGenerationTimeoutFallback,
+  applyGenerationUnavailableFallback,
+} from './generation-fallback'
 import { getDefaultStepConfigs, STEP_REGISTRY } from './registry'
 import { getStepTimeout } from './step-timeout'
 import { crossEncoderStep } from './steps/cross-encoder'
@@ -506,6 +510,14 @@ export class PipelineEngine {
             case 'self-reflection':
               break
           }
+        } else if (
+          meta.id === 'llm-generation' &&
+          isTransientAIError(err) &&
+          applyGenerationUnavailableFallback(ctx)
+        ) {
+          // Workers AI 容量不足等暫時性錯誤：hybrid 改列候選路線，跟逾時一樣跳過 evaluation
+          if (!ctx.degradedStages) ctx.degradedStages = []
+          ctx.degradedStages.push(meta.id)
         } else {
           if (meta.phase === 'generation' && !ctx.answer && !ctx.earlyReturn) {
             ctx.answer = '抱歉，AI 服務暫時發生問題，請稍後再試。'

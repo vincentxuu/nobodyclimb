@@ -5,6 +5,7 @@ import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
 import {
   buildSqlResultHeader,
+  formatRouteLength,
   formatSqlFallback,
   formatSqlRowForLLM,
 } from '../../../core/documents'
@@ -15,6 +16,7 @@ import {
   warnIfOutputStarved,
 } from '../../../core/llm-response'
 import { buildThinkingParams } from '../../../core/model-params'
+import { isTransientAIError, withTransientRetry } from '../../../core/transient-retry'
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { PipelineContext, PipelineStep } from '../types'
@@ -195,29 +197,45 @@ async function handleSqlPath(
     const assemblyStartedAt = new Date()
     // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
     // 這裡以 generation_timeout_ms 為上限，逾時改用程式化格式化結果，使用者仍拿得到答案。
+    // Workers AI 容量不足（3040）等暫時性錯誤：時間夠就重試一次，仍失敗則跟逾時一樣改用格式化結果
     let llmNorm: NormalizedLLMResult
     let assemblyTimedOut = false
     try {
+      const assemblyDeadline = Date.now() + pipelineConfig.generation_timeout_ms
       const llmResult = await withTimeout(
-        (env.AI.run as Function)(
-          pipelineConfig.lightweight_model,
+        withTransientRetry(
+          () =>
+            (env.AI.run as Function)(
+              pipelineConfig.lightweight_model,
+              {
+                messages: [{ role: 'user', content: assemblyPrompt }],
+                max_tokens: assemblyMaxTokens,
+                ...buildThinkingParams(pipelineConfig.lightweight_model, false),
+              },
+              gatewayOptions
+            ) as Promise<unknown>,
           {
-            messages: [{ role: 'user', content: assemblyPrompt }],
-            max_tokens: assemblyMaxTokens,
-            ...buildThinkingParams(pipelineConfig.lightweight_model, false),
-          },
-          gatewayOptions
-        ) as Promise<unknown>,
+            deadlineAt: assemblyDeadline,
+            onRetry: () => {
+              trace.sql_assembly_retry = true
+            },
+          }
+        ),
         pipelineConfig.generation_timeout_ms,
         'text-to-sql-assembly'
       )
       llmNorm = normalizeAIResult(llmResult)
       warnIfOutputStarved(llmNorm, 'text-to-sql', pipelineConfig.lightweight_model)
     } catch (err) {
-      if (!(err instanceof TimeoutError)) throw err
+      if (err instanceof TimeoutError) {
+        trace.sql_assembly_timeout = true
+      } else if (isTransientAIError(err)) {
+        trace.sql_assembly_unavailable = true
+      } else {
+        throw err
+      }
       assemblyTimedOut = true
       llmNorm = normalizeAIResult(undefined)
-      trace.sql_assembly_timeout = true
     }
 
     const answer = llmNorm.text || formatSqlFallback(result.rows, template, resultMeta)
@@ -235,7 +253,8 @@ async function handleSqlPath(
         ? {
             level: 'WARNING' as const,
             metadata: {
-              timeout: true,
+              timeout: trace.sql_assembly_unavailable !== true,
+              ...(trace.sql_assembly_unavailable === true ? { unavailable: true } : {}),
               timeout_ms: pipelineConfig.generation_timeout_ms,
               fallback: 'format',
             },
@@ -377,7 +396,8 @@ async function handleHybridPath(
         if (routeType) parts.push(`類型：${routeType}`)
         if (r.crag_name) parts.push(`岩場：${r.crag_name}`)
         if (r.bolt_count) parts.push(`bolt 數：${r.bolt_count}`)
-        if (r.height) parts.push(`高度：${r.height}m`)
+        const length = formatRouteLength(r.height)
+        if (length) parts.push(`路線長度：${length}`)
         if (r.description) parts.push(`描述：${(r.description as string).slice(0, 100)}`)
         return parts.join('，')
       })
@@ -394,7 +414,7 @@ async function handleHybridPath(
       route_type: r.route_type ?? null,
       crag_name: r.crag_name ?? null,
       bolt_count: typeof r.bolt_count === 'number' ? r.bolt_count : null,
-      height: typeof r.height === 'number' ? r.height : null,
+      height: formatRouteLength(r.height) || null,
       description:
         typeof r.description === 'string' && r.description.trim().length > 0
           ? r.description.trim().slice(0, 200)
