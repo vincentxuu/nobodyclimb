@@ -162,6 +162,10 @@ function parseArgs(): {
     '  --dataset-name <name>        default nobodyclimb-golden',
     '  --run-name <name>            default <git short sha or date>-<api host>',
     '  --judge-wait <seconds>       max wait for server-side judge scores (judge.*) per trace, default 180; 0 = query once',
+    '',
+    'Env (optional):',
+    '  EVAL_EMAIL / EVAL_PASSWORD   log in at start and again on 401 instead of a fixed --token (access tokens last 15 min)',
+    '  NBC_CI_TOKEN                 sent as x-nbc-ci header so a Cloudflare WAF rule can exempt CI traffic',
   ].join('\n')
 
   if (parsed.help) {
@@ -169,7 +173,8 @@ function parseArgs(): {
     process.exit(0)
   }
 
-  if (!parsed['api-url'] || !parsed.token) {
+  // EVAL_EMAIL／EVAL_PASSWORD 有設時在執行時登入（access token 只有 15 分鐘），可不給 --token
+  if (!parsed['api-url'] || (!parsed.token && !loginCredentials())) {
     console.error(usage)
     process.exit(1)
   }
@@ -186,7 +191,7 @@ function parseArgs(): {
 
   return {
     apiUrl,
-    token: parsed.token as string,
+    token: (parsed.token as string) || '',
     category: parsed.category as string | undefined,
     strategy: parsed.strategy as string | undefined,
     ci: parsed.ci === true,
@@ -252,6 +257,47 @@ const _BOLD = '\x1b[1m'
 // API Client
 // =============================================
 
+/** 執行時登入取得的 access token；有值時優先於 --token */
+let sessionToken: string | null = null
+
+function loginCredentials(): { email: string; password: string } | null {
+  const email = process.env.EVAL_EMAIL
+  const password = process.env.EVAL_PASSWORD
+  return email && password ? { email, password } : null
+}
+
+/** 送往 API 的邊緣層 header：Cloudflare Access service token 與 CI 豁免 header（x-nbc-ci） */
+function edgeHeaders(cfAccessClientId?: string, cfAccessClientSecret?: string): Record<string, string> {
+  return {
+    ...(cfAccessClientId &&
+      cfAccessClientSecret && {
+        'CF-Access-Client-Id': cfAccessClientId,
+        'CF-Access-Client-Secret': cfAccessClientSecret,
+      }),
+    ...(process.env.NBC_CI_TOKEN && { 'x-nbc-ci': process.env.NBC_CI_TOKEN }),
+  }
+}
+
+/** 用 EVAL_EMAIL／EVAL_PASSWORD 登入，成功時更新 sessionToken */
+async function login(apiUrl: string, cfAccessClientId?: string, cfAccessClientSecret?: string): Promise<void> {
+  const creds = loginCredentials()
+  if (!creds) return
+  const res = await fetch(`${apiUrl}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...edgeHeaders(cfAccessClientId, cfAccessClientSecret) },
+    body: JSON.stringify(creds),
+  })
+  const json = (await res.json().catch(() => null)) as { data?: { access_token?: string } } | null
+  const token = json?.data?.access_token
+  if (!res.ok || !token) {
+    const mitigated = res.headers.get('cf-mitigated')
+    throw new Error(
+      `登入失敗（HTTP ${res.status}${mitigated ? `，Cloudflare cf-mitigated: ${mitigated}` : ''}）`
+    )
+  }
+  sessionToken = token
+}
+
 async function callAskApi(
   apiUrl: string,
   token: string,
@@ -275,25 +321,31 @@ async function callAskApi(
     const evalMode = process.env.EVAL_MODE
     if (evalMode) body.eval_mode = evalMode
 
-    const res = await fetch(`${apiUrl}/api/v1/ai/ask`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(process.env.EVAL_MODE && { 'X-Eval-Mode': 'true' }),
-        ...(cfAccessClientId &&
-          cfAccessClientSecret && {
-            'CF-Access-Client-Id': cfAccessClientId,
-            'CF-Access-Client-Secret': cfAccessClientSecret,
-          }),
-      },
-      body: JSON.stringify(body),
-    })
+    const send = () =>
+      fetch(`${apiUrl}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken ?? token}`,
+          ...(process.env.EVAL_MODE && { 'X-Eval-Mode': 'true' }),
+          ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
+        },
+        body: JSON.stringify(body),
+      })
+
+    let res = await send()
+    // access token 過期（15 分鐘）時重新登入再送一次
+    if (res.status === 401 && loginCredentials()) {
+      await login(apiUrl, cfAccessClientId, cfAccessClientSecret)
+      res = await send()
+    }
 
     const traceId = res.headers.get('X-Trace-Id')
     if (!res.ok) {
       const text = await res.text().catch((err) => `Response parse error: ${String(err)}`)
-      return { status: res.status, data: null, error: text, latencyMs: Date.now() - startTime, traceId }
+      const mitigated = res.headers.get('cf-mitigated')
+      const error = mitigated ? `Cloudflare 擋下請求（cf-mitigated: ${mitigated}）：${text.slice(0, 200)}` : text
+      return { status: res.status, data: null, error, latencyMs: Date.now() - startTime, traceId }
     }
 
     const data = unwrapAskResponse(await res.json())
@@ -313,12 +365,8 @@ async function getQueryLog(
   try {
     const res = await fetch(`${apiUrl}/api/v1/admin/ai/logs/${queryId}`, {
       headers: {
-        Authorization: `Bearer ${token}`,
-        ...(cfAccessClientId &&
-          cfAccessClientSecret && {
-            'CF-Access-Client-Id': cfAccessClientId,
-            'CF-Access-Client-Secret': cfAccessClientSecret,
-          }),
+        Authorization: `Bearer ${sessionToken ?? token}`,
+        ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
       },
     })
     if (!res.ok) return null
@@ -1124,6 +1172,7 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
 
 async function main(): Promise<void> {
   const args = parseArgs()
+  if (loginCredentials()) await login(args.apiUrl, args.cfAccessClientId, args.cfAccessClientSecret)
 
   if (args.redTeam) {
     await runRedTeamEvaluation(args)

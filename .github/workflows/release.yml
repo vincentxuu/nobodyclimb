@@ -174,17 +174,25 @@ jobs:
           exit 1
 
       - name: Web responds
+        env:
+          NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
         run: |
-          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://nobodyclimb.cc/)
+          ci_header=()
+          if [ -n "$NBC_CI_TOKEN" ]; then ci_header=(-H "x-nbc-ci: $NBC_CI_TOKEN"); fi
+          status=$(curl -sS -o /dev/null -D headers.txt -w '%{http_code}' --max-time 20 ${ci_header[@]+"${ci_header[@]}"} https://nobodyclimb.cc/)
           if [ "$status" != "200" ]; then
-            echo "::error::https://nobodyclimb.cc/ 回應 HTTP $status"
+            mitigated=$(grep -i '^cf-mitigated:' headers.txt | cut -d' ' -f2 | tr -d '\r' || true)
+            echo "::error::https://nobodyclimb.cc/ 回應 HTTP $status${mitigated:+（Cloudflare cf-mitigated: $mitigated，被 Bot Fight Mode／WAF 擋下，見 docs/release-process.md 的 CI 豁免設定）}"
             exit 1
           fi
           echo "✅ web HTTP 200"
 
       - name: API health, /ai/ask and gatelane scores
         env:
+          SMOKE_EMAIL: ${{ secrets.PROD_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.PROD_SMOKE_PASSWORD }}
           SMOKE_JWT_TOKEN: ${{ secrets.PROD_SMOKE_JWT_TOKEN }}
+          NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
           GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
           GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
           GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}

@@ -6,11 +6,14 @@
 #     api_base_url 預設 https://api.nobodyclimb.cc
 #
 # 環境變數（皆選填，沒給就略過該項）：
-#   SMOKE_JWT_TOKEN        呼叫 /api/v1/ai/ask 的使用者 JWT（沒給就只測 health）
+#   SMOKE_EMAIL / SMOKE_PASSWORD
+#                          測試帳號；有給就先登入取得 access token（建議，token 只有 15 分鐘）
+#   SMOKE_JWT_TOKEN        沒給帳密時改用這個固定 JWT（兩者都沒給就只測 health）
 #   SMOKE_QUERY            /ai/ask 的問題，預設「龍洞有哪些 5.10 的路線？」
 #   GATELANE_HOST / GATELANE_PUBLIC_KEY / GATELANE_SECRET_KEY
 #                          有給就等 judge 分數寫進 gatelane（最多 SMOKE_SCORE_WAIT 秒，預設 180）
 #   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET  API 前面有 Cloudflare Access 時使用
+#   NBC_CI_TOKEN           送成 x-nbc-ci header，讓 Cloudflare WAF 規則豁免 CI
 #
 # 只發唯讀或一般使用者等級的請求；/ai/ask 會產生一筆正常的對話紀錄與 trace。
 # 結束碼：health 或 /ai/ask 失敗 → 1；gatelane 沒看到分數只印警告（judge 是背景執行）。
@@ -27,17 +30,44 @@ access_headers=()
 if [ -n "${CF_ACCESS_CLIENT_ID:-}" ]; then
   access_headers=(-H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET:-}")
 fi
+if [ -n "${NBC_CI_TOKEN:-}" ]; then
+  access_headers+=(-H "x-nbc-ci: ${NBC_CI_TOKEN}")
+fi
+
+# 失敗時附上 Cloudflare 的 cf-mitigated（challenge 代表被 Bot Fight Mode／WAF 擋在邊緣，不是 API 壞掉）
+edge_hint() {
+  local m
+  m=$(grep -i '^cf-mitigated:' "$1" 2>/dev/null | head -1 | cut -d' ' -f2 | tr -d '\r' || true)
+  if [ -n "$m" ]; then echo "（Cloudflare cf-mitigated: $m，請看 docs/release-process.md 的 CI 豁免設定）"; fi
+}
 
 echo "== 1/3 health：${API}/health"
-status=$(curl -sS -o "$TMP/health.json" -w '%{http_code}' --max-time 15 ${access_headers[@]+"${access_headers[@]}"} "${API}/health")
+status=$(curl -sS -o "$TMP/health.json" -D "$TMP/health.headers" -w '%{http_code}' --max-time 15 ${access_headers[@]+"${access_headers[@]}"} "${API}/health")
 if [ "$status" != "200" ] || ! grep -q '"ok"' "$TMP/health.json"; then
-  echo "::error::health 檢查失敗（HTTP $status）：$(head -c 300 "$TMP/health.json")"
+  echo "::error::health 檢查失敗（HTTP $status）$(edge_hint "$TMP/health.headers")：$(head -c 300 "$TMP/health.json")"
   exit 1
 fi
 echo "✅ health OK"
 
+if [ -n "${SMOKE_EMAIL:-}" ] && [ -n "${SMOKE_PASSWORD:-}" ]; then
+  echo "== 登入測試帳號"
+  login_body=$(node -e 'console.log(JSON.stringify({ email: process.env.SMOKE_EMAIL, password: process.env.SMOKE_PASSWORD }))')
+  status=$(curl -sS -o "$TMP/login.json" -D "$TMP/login.headers" -w '%{http_code}' --max-time 20 \
+    -H 'Content-Type: application/json' ${access_headers[@]+"${access_headers[@]}"} \
+    -d "$login_body" "${API}/api/v1/auth/login")
+  SMOKE_JWT_TOKEN=$(node -e '
+    try { const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(r.data?.access_token ?? "") } catch { console.log("") }
+  ' "$TMP/login.json")
+  if [ "$status" != "200" ] || [ -z "$SMOKE_JWT_TOKEN" ]; then
+    echo "::error::登入失敗（HTTP $status）$(edge_hint "$TMP/login.headers")"
+    exit 1
+  fi
+  echo "::add-mask::${SMOKE_JWT_TOKEN}"
+  echo "✅ 登入成功"
+fi
+
 if [ -z "${SMOKE_JWT_TOKEN:-}" ]; then
-  echo "::warning::沒有 SMOKE_JWT_TOKEN，略過 /ai/ask 與 gatelane 分數檢查"
+  echo "::warning::沒有 SMOKE_EMAIL／SMOKE_PASSWORD 也沒有 SMOKE_JWT_TOKEN，略過 /ai/ask 與 gatelane 分數檢查"
   exit 0
 fi
 
@@ -52,7 +82,7 @@ answer=$(node -e '
   console.log(typeof d.answer === "string" ? d.answer.trim() : "")
 ' "$TMP/ask.json" 2>/dev/null || true)
 if [ "$status" != "200" ] || [ -z "$answer" ]; then
-  echo "::error::/ai/ask 失敗（HTTP $status）：$(head -c 300 "$TMP/ask.json")"
+  echo "::error::/ai/ask 失敗（HTTP $status）$(edge_hint "$TMP/ask.headers")：$(head -c 300 "$TMP/ask.json")"
   exit 1
 fi
 echo "✅ /ai/ask 有回答（${#answer} 字）：${answer:0:80}…"

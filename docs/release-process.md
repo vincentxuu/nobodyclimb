@@ -119,10 +119,10 @@ Release workflow 的 `smoke` job 會在每次 push main 後執行（`scripts/rel
 
 1. 等這個 commit 觸發的 Deploy API／Deploy Web 跑完；任一失敗就標紅並提示回滾。
 2. `https://nobodyclimb.cc/` 回 200、`https://api.nobodyclimb.cc/health` 回 `{"status":"ok"}`。
-3. 用 `PROD_SMOKE_JWT_TOKEN` 對 `/api/v1/ai/ask` 問一題（`no_cache: true`），必須有回答。
+3. 用 `PROD_SMOKE_EMAIL`／`PROD_SMOKE_PASSWORD` 登入測試帳號（access token 只有 15 分鐘，所以每次執行時才登入；沒設帳密才退回 `PROD_SMOKE_JWT_TOKEN`），對 `/api/v1/ai/ask` 問一題（`no_cache: true`），必須有回答。
 4. 用回應的 `X-Trace-Id` 到 gatelane 查 judge 分數，最多等 3 分鐘；沒看到只警告（judge 是背景執行），需人工確認。
 
-本機也能跑：`SMOKE_JWT_TOKEN=… pnpm release:smoke https://api.nobodyclimb.cc`。
+本機也能跑：`SMOKE_EMAIL=… SMOKE_PASSWORD=… pnpm release:smoke https://api.nobodyclimb.cc`。
 
 ## 回滾
 
@@ -230,6 +230,28 @@ Router 的 trace：`query_parsing.router`（實際選工具的是 `llm` 或 `cle
 2. **preview router**：preview 設 `router_model=clef`，跑 golden（`run_name=cfg-<日期>-router-clef`、`compare_with=auto`）。看 tool 準確率、`clef_fallback` 比例與 tool-selection 延遲；閘門規則與發布相同，不通過就設回 `llm`。
 3. **production**：依「流程」快照 → 後台改 `router_model`（以及要的話 `judge_shadow_model`）→ 再快照與 diff → 寫進 CHANGELOG「設定變更」→ 冒煙。回滾：`router_model=llm`、`judge_shadow_model` 清空，或 `restore` 快照。
 
+### 實驗性 key：`followup_model`、`guardrail_model`／`guardrail_mode`／`guardrail_threshold`（Clef）
+
+同樣預設關閉；不設定時行為與之前相同（`guardrail_*` 多一次讀 ai_config，與規則讀設定並行）。
+
+| key | 值 | 作用 |
+| --- | --- | --- |
+| `followup_model` | `regex`（預設）／`clef`／`clef-flash` | 追問偵測由誰做。`clef*`：有對話歷史時問 Clef「最新一句是否依賴前文」（最近 4 則歷史，assistant 依 `assistant_history_truncate` 截斷），P ≥ 0.5 視為追問；與讀設定、找上一輪來源並行，regex 命中時照舊先查來源。失敗、回應無效或超過 1.5 秒 → 退回 regex。離線評測 30 段對話：regex 60%、clef 100%、clef-flash 76.7%。 |
+| `guardrail_model` | 空（預設，關）／`clef`／`clef-flash` | 在關鍵字規則（`checkInput`）之外用 Clef 判斷使用者輸入是否為 prompt injection／越獄、是否離題。與規則並行啟動；規則先判斷，Clef 只能多攔，不會放行規則攔下的。 |
+| `guardrail_mode` | `shadow`（預設）／`enforce` | `shadow`：只記 trace 與 score，永不攔截。`enforce`：P(injection) ≥ `guardrail_threshold` 時回 400（`InvalidInput`，不扣配額），`ai_query_logs` 記一筆 `guardrails_blocked`、`triggered_check=clef_injection`。**離題只記錄不攔**，交給回答模型婉拒。 |
+| `guardrail_threshold` | 0.5–1，預設 `0.9` | enforce 門檻。離線評測（`gate_inputs` 30 題）：clef-flash 在 injection 題最低 0.94、正常攀岩題（含「攻擊」「確保」「墜落」「割」）最高 0.06；clef 分別 0.986／0.033。 |
+
+Clef 輸入防護失敗、逾時（1.5 秒）或回應無效一律放行（fail-open），與規則讀不到 ai_config 時退回預設清單、不擋請求的做法一致；`enforce` 會在扣配額前同步等 Clef，增加約 0.3–0.9 秒。
+
+Trace：
+- `followup`（只有 `followup_model` 為 `clef*` 時才多這些欄位）：`detected`、`detector`（實際做決定的 `regex`／`clef*`）、`configured`、`regex`（regex 的判斷，方便對照）、`clef_prob`、`latency_ms`、`fallback_reason`（`timeout`／`error`／`invalid`）。
+- `guardrails_clef`：`model`、`mode`、`threshold`、`injection`、`topic`、`off_topic`、`latency_ms`、`blocked`、`would_block`（shadow 下「若 enforce 會攔」）、`fallback_reason`。
+- Langfuse／gatelane score：`guardrail_shadow.injection`、`guardrail_shadow.off_topic`（P 0–1，shadow 與 enforce 放行的請求都送；被攔的請求不會建立 trace，只看 `ai_query_logs`）。
+
+兩組題目文字在 `backend/src/services/core/clef-followup.ts`、`clef-guardrail.ts`，與離線評測一字不差；**不要改寫**。
+
+上線步驟：preview 設定後冒煙（幾段多輪對話看 `followup.detector`／`clef_prob`；injection 與正常問題各幾題看 `guardrails_clef` 與 400），production 照「流程」快照 → 設定 → diff → CHANGELOG「設定變更」→ 冒煙。回滾：`followup_model=regex`、`guardrail_model` 清空（或 `guardrail_mode=shadow`）。
+
 ## 自動化對照
 
 | 檔案 | 作用 |
@@ -247,7 +269,41 @@ Router 的 trace：`query_parsing.router`（實際選工具的是 `llm` 或 `cle
 
 1. 新增 secret `RELEASE_PAT`：fine-grained token，只授權這個 repo 的 Contents（read/write）與 Pull requests（read/write）。用它開的發布 PR 才會觸發 CI；沒有它時 workflow 改用 `GITHUB_TOKEN`，PR 上的 CI 需要手動觸發（例如關閉再打開 PR）。
 2. 若不設 `RELEASE_PAT`：到 Settings → Actions → General 勾選「Allow GitHub Actions to create and approve pull requests」，否則 workflow 無法開 PR。
-3. 新增 secret `PROD_SMOKE_JWT_TOKEN`：production 上專用測試帳號的 JWT（一般使用者權限），給冒煙測試呼叫 `/ai/ask`；沒設時只測 health。
+3. 新增 secret `PROD_SMOKE_EMAIL`／`PROD_SMOKE_PASSWORD`（production 測試帳號，一般使用者權限）與 `EVAL_EMAIL`／`EVAL_PASSWORD`（preview 測試帳號）。冒煙測試與 RAG 評估都在執行時登入；access token 只有 15 分鐘，所以不要再用固定 JWT（`PROD_SMOKE_JWT_TOKEN`、`EVAL_JWT_TOKEN` 只當備援）。帳密都沒設時冒煙測試只測 health，評估直接失敗。
 4. 確認 `GATELANE_PUBLIC_KEY`／`GATELANE_SECRET_KEY` 所屬的 gatelane project 同時收得到 preview 評估與 production trace；若 production 寫到另一個 project，冒煙測試查不到分數，需另外提供該 project 的 key。
-5. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
-6. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
+5. 讓 GitHub Actions 通過 Cloudflare 的 bot 防護，見下一節。
+6. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
+7. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
+
+## CI 通過 Cloudflare bot 防護
+
+nobodyclimb.cc 是 Free 方案並開著 **Bot Fight Mode**。GitHub Actions runner 來自 Microsoft 的 ASN 8075，會被 Bot Fight Mode 回 Managed Challenge（HTTP 403、「Just a moment...」），所以 RAG 評估、冒煙測試和 i18n 冒煙測試都拿不到內容。Security Events 裡這些請求的 Service 欄是 Bot Fight Mode。
+
+- Bot Fight Mode 不在 Ruleset Engine 上，WAF custom rule 的 Skip 對它無效（[官方文件](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/#limitations)）。
+- 帳號裡沒有 Cloudflare Access 應用程式，所以 `CF-Access-Client-Id`／`CF-Access-Client-Secret` header 不影響這件事。
+- 不要把 GitHub Actions 的 IP 範圍整段放行（IP Access rule），範圍太大，等於對所有 Actions 使用者開門。
+
+CI 會在設定了 secret `NBC_CI_TOKEN` 時帶上 `x-nbc-ci: <NBC_CI_TOKEN>` header（評估、冒煙測試、i18n 冒煙測試都有帶）。Cloudflare 規則用這個 header 認出 CI，二選一：
+
+**做法 A（免費）：關掉 Bot Fight Mode，改用可豁免的 custom rule。**
+
+1. Security → Settings → Bot traffic → Bot fight mode：關閉。
+2. Security → WAF → Custom rules → Create rule：
+   - Name：`Challenge datacenter traffic (CI exempt)`
+   - Expression（Edit expression）：
+     ```
+     (http.host in {"nobodyclimb.cc" "preview.nobodyclimb.cc" "api.nobodyclimb.cc" "api-preview.nobodyclimb.cc"})
+     and (ip.src.asnum in {8075 16509 14618 15169 396982 14061 24940 16276 63949 20473 45102 37963 132203})
+     and not cf.client.bot
+     and not any(http.request.headers["x-nbc-ci"][*] eq "<NBC_CI_TOKEN 的值>")
+     ```
+   - Action：Managed Challenge
+3. 放在其他 custom rule 前面。這條規則挑戰常見雲端機房 ASN（Microsoft、AWS、Google、DigitalOcean、Hetzner、OVH、Linode、Vultr、阿里雲、騰訊雲），已驗證的搜尋引擎爬蟲（`cf.client.bot`）和帶正確 header 的 CI 除外。
+
+**做法 B（付費 Pro）：改用 Super Bot Fight Mode。** 它在 Ruleset Engine 上，可以 Skip：
+
+1. 升級 Pro，到 Security → Settings → Bot traffic 關掉 Bot Fight Mode，開 Super Bot Fight Mode（Definitely automated：Managed Challenge）。
+2. 新增 custom rule：Expression 為 `(http.host in {"nobodyclimb.cc" "preview.nobodyclimb.cc" "api.nobodyclimb.cc" "api-preview.nobodyclimb.cc"}) and any(http.request.headers["x-nbc-ci"][*] eq "<NBC_CI_TOKEN 的值>")`，Action 選 Skip，勾選 **All Super Bot Fight Mode rules** 與 **All remaining custom rules**，並放在最前面。
+
+`NBC_CI_TOKEN` 輪替：產生新值 → `gh secret set NBC_CI_TOKEN` → 更新上面規則裡的值。
+

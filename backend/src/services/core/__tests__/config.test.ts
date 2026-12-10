@@ -50,3 +50,17 @@ describe('loadPipelineConfig router_model / judge_shadow_model', () => {
     expect(cfg.judge_shadow_model).toBe('')
   })
 })
+
+describe('loadPipelineConfig followup_model', () => {
+  it('未設定時為 regex', async () => {
+    expect((await loadPipelineConfig(fakeDb({}))).followup_model).toBe('regex')
+  })
+  it.each(['clef', 'clef-flash'])('接受 %s', async (m) => {
+    expect((await loadPipelineConfig(fakeDb({ followup_model: m }))).followup_model).toBe(m)
+  })
+  it('未知值降回 regex', async () => {
+    expect((await loadPipelineConfig(fakeDb({ followup_model: 'llama' }))).followup_model).toBe(
+      'regex'
+    )
+  })
+})

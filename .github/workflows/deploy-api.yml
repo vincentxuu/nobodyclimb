@@ -255,6 +255,9 @@ jobs:
       mode: 'ci'
     secrets:
       EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
+      EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
+      EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+      NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
       CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}

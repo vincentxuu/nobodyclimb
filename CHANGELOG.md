@@ -8,6 +8,24 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+## [v2026.12.1] - 2026-12-11
+
+### 新增
+
+- `ai_config` 新增 `followup_model`（追問偵測可改用 Clef，預設 `regex`）與 `guardrail_model`／`guardrail_mode`／`guardrail_threshold`（在關鍵字規則外用 Clef 判斷 prompt injection，`shadow` 只記錄、`enforce` 依門檻攔截，預設關）；預設不改變行為，說明見 docs/release-process.md
+
+### 修正
+
+- 追問改寫（把「這些路線中哪一條最短？」改寫成獨立問題供檢索）自 2026-09 上線以來都因 `env.AI.run` 脫離 binding 呼叫而丟錯、靜默回傳 null，`rewritten_query` 一律為 null；改為以 binding 方法呼叫並在失敗時記 warning
+
+### 設定變更
+
+production `ai_config`，2026-12-10 在 v2026.12.0 部署後與模型切換一起套用（v2026.12.0 段落寫的「Clef router 不在本版啟用」已改變）：
+
+- `router_model`（新增）: `clef`（tool selection 改由 Clef；回滾設回 `llm`）
+- `judge_shadow_model`（新增）: `clef`（背景 shadow judge；回滾刪除此 key）
+- 依據：preview rc3 `v2026.12.0-rc3-deepseek-clef` 盲評平均 2.40、路由正確 83/96、holdout 20/20、退回 LLM 6%、p50 5.2s
+
 ## [v2026.12.0] - 2026-12-10
 
 ### 新增

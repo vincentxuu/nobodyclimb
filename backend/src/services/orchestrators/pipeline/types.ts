@@ -199,6 +199,8 @@ export interface PipelineConfig {
   router_model?: 'llm' | 'clef' | 'clef-flash'
   /** Shadow judge 模型（ai_config judge_shadow_model）；空字串 / 缺省 = 關 */
   judge_shadow_model?: '' | 'clef' | 'clef-flash'
+  /** 追問偵測由誰做（ai_config followup_model）；缺省視為 regex */
+  followup_model?: 'regex' | 'clef' | 'clef-flash'
   // Pipeline 超時
   pipeline_timeout_ms: number
   embedding_timeout_ms: number

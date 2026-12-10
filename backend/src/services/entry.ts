@@ -42,6 +42,8 @@ import {
   storeSemanticCache,
 } from './core/cache-log'
 import { type ClefModel, isClefModel } from './core/clef'
+import { detectFollowUp, type FollowupDecision, parseFollowupModel } from './core/clef-followup'
+import { type ClefGuardrailTrace, logClefGuardrailScores } from './core/clef-guardrail'
 import { runClefJudgeShadow } from './core/clef-judge'
 import { routeWithClef } from './core/clef-router'
 import { DEFAULT_TOP_K, loadPipelineConfig, loadPrompts, resolvePrompt } from './core/config'
@@ -215,19 +217,56 @@ export class QueryService {
     const isAnonymousNoHistory = !userId && recentHistory.length === 0 && !no_cache
 
     // 追問偵測：有對話歷史且 query 含指代詞（這些／其中／哪一條…）
-    const isFollowUp = isFollowUpQuery(query, recentHistory)
+    // ai_config followup_model = clef | clef-flash 時改由 Clef 判斷（core/clef-followup.ts），
+    // 失敗或逾時退回 regex。regex 命中時照舊立刻找上一輪來源，Clef 結果出來再決定要不要用；
+    // regex 沒命中、Clef 判為追問時才補查。預設 regex 時行為與原本相同。
+    const regexFollowUp = isFollowUpQuery(query, recentHistory)
+    const pipelineCfgPromise = loadPipelineConfig(this.env.DB)
+    const followupDecisionPromise: Promise<FollowupDecision> =
+      recentHistory.length === 0
+        ? Promise.resolve({
+            isFollowUp: false,
+            detector: 'regex',
+            configured: 'regex',
+            regex: false,
+          })
+        : pipelineCfgPromise.then(
+            (cfg) =>
+              detectFollowUp({
+                env: this.env,
+                model: parseFollowupModel(cfg.followup_model),
+                query,
+                recentHistory,
+                assistantTruncate: cfg.assistant_history_truncate,
+              }),
+            () => ({
+              isFollowUp: regexFollowUp,
+              detector: 'regex' as const,
+              configured: 'regex' as const,
+              regex: regexFollowUp,
+            })
+          )
+    const earlySourcesPromise = regexFollowUp
+      ? findPreviousTurnSources(this.env.DB, userId, recentHistory)
+      : null
+    const previousSourcesPromise = followupDecisionPromise.then((d) =>
+      d.isFollowUp
+        ? (earlySourcesPromise ?? findPreviousTurnSources(this.env.DB, userId, recentHistory))
+        : ([] as AISource[])
+    )
 
     // 批次讀取 pipeline 設定 + 提前 embed query + prompts + 追問時找回上一輪來源
-    const [pipelineCfg, earlyQueryVector, dbPrompts, previousSources] = await Promise.all([
-      loadPipelineConfig(this.env.DB),
-      isAnonymousNoHistory
-        ? this.embeddingService.embed(query)
-        : Promise.resolve(null as number[] | null),
-      loadPrompts(this.env.DB),
-      isFollowUp
-        ? findPreviousTurnSources(this.env.DB, userId, recentHistory)
-        : Promise.resolve([] as AISource[]),
-    ])
+    const [pipelineCfg, earlyQueryVector, dbPrompts, previousSources, followupDecision] =
+      await Promise.all([
+        pipelineCfgPromise,
+        isAnonymousNoHistory
+          ? this.embeddingService.embed(query)
+          : Promise.resolve(null as number[] | null),
+        loadPrompts(this.env.DB),
+        previousSourcesPromise,
+        followupDecisionPromise,
+      ])
+    const isFollowUp = followupDecision.isFollowUp
 
     const p = {
       SYSTEM_PROMPT:
@@ -319,6 +358,12 @@ export class QueryService {
     // 路由層以 X-Trace-Id 回給呼叫端（eval 腳本據此把回答連到 Langfuse dataset run）
     this.lastTraceId = langfuseTrace?.id ?? null
 
+    // 路由層跑過的 Clef 輸入防護（ai_config guardrail_model）：分數送成 guardrail_shadow.* score
+    logClefGuardrailScores(
+      langfuseTrace,
+      extraTrace?.guardrails_clef as ClefGuardrailTrace | undefined
+    )
+
     // 回應後才跑的背景工作（post_response 的 judge 等）也會寫 Langfuse：
     // 記下這些 promise，最後的 flush 等它們結束再送一次，避免 span 與分數遺失
     const backgroundWork: Promise<unknown>[] = []
@@ -397,6 +442,19 @@ export class QueryService {
         carry_over_doc_count: carryDocs.length,
         rewritten_query: rewrite?.rewritten ?? null,
         rewrite_usage: rewrite?.usage ?? null,
+      }
+    }
+    // 設定為 Clef 時不論判斷結果都記錄偵測細節（偵測器、機率、延遲、退回原因、regex 對照）；
+    // 預設 regex 時 trace 與原本相同
+    if (followupDecision.configured !== 'regex') {
+      followupTrace = {
+        ...(followupTrace ?? { detected: false }),
+        detector: followupDecision.detector,
+        configured: followupDecision.configured,
+        regex: followupDecision.regex,
+        clef_prob: followupDecision.clef_prob ?? null,
+        latency_ms: followupDecision.latency_ms ?? null,
+        fallback_reason: followupDecision.fallback_reason ?? null,
       }
     }
 
