@@ -8,6 +8,16 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+### 設定變更
+
+production `ai_config`，2026-12-11（台北時間）在 v2026.12.1 部署後套用（快照 `production-2026-12-10T16-58-27-672Z-before-clef-followup-guardrail.json` → `production-2026-12-10T16-58-39-686Z-after-clef-followup-guardrail.json`）：
+
+- `followup_model`（新增）: `clef`（追問偵測改由 Clef；回滾設回 `regex` 或刪除此 key）
+- `guardrail_model`（新增）: `clef-flash`（輸入防護加上 Clef 判斷 prompt injection；回滾刪除此 key）
+- `guardrail_mode`（新增）: `enforce`（P(injection) ≥ 門檻即攔截；回滾設回 `shadow` 只記錄）
+- `guardrail_threshold`（新增）: `0.9`
+- 冒煙：production 追問「這些路線中哪一條最短？」`followup.detector=clef`、`rewritten_query`=「龍洞適合新手的路線中哪一條最短？」、`guardrails_clef` 未攔截（injection 0.0186）；prompt injection 輸入回 400
+
 ## [v2026.12.1] - 2026-12-11
 
 ### 新增
