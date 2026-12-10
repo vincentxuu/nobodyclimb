@@ -8,6 +8,14 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+### 設定變更
+
+production `ai_config`，2026-12-10 在 v2026.12.0 部署後與模型切換一起套用（v2026.12.0 段落寫的「Clef router 不在本版啟用」已改變）：
+
+- `router_model`（新增）: `clef`（tool selection 改由 Clef；回滾設回 `llm`）
+- `judge_shadow_model`（新增）: `clef`（背景 shadow judge；回滾刪除此 key）
+- 依據：preview rc3 `v2026.12.0-rc3-deepseek-clef` 盲評平均 2.40、路由正確 83/96、holdout 20/20、退回 LLM 6%、p50 5.2s
+
 ## [v2026.12.0] - 2026-12-10
 
 ### 新增
