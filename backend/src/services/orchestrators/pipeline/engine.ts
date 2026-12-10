@@ -2,6 +2,7 @@ import { AIAskResponse } from '../../../types'
 import { endSpan, startSpan } from '../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../utils/timeout'
 import { extractMemoriesFromQuery } from '../../domain/memory'
+import { applyGenerationTimeoutFallback } from './generation-fallback'
 import { getDefaultStepConfigs, STEP_REGISTRY } from './registry'
 import { getStepTimeout } from './step-timeout'
 import { crossEncoderStep } from './steps/cross-encoder'
@@ -484,7 +485,8 @@ export class PipelineEngine {
               ctx.expandedVectors = undefined
               break
             case 'llm-generation':
-              ctx.answer = '抱歉，AI 回答生成超時，請稍後再試。'
+              // hybrid 有 SQL 候選集時改列出候選路線，其他路徑維持超時訊息
+              applyGenerationTimeoutFallback(ctx)
               break
             case 'text-to-sql':
               // 與停用 text-to-sql 時一致：sql/hybrid/clarification 回復為 complex 走 RAG，
@@ -721,7 +723,8 @@ export class PipelineEngine {
           }
         : {}),
     }
-    if (!isErrorAnswer)
+    // 生成逾時的降級回答（hybrid 候選清單）也不快取，下次再試 LLM
+    if (!isErrorAnswer && !ctx.degradedStages?.includes('llm-generation'))
       await ctx.env.CACHE.put(ctx.cacheKey, JSON.stringify(response), {
         expirationTtl: ctx.cacheTtl,
       })
