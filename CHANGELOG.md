@@ -8,6 +8,8 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+## [v2026.12.0] - 2026-12-10
+
 ### 新增
 
 - golden 評估把每題記成 gatelane dataset run（`nobodyclimb-golden`），可用 `--run-name` 指定 run 名稱，並在 gatelane 逐題比較兩次評估（a89815b0）
