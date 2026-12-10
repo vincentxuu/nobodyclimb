@@ -157,6 +157,11 @@ export async function loadPipelineConfig(db: D1Database): Promise<PipelineConfig
       const v = cfg['judge_shadow_model']
       return v === 'clef' || v === 'clef-flash' ? v : ('' as const)
     })(),
+    // 追問偵測由誰做：regex（預設，指代詞規則）| clef | clef-flash（見 core/clef-followup.ts）
+    followup_model: (() => {
+      const v = cfg['followup_model']
+      return v === 'clef' || v === 'clef-flash' ? v : ('regex' as const)
+    })(),
     // LangGraph 引擎
     use_langgraph_engine: cfg['use_langgraph_engine'] === '1',
     // RAG 工具預設開關（custom 模式用）

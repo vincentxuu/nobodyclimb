@@ -12,6 +12,7 @@ import {
   saveTurn,
 } from '../repositories/chat'
 import { deleteMemory, getUserMemories } from '../repositories/memory'
+import { type ClefGuardrailTrace, runClefInputGuardrail } from '../services/core/clef-guardrail'
 import { EmbeddingService } from '../services/core/embedding'
 import { RecommendationService } from '../services/domain/recommendation'
 import { QueryService } from '../services/entry'
@@ -162,6 +163,13 @@ aiRoutes.post(
     }
 
     // Task 4.1: 輸入層防護（在配額扣除前執行，驗證失敗不扣配額）
+    // Clef 輸入防護（ai_config guardrail_model，預設關）與規則並行啟動；規則先判斷，
+    // Clef 只能多攔（enforce）或只記錄（shadow），失敗／逾時一律放行
+    const clefGuardPromise: Promise<ClefGuardrailTrace | null> = runClefInputGuardrail(
+      c.env,
+      db,
+      body.query
+    ).catch(() => null)
     let guardrailsInputTrace: GuardrailsInputTrace | null = null
     try {
       guardrailsInputTrace = await checkInput(body.query, db)
@@ -192,6 +200,33 @@ aiRoutes.post(
       throw err
     }
 
+    const clefGuard = await clefGuardPromise
+    if (clefGuard?.blocked) {
+      const blockedTrace = JSON.stringify({
+        guardrails_input: {
+          passed: false,
+          triggered_check: 'clef_injection',
+          matched_pattern: null,
+          query_length: body.query.length,
+        },
+        guardrails_clef: clefGuard,
+      })
+      c.executionCtx.waitUntil(
+        db
+          .prepare(
+            `INSERT INTO ai_query_logs (id, user_id, query, response, sources, latency_ms, token_count, query_type, model_used, retrieval_score, self_reflection_triggered, is_high_consumption, cache_hit, hyde_triggered, pipeline_trace)
+           VALUES (?, ?, ?, '', '[]', 0, 0, 'guardrails_blocked', '', 0, 0, 0, 0, 0, ?)`
+          )
+          .bind(crypto.randomUUID(), userId, body.query.slice(0, 500), blockedTrace)
+          .run()
+          .catch(() => {})
+      )
+      return c.json(
+        { success: false, error: 'InvalidInput', message: '輸入內容不符合使用規範' },
+        400
+      )
+    }
+
     // Task 4.2: 預估 token 數（供原子扣除使用）
     // estimatedContextLength = 2000（保守估算：約 5 篇文件 × 400 字）
     const ESTIMATED_CONTEXT_LENGTH = 2000
@@ -203,6 +238,7 @@ aiRoutes.post(
     const startTime = Date.now()
     const extraTrace: Record<string, unknown> = {
       guardrails_input: guardrailsInputTrace,
+      ...(clefGuard ? { guardrails_clef: clefGuard } : {}),
       startTime,
     }
 
