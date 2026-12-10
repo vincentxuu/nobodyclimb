@@ -1,0 +1,12 @@
+category_zh,category_en,use_case,brands_mentioned,brand_source,evidence_or_regulatory_note,prd_module,notes,retrieved_date
+白貼（非彈性運動貼布）,rigid athletic / finger tape,手指皮膚保護、裂隙攀登手背保護；也是 H-tape、環狀貼的材料,Leukotape|Tension Climbing|Metolius|Flashed / Eurotape,community/processed/parts/03b-gear_brands.csv（tape，岩友提及 2–3 次）,環狀貼不能預防受傷（Schweizer 2000、Warme & Brooks 2000，二手轉述，見 PRD M5）,M5、M8,,2026-12-10
+H-tape 貼法,"H-taping (method, not a product)",滑車受傷後回到攀爬的低負荷保護（須依醫療專業指示）,,,Schöffl 2007（PMID 17585178）：n=8 肌腱與骨距離下降 16%；n=12 半指握力 +13%（PRD M5）,M5、M4、M11,這是貼法不是商品；圖解卡內容需 PT 審閱,2026-12-10
+肌內效貼布（肌貼）,kinesiology tape,坊間常用於肌肉、關節支撐,,,Parreira 2014 系統性回顧：證據不支持臨床使用；不作為滑車傷害主要處置（PRD M5）。食藥署「不具療效之舒緩貼布」不以醫材列管，但不得宣稱療效（research-regulation）,M5,UI 不寫療效字眼,2026-12-10
+裂隙手套,crack gloves,傳統攀登塞手、塞拳時保護手背,,,,M8,BD 台灣官網商品分類有「確保手套、裂隙手套」（raw/gear-shops/bd_city）,2026-12-10
+確保手套,belay gloves,長時間確保、垂降時保護手掌,,,,M8,同上,2026-12-10
+膝蓋護墊（膝勾用）,kneebar pads,膝勾休息時增加摩擦、保護膝蓋（抱石／運動攀）,,,,M8,品牌未查，推測主要為進口品,2026-12-10
+護腕、護膝等一般運動護具,wrist / knee supports,一般運動支撐,,,依食藥署分類，部分護具可能屬醫療器材（如醫用護具），販售與宣稱需留意；平台只列類別,M8,是否屬醫材須逐品確認（推測）,2026-12-10
+滑車保護指環,pulley protection splint,滑車受傷保守治療的一部分（由醫師／PT 處置）,,,Schneeberger & Schweizer 2016（47 例，二手引用，research-best-practices）,M4、M11,屬醫療處置範疇，不放在裝備購物推薦,2026-12-10
+頭盔,helmet,戶外攀登、確保時防落石,Black Diamond|Petzl|Mammut,community/processed/parts/03b-gear_brands.csv（helmet）,,M8,汰換依原廠規則，見 gear_retirement_rules.csv,2026-12-10
+抱石墊,crash pad,戶外抱石落地保護,Metolius|Organic Climbing|Mad Rock|Moon / Kinetik / Asana,community/processed/parts/03b-gear_brands.csv（crash_pad）,,M8,,2026-12-10
+岩粉、粉袋,chalk / chalk bag,止滑,Friction Labs|Metolius|Tokyo Powder|Trango|8BPlus|Arc'teryx,community/processed/parts/03b-gear_brands.csv（chalk）,,M8,,2026-12-10

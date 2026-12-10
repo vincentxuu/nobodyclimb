@@ -1,0 +1,155 @@
+{
+  "total": 2372,
+  "dropped": {
+    "climbing_daily_news": 675,
+    "off_path_highline_ice_ski_etc": 178,
+    "metadata_error": 3,
+    "manual_drop": 5
+  },
+  "by_stage": {
+    "general": 1398,
+    "bouldering": 157,
+    "toprope": 33,
+    "trad_multipitch": 116,
+    "outdoor_sport": 641,
+    "lead": 27
+  },
+  "by_topic": {
+    "technique": 958,
+    "competition": 65,
+    "training": 584,
+    "gear": 530,
+    "safety": 103,
+    "outdoor_ethics": 33,
+    "nutrition": 17,
+    "injury_prevention": 55,
+    "mental": 27
+  },
+  "by_language": {
+    "en": 1779,
+    "zh": 584,
+    "ja": 9
+  },
+  "by_confidence": {
+    "keyword": 2272,
+    "manual": 100
+  },
+  "coverage": {
+    "general": {
+      "technique": 253,
+      "competition": 45,
+      "training": 520,
+      "gear": 408,
+      "safety": 62,
+      "outdoor_ethics": 22,
+      "nutrition": 17,
+      "injury_prevention": 50,
+      "mental": 21
+    },
+    "bouldering": {
+      "technique": 49,
+      "training": 49,
+      "injury_prevention": 3,
+      "gear": 31,
+      "competition": 19,
+      "mental": 3,
+      "outdoor_ethics": 2,
+      "safety": 1
+    },
+    "toprope": {
+      "gear": 15,
+      "safety": 10,
+      "technique": 8
+    },
+    "trad_multipitch": {
+      "technique": 49,
+      "gear": 45,
+      "training": 11,
+      "safety": 10,
+      "outdoor_ethics": 1
+    },
+    "outdoor_sport": {
+      "safety": 9,
+      "gear": 28,
+      "technique": 590,
+      "outdoor_ethics": 8,
+      "training": 3,
+      "injury_prevention": 2,
+      "competition": 1
+    },
+    "lead": {
+      "technique": 9,
+      "mental": 3,
+      "safety": 11,
+      "gear": 3,
+      "training": 1
+    }
+  },
+  "coverage_zh": {
+    "general": {
+      "technique": 1
+    },
+    "outdoor_sport": {
+      "technique": 570,
+      "injury_prevention": 1,
+      "safety": 1
+    },
+    "bouldering": {
+      "technique": 1
+    },
+    "trad_multipitch": {
+      "technique": 10
+    }
+  },
+  "coverage_instructional": {
+    "general": {
+      "technique": 253,
+      "competition": 45,
+      "training": 520,
+      "gear": 408,
+      "safety": 62,
+      "outdoor_ethics": 22,
+      "nutrition": 17,
+      "injury_prevention": 50,
+      "mental": 21
+    },
+    "bouldering": {
+      "technique": 48,
+      "training": 49,
+      "injury_prevention": 3,
+      "gear": 31,
+      "competition": 19,
+      "mental": 3,
+      "outdoor_ethics": 2,
+      "safety": 1
+    },
+    "toprope": {
+      "gear": 15,
+      "safety": 10,
+      "technique": 8
+    },
+    "trad_multipitch": {
+      "technique": 39,
+      "gear": 45,
+      "training": 11,
+      "safety": 10,
+      "outdoor_ethics": 1
+    },
+    "outdoor_sport": {
+      "safety": 8,
+      "gear": 28,
+      "technique": 18,
+      "outdoor_ethics": 8,
+      "training": 3,
+      "injury_prevention": 1,
+      "competition": 1
+    },
+    "lead": {
+      "technique": 9,
+      "mental": 3,
+      "safety": 11,
+      "gear": 3,
+      "training": 1
+    }
+  }
+}

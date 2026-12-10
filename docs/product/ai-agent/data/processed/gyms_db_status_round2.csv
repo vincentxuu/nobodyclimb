@@ -1,0 +1,3 @@
+name,verify_status,evidence,db_action,status,closed_at,status_source,status_checked_at,deleted_at
+破舊工廠,closed,ETtoday 2026-11-04：彰化縣府教育處稱此民間攀岩場已於2026-10結束營運，現場正在拆除；同址2026-03曾以新團隊「岩途攀岩場」名義重新營運(粉專轉載)。DB 應下架或標記歇業,在 DB 標記 status=closed、deleted_at（需 migration，見 schema-proposal.md）,closed,,https://www.ettoday.net/news/20261104/3265900.htm,2026-12-10,2026-12-10
+iClimb風城攀岩館-成功館,open,官網列成功館 新竹縣竹北市成功二街98號(綜合館：抱石、上攀、先鋒)，有2026/12/31優惠與2027寒假營隊。round 1 是比對錯誤：build_gyms_gap.py match() 逐筆掃 DB、先命中就回傳，參考資料「成功館」與 DB「勝利館」名稱 fuzzy ratio 0.80≥0.75 先被配到勝利館，沒有機會用完全相同的地址配到 DB 成功館,不需處理（round 1 比對誤判）,active,,http://www.iclimb.com.tw/,2026-12-10,
