@@ -3,6 +3,7 @@ import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import {
   buildSqlResultHeader,
+  formatRouteLength,
   formatSqlFallback,
   formatSqlRowForLLM,
 } from '../../../core/documents'
@@ -362,7 +363,8 @@ async function handleHybridPath(
         if (routeType) parts.push(`類型：${routeType}`)
         if (r.crag_name) parts.push(`岩場：${r.crag_name}`)
         if (r.bolt_count) parts.push(`bolt 數：${r.bolt_count}`)
-        if (r.height) parts.push(`高度：${r.height}m`)
+        const length = formatRouteLength(r.height)
+        if (length) parts.push(`路線長度：${length}`)
         if (r.description) parts.push(`描述：${(r.description as string).slice(0, 100)}`)
         return parts.join('，')
       })
@@ -374,7 +376,7 @@ async function handleHybridPath(
       route_type: r.route_type ?? null,
       crag_name: r.crag_name ?? null,
       bolt_count: typeof r.bolt_count === 'number' ? r.bolt_count : null,
-      height: typeof r.height === 'number' ? r.height : null,
+      height: formatRouteLength(r.height) || null,
       description:
         typeof r.description === 'string' && r.description.trim().length > 0
           ? r.description.trim().slice(0, 200)

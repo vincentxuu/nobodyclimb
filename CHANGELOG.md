@@ -8,6 +8,19 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+## [v2026.12.3] - 2026-12-11
+
+### 修正
+
+- 路線長度重複單位：`routes.height` 本身已是「7m」，hybrid context 又補一次「m」變成「7mm」，模型有時會回答「單位有誤」；RAG 文件的索引文字則是「10m 公尺」。所有給模型的路線長度（hybrid、RAG、SQL 列、索引文字）改由同一個函式正規化成「7m」
+- Workers AI `3040: Capacity temporarily exceeded` 與暫時性 5xx：回答生成在 `generation_timeout_ms` 還夠時（至少留 6 秒）等 0.5 秒重試一次；仍失敗時 hybrid 與逾時一樣列出候選路線，其他路徑維持「AI 服務暫時發生問題」。串流已送出 token 後不重試。SQL 組答案改為重試一次、仍失敗用格式化結果（原本退回 RAG）；tool selection（LLM）與追問改寫也會重試一次
+
+### 設定變更
+
+production `ai_config`，2026-12-11（台北時間）在 v2026.12.2 部署後套用（快照 `production-2026-12-10T22-28-13-421Z-before-max-tokens-1200.json` → `production-2026-12-10T22-28-23-172Z-after-max-tokens-1200.json`）：
+
+- `max_tokens_generation`: `800` → `1200`（hybrid「龍洞有哪些適合新手的路線？」回答剛好 800 output tokens 被截斷；`generation_timeout_ms` 維持 18000，約 100 tok/s 時 1200 tokens 約 12 秒；回滾設回 `800`）
+
 ## [v2026.12.2] - 2026-12-11
 
 ### 修正

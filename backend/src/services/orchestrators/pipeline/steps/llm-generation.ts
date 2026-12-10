@@ -2,6 +2,7 @@ import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
 import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
 import { buildThinkingParams } from '../../../core/model-params'
+import { withTransientRetry } from '../../../core/transient-retry'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
@@ -37,6 +38,15 @@ export const llmGenerationStep: PipelineStep = {
 
     const effectiveLlmModel = ctx.effectiveLlmModel ?? pipelineConfig.llm_model
 
+    // Workers AI 容量不足（3040）等暫時性錯誤：時間預算（generation_timeout_ms）還夠就重試一次，
+    // 否則把錯誤往外丟，由 engine 降級（hybrid 列候選路線，其他路徑回友善錯誤）
+    const generationDeadline = Date.now() + pipelineConfig.generation_timeout_ms
+    const recordRetry = (err: unknown) => {
+      trace.generation_retry = {
+        reason: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      }
+    }
+
     // GK 通識路徑
     // 生成一律關 thinking：參數依模型家族由 buildThinkingParams 統一決定
     // （GLM / DeepSeek / Kimi → chat_template_kwargs、Qwen3 → budget_tokens: 0、Mistral 等不加）
@@ -57,7 +67,10 @@ export const llmGenerationStep: PipelineStep = {
         ...thinkingOffParams,
       }
       const gkStartedAt = new Date()
-      const llmResult = (await env.AI.run(effectiveLlmModel, gkParams, gatewayOptions)) as unknown
+      const llmResult = (await withTransientRetry(
+        () => env.AI.run(effectiveLlmModel, gkParams, gatewayOptions) as Promise<unknown>,
+        { deadlineAt: generationDeadline, onRetry: recordRetry }
+      )) as unknown
       const llmNorm = normalizeAIResult(llmResult)
       warnIfOutputStarved(llmNorm, 'llm-generation-gk', effectiveLlmModel)
       const rawAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
@@ -204,12 +217,26 @@ export const llmGenerationStep: PipelineStep = {
     let llmUsage: LLMResponse['usage'] | undefined
 
     if (ctx.streamingMode && ctx.onToken) {
-      rawLLMAnswer = await queryService.streamLLMGeneration(
-        effectiveLlmModel,
-        llmMessages,
-        pipelineConfig.max_tokens_generation,
-        gatewayOptions,
-        ctx.onToken
+      const onToken = ctx.onToken
+      // 已經送出 token 就不能重來（使用者會看到重複的開頭），只重試串流尚未開始的失敗
+      let streamed = false
+      rawLLMAnswer = await withTransientRetry(
+        () =>
+          queryService.streamLLMGeneration(
+            effectiveLlmModel,
+            llmMessages,
+            pipelineConfig.max_tokens_generation,
+            gatewayOptions,
+            async (token: string) => {
+              streamed = true
+              await onToken(token)
+            }
+          ),
+        {
+          deadlineAt: generationDeadline,
+          shouldRetry: () => !streamed,
+          onRetry: recordRetry,
+        }
       )
       if (!rawLLMAnswer) rawLLMAnswer = '抱歉，無法生成回答，請稍後再試。'
     } else {
@@ -219,10 +246,14 @@ export const llmGenerationStep: PipelineStep = {
         ...thinkingOffParams,
       }
       const ragStartedAt = new Date()
-      const llmResult = (await (env.AI.run as Function)(
-        effectiveLlmModel,
-        ragParams,
-        gatewayOptions
+      const llmResult = (await withTransientRetry(
+        () =>
+          (env.AI.run as Function)(
+            effectiveLlmModel,
+            ragParams,
+            gatewayOptions
+          ) as Promise<unknown>,
+        { deadlineAt: generationDeadline, onRetry: recordRetry }
       )) as unknown
 
       const llmNorm = normalizeAIResult(llmResult)

@@ -18,9 +18,13 @@ import {
   warnIfOutputStarved,
 } from './llm-response'
 import { buildThinkingParams } from './model-params'
+import { withTransientRetry } from './transient-retry'
 import type { LLMResponse } from './types'
 
 const TOOL_SELECTION_MAX_TOKENS = 512
+
+/** tool selection 遇到暫時性錯誤時的重試等待（毫秒） */
+const TOOL_SELECTION_RETRY_BACKOFF_MS = 300
 
 // LLM A：解析查詢意圖，選擇搜尋工具與參數
 // 失敗時回傳 null，由呼叫方 fallback 到 regex 方法
@@ -44,16 +48,21 @@ export async function parseQueryWithLLM(
   let rawResult: LLMResponse | undefined
   const toolSelectionStartedAt = new Date()
   try {
-    rawResult = (await (env.AI.run as Function)(
-      llmModel,
-      {
-        messages: [{ role: 'user', content: prompt }],
-        // 明確設定：不設會套 Workers AI 預設 256，multi_tool 的 steps JSON 會被截斷、
-        // gpt-oss 無法關閉的推理也會把正文擠掉
-        max_tokens: TOOL_SELECTION_MAX_TOKENS,
-        ...buildThinkingParams(llmModel, false),
-      },
-      gatewayOptions
+    // 容量不足（3040）等暫時性錯誤重試一次；仍失敗才退回 regex
+    rawResult = (await withTransientRetry(
+      () =>
+        (env.AI.run as Function)(
+          llmModel,
+          {
+            messages: [{ role: 'user', content: prompt }],
+            // 明確設定：不設會套 Workers AI 預設 256，multi_tool 的 steps JSON 會被截斷、
+            // gpt-oss 無法關閉的推理也會把正文擠掉
+            max_tokens: TOOL_SELECTION_MAX_TOKENS,
+            ...buildThinkingParams(llmModel, false),
+          },
+          gatewayOptions
+        ) as Promise<LLMResponse>,
+      { backoffMs: TOOL_SELECTION_RETRY_BACKOFF_MS }
     )) as LLMResponse
   } catch {
     return { result: null }

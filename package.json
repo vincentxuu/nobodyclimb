@@ -59,7 +59,7 @@
   "lint-staged": {
     "*.{ts,tsx,js,jsx,json,css}": "biome check --fix --no-errors-on-unmatched"
   },
-  "version": "2026.12.2",
+  "version": "2026.12.3",
   "dependencies": {
     "expo": "~54.0.33",
     "react": "19.1.0",

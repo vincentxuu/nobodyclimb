@@ -68,6 +68,28 @@ export function buildExcerpt(doc: AIDocument): string {
   return doc.text.slice(0, 120).replace(/\n/g, ' ')
 }
 
+/**
+ * 路線長度統一格式化成「22m」。
+ *
+ * routes.height 是文字欄位，資料本身已帶單位（「10m」，少數「8m/7m」），
+ * 舊的索引文字又寫成「路線長度：10m 公尺」；各路徑若再自行補「m」會變成「10mm」，
+ * 模型看到會回答「單位有誤」。所有給 LLM 的路線長度都經過這裡，只正規化一次。
+ */
+export function formatRouteLength(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? `${value}m` : ''
+  let text = String(value).trim()
+  if (!text) return ''
+  text = text
+    // 「10m 公尺」「10 公尺」「10米」→「10m」
+    .replace(/(\d)\s*(?:m(?:eters?)?)?\s*(?:公尺|米)/gi, '$1m')
+    // 「10 m」「10 meters」「10M」→「10m」
+    .replace(/(\d)\s*(?:meters?|m)(?![a-z])/gi, '$1m')
+  // 只有數字（例如 22）才補單位
+  if (/^\d+(?:\.\d+)?$/.test(text)) return `${text}m`
+  return text
+}
+
 // 統一路線摘要格式化：供 pipeline / agent / SQL 路徑共用
 // 輸入為純物件（Record<string, unknown>），欄位名稱參照 formatRouteForLLm / formatSqlRowForLLm 的慣例
 // 格式：⛰ 路線名稱，難度等級：5.10a，類型：運攀，岩場：龍洞，岩場區域：長巷，路線長度：22m。描述。
@@ -77,7 +99,7 @@ export function formatRouteSummary(data: Record<string, unknown>, videoUrl?: str
   const routeType = (data.route_type ?? data['攀登類型'] ?? '') as string
   const cragName = (data.crag_name ?? data['所屬岩場'] ?? '') as string
   const areaName = (data.area_name ?? data['岩場區域'] ?? '') as string
-  const height = (data.height ?? data.route_length ?? data['路線長度'] ?? '') as string
+  const height = formatRouteLength(data.height ?? data.route_length ?? data['路線長度'])
   const description = (data.description ?? data['路線描述'] ?? '') as string
 
   const parts: string[] = []

@@ -286,6 +286,22 @@ describe('rewriteFollowUpQuery', () => {
     })
   })
 
+  it('3040 容量不足時重試一次', async () => {
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('AiError: 3040: Capacity temporarily exceeded'))
+      .mockResolvedValueOnce({ response: '熱身路線、好痛這幾條路線中，哪一條最短？' })
+    const result = await rewriteFollowUpQuery({
+      env: envWith(run),
+      query: '這些路線中哪一條最短？',
+      recentHistory: history,
+      previousSources: sources.slice(0, 2),
+      model: 'test-model',
+    })
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(result?.rewritten).toBe('熱身路線、好痛這幾條路線中，哪一條最短？')
+  })
+
   it('模型失敗時回傳 null，不拋錯', async () => {
     const result = await rewriteFollowUpQuery({
       env: envWith(async () => {
