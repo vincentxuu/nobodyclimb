@@ -8,6 +8,8 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+## [v2026.12.1] - 2026-12-11
+
 ### 新增
 
 - `ai_config` 新增 `followup_model`（追問偵測可改用 Clef，預設 `regex`）與 `guardrail_model`／`guardrail_mode`／`guardrail_threshold`（在關鍵字規則外用 Clef 判斷 prompt injection，`shadow` 只記錄、`enforce` 依門檻攔截，預設關）；預設不改變行為，說明見 docs/release-process.md
