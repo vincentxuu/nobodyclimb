@@ -1,6 +1,10 @@
+import { OMIT_MISSING_FIELDS_RULE } from '../../../utils/ai-prompts'
+import { CLAIM_AWARE_TEMPLATES, CLAIMED_ASCENT_RULES } from '../../domain/claimed-ascents'
 import { TextToSqlService } from '../../domain/text-to-sql'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { isSmallModel } from '../types'
+
+const HIDDEN_RESULT_KEYS = new Set(['id', 'crag_id', 'route_id', 'user_id', 'area_id'])
 
 export const sqlQueryTool: Tool = {
   name: 'sql_query',
@@ -38,7 +42,7 @@ export const sqlQueryTool: Tool = {
       },
       params: {
         type: 'object',
-        description: '查詢參數（如 crag_name, grade, route_type, user_id 等）',
+        description: '查詢參數（如 crag_name, grade, route_type 等；個人查詢的身分由系統自動帶入）',
         properties: {},
         additionalProperties: true,
       },
@@ -49,7 +53,9 @@ export const sqlQueryTool: Tool = {
   prompt(ctx: ToolContext): string {
     let desc = '查詢攀岩資料庫的結構化資料。支援：路線統計、難度分佈、岩場資訊、個人攀登記錄等。'
     if (ctx.userId) {
-      desc += ` 用戶 ID: ${ctx.userId}（可查詢個人攀登記錄 MY_* 模板）`
+      // 不把真實 user id 放進 prompt：MY_* 模板由 execute 自動帶入，模型知道 id 只會被照抄進回答
+      desc +=
+        ' 用戶已登入，可用 MY_* 模板查詢自己的攀登記錄（身分由系統自動帶入，不需要也不可輸出用戶 ID）。'
     } else {
       desc += ' 注意：用戶未登入，無法使用 MY_* 系列個人查詢模板。'
     }
@@ -106,14 +112,19 @@ export const sqlQueryTool: Tool = {
       total?: number
       _trace?: Record<string, unknown>
     }
+    // 個人完攀查詢：資料庫只有使用者記錄過的完攀，對話中剛說過的完攀可能還沒記錄
+    const claimNote = CLAIM_AWARE_TEMPLATES.has(data.template)
+      ? `\n\n注意：以上只是使用者記錄在個人頁的完攀。${CLAIMED_ASCENT_RULES.replaceAll('<data>', '查詢結果')}`
+      : ''
     if (!data.rows?.length) {
       return {
-        content: `查詢 ${data.template} 沒有結果。`,
+        content: `查詢 ${data.template} 沒有結果。${claimNote}`,
         metadata: { resultCount: 0, template: data.template, _trace: data._trace },
       }
     }
     // 將結果轉為表格文字
-    const keys = Object.keys(data.rows[0])
+    // 內部 id 不給模型看（來源卡片另外由 rows 組），避免被照抄進回答
+    const keys = Object.keys(data.rows[0]).filter((k) => !HIDDEN_RESULT_KEYS.has(k))
     const header = keys.join(' | ')
     const rows = data.rows.map((row) => keys.map((k) => String(row[k] ?? '')).join(' | '))
     return {
@@ -122,7 +133,7 @@ export const sqlQueryTool: Tool = {
         data.total !== undefined && data.total > data.rows.length
           ? `符合條件共 ${data.total} 筆，以下只列出前 ${data.rows.length} 筆`
           : `${data.rows.length} 筆`
-      }）：\n\n${header}\n${'-'.repeat(header.length)}\n${rows.join('\n')}`,
+      }）：\n\n${header}\n${'-'.repeat(header.length)}\n${rows.join('\n')}\n\n格式提醒：${OMIT_MISSING_FIELDS_RULE}。${claimNote}`,
       metadata: { resultCount: data.rows.length, template: data.template, _trace: data._trace },
     }
   },

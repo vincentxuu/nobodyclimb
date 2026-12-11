@@ -1,5 +1,5 @@
 import type { AISource } from '../../../../types'
-import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
+import { OMIT_MISSING_FIELDS_RULE, SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
@@ -22,6 +22,11 @@ import {
 } from '../../../core/model-fallback'
 import { buildThinkingParams } from '../../../core/model-params'
 import { isTransientAIError } from '../../../core/transient-retry'
+import {
+  buildClaimedAscentsBlock,
+  CLAIM_AWARE_TEMPLATES,
+  findClaimedAscentMessages,
+} from '../../../domain/claimed-ascents'
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { PipelineContext, PipelineStep } from '../types'
@@ -140,12 +145,24 @@ async function handleSqlPath(
     // 執行 SQL 模板
     const result = await sqlService.execute(template, params)
 
+    // 使用者在對話中說過的完攀（資料庫可能還沒記錄），組答案時一併列出
+    const claimedAscents = CLAIM_AWARE_TEMPLATES.has(template)
+      ? findClaimedAscentMessages(ctx.recentHistory)
+      : []
+    if (claimedAscents.length > 0) {
+      trace.claimed_ascent_messages = claimedAscents.length
+    }
+
     if (result.rows.length === 0) {
-      // 個人模板空結果：直接回傳友善訊息，不 fallback 到 RAG（避免幻覺）
+      // 個人模板空結果：對話中沒提過完攀就直接回傳友善訊息，不 fallback 到 RAG（避免幻覺）；
+      // 對話中提過完攀時仍交給 LLM，才能列出對話裡的路線，而不是回「你還沒有完攀紀錄」
       if (TextToSqlService.isPersonalTemplate(template)) {
-        return await emptyPersonalResponse(ctx, template)
+        if (claimedAscents.length === 0) {
+          return await emptyPersonalResponse(ctx, template)
+        }
+      } else {
+        return fallbackToRag(ctx, 'empty_result')
       }
-      return fallbackToRag(ctx, 'empty_result')
     }
 
     // 組裝 sources（與 pipeline / agent 一致），供前端來源卡片顯示
@@ -177,7 +194,10 @@ async function handleSqlPath(
     const assemblyRows = isListTemplate
       ? result.rows.map(({ description, ...rest }) => rest)
       : result.rows
-    const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
+    const assemblyMaxTokens = Math.min(
+      200 + (result.rows.length + claimedAscents.length) * 30,
+      2000
+    )
 
     const resultMeta = { total: result.total, sort: result.sort }
     // 第一行是查詢摘要（真實總數 / 數量已套用的條件 / 封閉路線提醒），D1 覆寫的 prompt 也會拿到
@@ -187,17 +207,23 @@ async function handleSqlPath(
       params,
       meta: resultMeta,
     })
-    const formattedRows = [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
-      .filter(Boolean)
-      .join('\n')
+    const formattedRows =
+      assemblyRows.length > 0
+        ? [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+            .filter(Boolean)
+            .join('\n')
+        : '（個人紀錄中沒有符合的完攀紀錄）'
 
     const assemblyPromptTemplate =
       ctx.prompts['SQL_RESULT_ASSEMBLY_PROMPT'] ?? SQL_RESULT_ASSEMBLY_PROMPT
-    const assemblyPrompt = assemblyPromptTemplate
-      .replace('{query}', query)
-      .replace('{count}', String(result.rows.length))
-      .replace('{total}', String(result.total ?? result.rows.length))
-      .replace('{results}', formattedRows)
+    const assemblyPrompt =
+      assemblyPromptTemplate
+        .replace('{query}', query)
+        .replace('{count}', String(result.rows.length))
+        .replace('{total}', String(result.total ?? result.rows.length))
+        .replace('{results}', formattedRows) +
+      (assemblyRows.length > 0 ? `\n\n補充格式規則：${OMIT_MISSING_FIELDS_RULE}` : '') +
+      buildClaimedAscentsBlock(claimedAscents)
 
     const assemblyStartedAt = new Date()
     // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
@@ -253,7 +279,11 @@ async function handleSqlPath(
     const assemblyModel =
       assemblyMeta && !assemblyTimedOut ? assemblyMeta.model_used : pipelineConfig.lightweight_model
 
-    const answer = llmNorm.text || formatSqlFallback(result.rows, template, resultMeta)
+    const answer =
+      llmNorm.text ||
+      (result.rows.length > 0
+        ? formatSqlFallback(result.rows, template, resultMeta)
+        : emptyPersonalMessage(template))
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
     const { answer: cleanedAnswer, suggested_questions: sqlSuggestions } =
       parseSuggestedQuestions(answer)
@@ -534,6 +564,20 @@ async function loginRequiredResponse(ctx: PipelineContext): Promise<PipelineCont
   return ctx
 }
 
+const EMPTY_PERSONAL_MESSAGES: Record<string, string> = {
+  MY_ASCENT_LIST: '你目前還沒有完攀紀錄喔！去紀錄你的第一條路線吧 🧗',
+  MY_ASCENT_COUNT: '你目前還沒有完攀紀錄。',
+  MY_ASCENT_BY_TYPE: '你目前還沒有完攀紀錄。',
+  MY_ASCENT_AT_CRAG: '你在這個岩場還沒有完攀紀錄。',
+  MY_ASCENT_BY_DATE: '你目前還沒有完攀紀錄。',
+  MY_HIGHEST_GRADE: '你目前還沒有完攀紀錄，無法查詢最高難度。',
+  MY_RATED_ROUTES: '你目前還沒有評分過任何路線。',
+}
+
+function emptyPersonalMessage(template: string): string {
+  return EMPTY_PERSONAL_MESSAGES[template] ?? '你目前還沒有相關紀錄。'
+}
+
 // 個人模板空結果：直接回傳友善訊息，不走 RAG
 async function emptyPersonalResponse(
   ctx: PipelineContext,
@@ -541,16 +585,7 @@ async function emptyPersonalResponse(
 ): Promise<PipelineContext> {
   const { request, trace, queryService } = ctx
 
-  const messageMap: Record<string, string> = {
-    MY_ASCENT_LIST: '你目前還沒有完攀紀錄喔！去紀錄你的第一條路線吧 🧗',
-    MY_ASCENT_COUNT: '你目前還沒有完攀紀錄。',
-    MY_ASCENT_BY_TYPE: '你目前還沒有完攀紀錄。',
-    MY_ASCENT_AT_CRAG: '你在這個岩場還沒有完攀紀錄。',
-    MY_ASCENT_BY_DATE: '你目前還沒有完攀紀錄。',
-    MY_HIGHEST_GRADE: '你目前還沒有完攀紀錄，無法查詢最高難度。',
-    MY_RATED_ROUTES: '你目前還沒有評分過任何路線。',
-  }
-  const answer = messageMap[template] ?? '你目前還沒有相關紀錄。'
+  const answer = emptyPersonalMessage(template)
 
   trace.text_to_sql = { template, row_count: 0, path: 'sql', empty_personal: true }
 

@@ -651,7 +651,7 @@ export class TextToSqlService {
     const limit = this.safeLimit(params, 'limit', 20, 50)
     const result = await this.db
       .prepare(
-        'SELECT r.name, r.grade, r.route_type, ura.ascent_type, ura.ascent_date, ura.rating, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ? ORDER BY ura.ascent_date DESC LIMIT ?'
+        'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.height, ura.ascent_type, ura.ascent_date, ura.rating, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ? ORDER BY ura.ascent_date DESC LIMIT ?'
       )
       .bind(userId, limit)
       .all<Record<string, unknown>>()
@@ -665,7 +665,7 @@ export class TextToSqlService {
     const cragId = this.requireParam(params, 'crag_id')
     const result = await this.db
       .prepare(
-        'SELECT r.name, r.grade, r.route_type, ura.ascent_type, ura.ascent_date, ura.rating FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id WHERE ura.user_id = ? AND r.crag_id = ? ORDER BY ura.ascent_date DESC'
+        'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.height, ura.ascent_type, ura.ascent_date, ura.rating FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id WHERE ura.user_id = ? AND r.crag_id = ? ORDER BY ura.ascent_date DESC'
       )
       .bind(userId, cragId)
       .all<Record<string, unknown>>()
@@ -680,7 +680,7 @@ export class TextToSqlService {
     const dateTo = this.validateDate(params.date_to as string | undefined)
 
     let sql =
-      'SELECT r.name, r.grade, r.route_type, ura.ascent_type, ura.ascent_date, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ?'
+      'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.height, ura.ascent_type, ura.ascent_date, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ?'
     const binds: unknown[] = [userId]
 
     if (dateFrom) {
@@ -706,7 +706,7 @@ export class TextToSqlService {
     const userId = this.ensureUserId(params)
     const result = await this.db
       .prepare(
-        'SELECT r.name, r.grade, r.route_type, ura.ascent_type, ura.ascent_date, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ? AND r.grade IS NOT NULL ORDER BY ' +
+        'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.height, ura.ascent_type, ura.ascent_date, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ? AND r.grade IS NOT NULL ORDER BY ' +
           gradeOrderSql('r.grade', 'desc') +
           ' LIMIT 1'
       )
@@ -721,7 +721,7 @@ export class TextToSqlService {
     const rating = rawRating !== undefined && rawRating !== null ? Number(rawRating) : undefined
 
     let sql =
-      'SELECT r.name, r.grade, r.route_type, ura.rating, ura.ascent_date, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ? AND ura.rating IS NOT NULL'
+      'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.height, ura.rating, ura.ascent_date, c.name as crag_name FROM user_route_ascents ura JOIN routes r ON ura.route_id = r.id JOIN crags c ON r.crag_id = c.id WHERE ura.user_id = ? AND ura.rating IS NOT NULL'
     const binds: unknown[] = [userId]
 
     if (rating !== undefined) {
