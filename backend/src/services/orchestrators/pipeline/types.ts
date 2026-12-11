@@ -142,6 +142,11 @@ export interface PipelineConfig {
   llm_model: string
   simple_model: string
   lightweight_model: string
+  /**
+   * 主模型容量不足（3040／5xx，重試一次仍失敗）時改用的備援模型（ai_config fallback_model）。
+   * config loader 已正規化：空字串 = 關閉；缺省（undefined）視為 DEFAULT_FALLBACK_MODEL
+   */
+  fallback_model?: string
   max_results: number
   list_response_limit: number
   merge_top_k: number
@@ -281,8 +286,13 @@ export interface QueryServiceStepMethods {
     areas: string[],
     regions: string[],
     gatewayOptions?: { gateway: { id: string } },
-    promptTemplate?: string
-  ): Promise<{ result: ParsedQuery | null; usage?: TokenUsageInfo }>
+    promptTemplate?: string,
+    fallbackModel?: string
+  ): Promise<{
+    result: ParsedQuery | null
+    usage?: TokenUsageInfo
+    modelMeta?: import('../../core/model-fallback').ModelCallMeta
+  }>
   /** Clef router（router_model = clef*）；未實作時 parseQuery 直接走 LLM */
   routeWithClef?(
     query: string,
@@ -545,6 +555,8 @@ export interface PipelineContext {
     | 'clarification-needed'
     | 'multi-tool'
   effectiveLlmModel?: string
+  /** 回答生成實際使用的模型（主模型容量不足改用備援時與 effectiveLlmModel 不同） */
+  generationModelUsed?: string
   parsedQuery?: ParsedQuery | null
   toolConfidence: number // 工具選擇信心分數（預設 1.0）
   fallbackEnabled: boolean // 是否啟用空結果 fallback（預設 false）

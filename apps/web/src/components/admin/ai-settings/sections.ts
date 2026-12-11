@@ -233,6 +233,12 @@ export const SECTIONS: SectionDef[] = [
             placeholder: '@cf/meta/llama-3.1-8b-instruct',
             hint: '索引時生成語意摘要（Contextual RAG）使用的輕量 LLM，不影響查詢路徑',
           },
+          {
+            key: 'fallback_model',
+            label: '備援模型',
+            placeholder: '@cf/meta/llama-4-scout-17b-16e-instruct',
+            hint: '主模型容量不足（3040／5xx）重試一次仍失敗時改用；留空用預設 llama-4-scout，填 none 關閉',
+          },
         ],
       },
     ],

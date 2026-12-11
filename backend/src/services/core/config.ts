@@ -1,5 +1,6 @@
 import { DEFAULT_SYSTEM_PROMPT_LEAKAGE_PATTERNS } from '../../utils/guardrails'
 import type { PipelineConfig } from '../orchestrators/pipeline/types'
+import { normalizeFallbackModel } from './model-fallback'
 
 export const DEFAULT_TOP_K = 5
 export const MIN_VECTOR_SCORE = 0.5
@@ -42,6 +43,8 @@ export async function loadPipelineConfig(db: D1Database): Promise<PipelineConfig
     llm_model: cfg['llm_model'] ?? DEFAULT_LLM_MODEL,
     simple_model: cfg['simple_model'] ?? DEFAULT_LIGHTWEIGHT_MODEL,
     lightweight_model: cfg['lightweight_model'] ?? DEFAULT_LIGHTWEIGHT_MODEL,
+    // 主模型容量不足時的備援：不設定 = llama-4-scout；空字串或 none = 關閉
+    fallback_model: normalizeFallbackModel(cfg['fallback_model']),
     // 搜尋與檢索
     max_results: num(cfg['max_results'], 5, 1, 20),
     list_response_limit: num(cfg['list_response_limit'], 10, 3, 50),

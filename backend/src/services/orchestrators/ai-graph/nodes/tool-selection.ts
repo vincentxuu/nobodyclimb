@@ -151,6 +151,7 @@ export async function toolSelectionNode(state: GraphState): Promise<Partial<Grap
           rag_strategy: pipelineConfig.rag_strategy,
           tool_confidence_threshold: pipelineConfig.tool_confidence_threshold,
           router_model: pipelineConfig.router_model,
+          fallback_model: pipelineConfig.fallback_model,
         },
       }
     )
@@ -178,7 +179,11 @@ export async function toolSelectionNode(state: GraphState): Promise<Partial<Grap
     if (result.usage) {
       updates.tokenBreakdown = {
         ...tokenBreakdown,
-        tool_selection: { ...result.usage, model: llmModel, estimated: false },
+        tool_selection: {
+          ...result.usage,
+          model: result.routerModelUsed ?? llmModel,
+          estimated: false,
+        },
       }
     }
     updates.trace = {

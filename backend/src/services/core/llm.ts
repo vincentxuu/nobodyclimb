@@ -17,8 +17,8 @@ import {
   toTokenUsageInfo,
   warnIfOutputStarved,
 } from './llm-response'
+import { callWithModelFallback, type ModelCallMeta, modelCallMetaOf } from './model-fallback'
 import { buildThinkingParams } from './model-params'
-import { withTransientRetry } from './transient-retry'
 import type { LLMResponse } from './types'
 
 const TOOL_SELECTION_MAX_TOKENS = 512
@@ -37,8 +37,14 @@ export async function parseQueryWithLLM(
   regions: string[],
   gatewayOptions?: { gateway: { id: string } },
   promptTemplate?: string,
-  langfuseParent?: LangfuseParent | null
-): Promise<{ result: ParsedQuery | null; usage?: TokenUsageInfo }> {
+  langfuseParent?: LangfuseParent | null,
+  fallbackModel?: string
+): Promise<{
+  result: ParsedQuery | null
+  usage?: TokenUsageInfo
+  /** 實際選工具的模型（主模型容量不足改用備援模型時不同） */
+  modelMeta?: ModelCallMeta
+}> {
   const prompt = (promptTemplate ?? TOOL_SELECTION_PROMPT)
     .replace('{crags}', crags.join('、') || '無')
     .replace('{areas}', areas.join('、') || '無')
@@ -46,38 +52,48 @@ export async function parseQueryWithLLM(
     .replace('{query}', query)
 
   let rawResult: LLMResponse | undefined
+  let modelMeta: ModelCallMeta
   const toolSelectionStartedAt = new Date()
   try {
-    // 容量不足（3040）等暫時性錯誤重試一次；仍失敗才退回 regex
-    rawResult = (await withTransientRetry(
-      () =>
+    // 主模型帶 rejectIfBusy，容量不足（3040）等暫時性錯誤重試一次，仍失敗改用備援模型；都失敗才退回 regex
+    const out = await callWithModelFallback(
+      (model, runOptions) =>
         (env.AI.run as Function)(
-          llmModel,
+          model,
           {
             messages: [{ role: 'user', content: prompt }],
             // 明確設定：不設會套 Workers AI 預設 256，multi_tool 的 steps JSON 會被截斷、
             // gpt-oss 無法關閉的推理也會把正文擠掉
             max_tokens: TOOL_SELECTION_MAX_TOKENS,
-            ...buildThinkingParams(llmModel, false),
+            ...buildThinkingParams(model, false),
           },
-          gatewayOptions
+          runOptions
         ) as Promise<LLMResponse>,
-      { backoffMs: TOOL_SELECTION_RETRY_BACKOFF_MS }
-    )) as LLMResponse
-  } catch {
-    return { result: null }
+      {
+        primaryModel: llmModel,
+        fallbackModel,
+        runOptions: gatewayOptions,
+        backoffMs: TOOL_SELECTION_RETRY_BACKOFF_MS,
+      }
+    )
+    rawResult = out.result
+    modelMeta = out.meta
+  } catch (err) {
+    const meta = modelCallMetaOf(err)
+    return meta ? { result: null, modelMeta: meta } : { result: null }
   }
 
   const rawResultNorm = normalizeAIResult(rawResult)
-  warnIfOutputStarved(rawResultNorm, 'tool-selection', llmModel)
+  warnIfOutputStarved(rawResultNorm, 'tool-selection', modelMeta.model_used)
   const text = rawResultNorm.text
   logGeneration(langfuseParent ?? null, {
     name: 'tool-selection',
     startTime: toolSelectionStartedAt,
-    model: llmModel,
+    model: modelMeta.model_used,
     input: [{ role: 'user', content: prompt }],
     output: text,
     usage: toLangfuseUsage(rawResultNorm.usage),
+    metadata: { ...modelMeta },
   })
   const usage: TokenUsageInfo = toTokenUsageInfo(rawResultNorm, prompt)
 
@@ -89,7 +105,7 @@ export async function parseQueryWithLLM(
     const parsed = JSON.parse(jsonText) as ParsedQuery
 
     if (!parsed.tool || !toolRegistry.getValidToolNames().includes(parsed.tool)) {
-      return { result: null, usage }
+      return { result: null, usage, modelMeta }
     }
     if (
       !parsed.query_type ||
@@ -132,9 +148,9 @@ export async function parseQueryWithLLM(
     if (parsed.alternative && !toolRegistry.getValidToolNames().includes(parsed.alternative)) {
       parsed.alternative = undefined
     }
-    return { result: parsed, usage }
+    return { result: parsed, usage, modelMeta }
   } catch {
-    return { result: null, usage }
+    return { result: null, usage, modelMeta }
   }
 }
 

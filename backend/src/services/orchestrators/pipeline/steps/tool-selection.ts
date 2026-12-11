@@ -131,6 +131,7 @@ export const toolSelectionStep: PipelineStep = {
           rag_strategy: pipelineConfig.rag_strategy,
           tool_confidence_threshold: pipelineConfig.tool_confidence_threshold,
           router_model: pipelineConfig.router_model,
+          fallback_model: pipelineConfig.fallback_model,
         },
       }
     )
@@ -152,7 +153,11 @@ export const toolSelectionStep: PipelineStep = {
     if (result.multiToolPlan)
       ctx.multiToolPlan = result.multiToolPlan as unknown as PipelineContext['multiToolPlan']
     if (result.usage)
-      tokenBreakdown.tool_selection = { ...result.usage, model: llmModel, estimated: false }
+      tokenBreakdown.tool_selection = {
+        ...result.usage,
+        model: result.routerModelUsed ?? llmModel,
+        estimated: false,
+      }
     trace.query_parsing = result.trace.query_parsing
     trace.tool_selection = result.trace.tool_selection
 

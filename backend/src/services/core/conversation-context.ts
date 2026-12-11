@@ -31,9 +31,9 @@ import {
   toTokenUsageInfo,
   warnIfOutputStarved,
 } from './llm-response'
+import { callWithModelFallback, type ModelCallMeta } from './model-fallback'
 import { buildThinkingParams } from './model-params'
 import { isContextDependentQuery } from './nlp'
-import { withTransientRetry } from './transient-retry'
 import type { LLMResponse } from './types'
 
 // 追問常見的指代詞：這些 / 那條 / 其中 / 哪一條 / 上面 / 剛剛 / 它們 / 第二條 ...
@@ -209,6 +209,8 @@ export interface RewriteFollowUpParams {
   recentHistory: AIChatMessage[]
   previousSources: AISource[]
   model: string
+  /** ai_config fallback_model（已正規化）：主模型容量不足時的備援 */
+  fallbackModel?: string
   gatewayOptions?: { gateway: { id: string } }
   langfuseParent?: LangfuseParent | null
   /** assistant 訊息帶入 prompt 的截斷長度 */
@@ -226,6 +228,8 @@ const REWRITE_LANGUAGE: Record<AiLocale, string> = {
 export interface RewriteFollowUpResult {
   rewritten: string
   usage: TokenUsageInfo
+  /** 實際改寫的模型與是否改用備援 */
+  modelMeta: ModelCallMeta
 }
 
 /** 從模型輸出取出一行乾淨的問題；不合格回傳 null */
@@ -279,48 +283,54 @@ export async function rewriteFollowUpQuery(
       run: (
         model: string,
         inputs: Record<string, unknown>,
-        options?: { gateway: { id: string } }
+        options?: Record<string, unknown>
       ) => Promise<LLMResponse>
     }
     const rewriteStartedAt = new Date()
-    // 容量不足（3040）等暫時性錯誤通常立刻回來，時間還夠就再打一次；改寫失敗追問會失去上下文
+    // 容量不足（3040）等暫時性錯誤：主模型帶 rejectIfBusy 會立刻回來，時間還夠就再打一次，
+    // 仍失敗改用備援模型；改寫失敗追問會失去上下文
     const rewriteDeadline = Date.now() + REWRITE_TIMEOUT_MS
-    const result = await withTimeout(
-      withTransientRetry(
-        () =>
+    const { result, meta } = await withTimeout(
+      callWithModelFallback(
+        (m, runOptions) =>
           ai.run(
-            model,
+            m,
             {
               messages: [{ role: 'user', content: prompt }],
               max_tokens: 120,
-              ...buildThinkingParams(model, false),
+              ...buildThinkingParams(m, false),
             },
-            gatewayOptions
+            runOptions
           ),
         {
+          primaryModel: model,
+          fallbackModel: params.fallbackModel,
+          runOptions: gatewayOptions,
           deadlineAt: rewriteDeadline,
           backoffMs: REWRITE_RETRY_BACKOFF_MS,
           minRemainingMs: REWRITE_RETRY_MIN_REMAINING_MS,
+          fallbackMinRemainingMs: REWRITE_RETRY_MIN_REMAINING_MS,
         }
       ),
       REWRITE_TIMEOUT_MS,
       'followup-rewrite'
     )
     const resultNorm = normalizeAIResult(result)
-    warnIfOutputStarved(resultNorm, 'followup-rewrite', model)
+    warnIfOutputStarved(resultNorm, 'followup-rewrite', meta.model_used)
     const raw = resultNorm.text
     const rewritten = sanitizeRewrittenQuery(raw, query)
     logGeneration(params.langfuseParent ?? null, {
       name: 'followup-rewrite',
       startTime: rewriteStartedAt,
-      model,
+      model: meta.model_used,
+      metadata: { ...meta },
       input: [{ role: 'user', content: prompt }],
       output: raw,
       usage: toLangfuseUsage(resultNorm.usage),
     })
     if (!rewritten) return null
     const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
-    return { rewritten, usage }
+    return { rewritten, usage, modelMeta: meta }
   } catch (err) {
     // 失敗時沿用原 query，但要留下紀錄：之前靜默吞錯讓改寫壞掉近三個月都沒被發現
     console.warn(`[followup-rewrite] failed model=${model}: ${String(err)}`)
