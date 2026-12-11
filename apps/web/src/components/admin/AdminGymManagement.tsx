@@ -13,6 +13,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Star,
@@ -45,9 +46,24 @@ interface AdminGym {
   price_info: Record<string, unknown> | null
   rating_avg: number
   review_count: number
+  status: GymStatus
+  closed_at: string | null
+  status_note: string | null
+  status_checked_at: string | null
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
+
+type GymStatus = 'active' | 'closed' | 'suspended' | 'unverified'
+
+// 營業狀態：已歇業不在前台顯示，暫停開放在前台加標示
+const GYM_STATUS_OPTIONS: { value: GymStatus; label: string; badge: string }[] = [
+  { value: 'active', label: '營業中', badge: 'bg-emerald-50 text-emerald-700' },
+  { value: 'suspended', label: '暫停開放', badge: 'bg-amber-50 text-amber-700' },
+  { value: 'unverified', label: '待確認', badge: 'bg-wb-10 text-wb-70' },
+  { value: 'closed', label: '已歇業（前台隱藏）', badge: 'bg-red-50 text-red-700' },
+]
 
 // Custom debounce hook
 function useDebounce<T>(value: T, delay: number): T {
@@ -93,6 +109,8 @@ interface GymFormData {
   price_info: string
   latitude: string
   longitude: string
+  status: GymStatus
+  status_note: string
 }
 
 const emptyGymForm: GymFormData = {
@@ -110,6 +128,8 @@ const emptyGymForm: GymFormData = {
   price_info: '',
   latitude: '',
   longitude: '',
+  status: 'active',
+  status_note: '',
 }
 
 // API response types
@@ -156,6 +176,8 @@ export default function AdminGymManagement() {
       const params: Record<string, string | number> = {
         page,
         limit: 20,
+        // 後台要看得到已歇業與已刪除的岩館
+        include_hidden: 'true',
       }
       if (cityFilter) params.city = cityFilter
       // 使用 backend-side 搜尋
@@ -225,6 +247,8 @@ export default function AdminGymManagement() {
           : '',
       latitude: gym.latitude?.toString() || '',
       longitude: gym.longitude?.toString() || '',
+      status: gym.status || 'active',
+      status_note: gym.status_note || '',
     })
     setShowForm(true)
   }
@@ -273,6 +297,8 @@ export default function AdminGymManagement() {
           : [],
         opening_hours: Object.keys(gymForm.opening_hours).length > 0 ? gymForm.opening_hours : null,
         price_info: parsedPriceInfo,
+        status: gymForm.status,
+        status_note: gymForm.status_note.trim() || null,
       }
 
       if (editingGym) {
@@ -288,6 +314,16 @@ export default function AdminGymManagement() {
       toast({ variant: 'destructive', title: '錯誤', description: '儲存岩館失敗' })
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleRestoreGym = async (id: string) => {
+    try {
+      await apiClient.post(`/gyms/${id}/restore`)
+      await fetchGyms()
+    } catch (error) {
+      console.error('Failed to restore gym:', error)
+      toast({ variant: 'destructive', title: '錯誤', description: '復原岩館失敗' })
     }
   }
 
@@ -526,6 +562,33 @@ export default function AdminGymManagement() {
               />
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-wb-70 mb-1">營業狀態</label>
+                <select
+                  value={gymForm.status}
+                  onChange={(e) => setGymForm({ ...gymForm, status: e.target.value as GymStatus })}
+                  className="w-full px-3 py-2 text-sm border border-wb-20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-wb-100/20 bg-white"
+                >
+                  {GYM_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-wb-70 mb-1">狀態說明</label>
+                <input
+                  type="text"
+                  value={gymForm.status_note}
+                  onChange={(e) => setGymForm({ ...gymForm, status_note: e.target.value })}
+                  placeholder="例：2026/10 粉專公告熄燈"
+                  className="w-full px-3 py-2 text-sm border border-wb-20 rounded-lg bg-white focus:outline-hidden focus:ring-2 focus:ring-wb-100/20"
+                />
+              </div>
+            </div>
+
             <div className="flex items-center gap-2 pt-2">
               <input
                 type="checkbox"
@@ -628,7 +691,10 @@ export default function AdminGymManagement() {
                             <Building2 className="h-5 w-5 text-wb-70" />
                           </div>
                           <div>
-                            <div className="font-medium text-wb-100">{gym.name}</div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium text-wb-100">{gym.name}</span>
+                              <GymStatusBadge gym={gym} />
+                            </div>
                             <div className="text-xs text-wb-50">{gym.address || gym.slug}</div>
                           </div>
                         </div>
@@ -699,7 +765,15 @@ export default function AdminGymManagement() {
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
-                          {deletingGymId === gym.id ? (
+                          {gym.deleted_at ? (
+                            <button
+                              onClick={() => handleRestoreGym(gym.id)}
+                              className="p-2 text-wb-70 hover:text-wb-100 hover:bg-wb-10 rounded-lg transition-colors"
+                              title="復原"
+                            >
+                              <RotateCcw className="h-4 w-4" />
+                            </button>
+                          ) : deletingGymId === gym.id ? (
                             <div className="flex items-center gap-1">
                               <button
                                 onClick={() => handleDeleteGym(gym.id)}
@@ -807,5 +881,26 @@ function StatCard({
         </div>
       </div>
     </div>
+  )
+}
+
+function GymStatusBadge({ gym }: { gym: AdminGym }) {
+  if (gym.deleted_at) {
+    return (
+      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700">
+        已刪除
+      </span>
+    )
+  }
+  if (!gym.status || gym.status === 'active') return null
+  const option = GYM_STATUS_OPTIONS.find((o) => o.value === gym.status)
+  if (!option) return null
+  return (
+    <span
+      className={`px-2 py-0.5 rounded-full text-xs font-medium ${option.badge}`}
+      title={gym.status_note || undefined}
+    >
+      {option.label}
+    </span>
   )
 }

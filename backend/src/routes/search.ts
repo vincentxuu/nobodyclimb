@@ -75,7 +75,8 @@ searchRoutes.get(
       const gyms = await c.env.DB.prepare(
         `SELECT id, name, slug, description, cover_image, city, 'gym' as type
          FROM gyms
-         WHERE name LIKE ? OR description LIKE ? OR address LIKE ? OR city LIKE ?
+         WHERE (name LIKE ? OR description LIKE ? OR address LIKE ? OR city LIKE ?)
+           AND deleted_at IS NULL AND status <> 'closed'
          ORDER BY is_featured DESC, rating_avg DESC
          LIMIT ?`
       )
@@ -179,7 +180,9 @@ searchRoutes.get(
     suggestions.push(...crags.results.map((cr) => cr.name))
 
     // Get gym names
-    const gyms = await c.env.DB.prepare(`SELECT name FROM gyms WHERE name LIKE ? LIMIT 3`)
+    const gyms = await c.env.DB.prepare(
+      `SELECT name FROM gyms WHERE name LIKE ? AND deleted_at IS NULL AND status <> 'closed' LIMIT 3`
+    )
       .bind(searchPattern)
       .all<{ name: string }>()
     suggestions.push(...gyms.results.map((g) => g.name))

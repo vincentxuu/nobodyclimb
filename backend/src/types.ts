@@ -439,9 +439,18 @@ export interface Gym {
   price_info: string | null
   rating_avg: number
   review_count: number
+  district: string | null
+  status: GymStatus
+  closed_at: string | null
+  status_note: string | null
+  status_checked_at: string | null
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
+
+/** 岩館營業狀態；closed 不在前台顯示 */
+export type GymStatus = 'active' | 'closed' | 'suspended' | 'unverified'
 
 export interface Crag {
   id: string
