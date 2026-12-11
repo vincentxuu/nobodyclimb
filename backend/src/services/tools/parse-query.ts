@@ -7,6 +7,7 @@
  * 不包含 sim-route intent 處理（pipeline 用單條、graph 用多條，邏輯不同，留在 wrapper）。
  */
 
+import type { ModelCallMeta } from '../core/model-fallback'
 import toolRegistry from '../orchestrators/tool-registry'
 import { detectUnknownPlace } from './unknown-place-guard'
 
@@ -141,8 +142,13 @@ export interface ParseQueryDeps {
     areaNames: string[],
     regionNames: string[],
     gatewayOptions: { gateway: { id: string } } | undefined,
-    prompt: string
-  ) => Promise<{ result: ParsedQueryResult | null; usage?: TokenUsageInfo }>
+    prompt: string,
+    fallbackModel?: string
+  ) => Promise<{
+    result: ParsedQueryResult | null
+    usage?: TokenUsageInfo
+    modelMeta?: ModelCallMeta
+  }>
   /**
    * Clef router（ai_config router_model = clef | clef-flash 時才會呼叫）。
    * result 為 null 表示要退回 LLM（multi_tool、失敗、逾時、需要 route_name 的模板）。
@@ -197,6 +203,8 @@ export interface ParseQueryInput {
     tool_confidence_threshold: number
     /** ai_config router_model：llm（預設）| clef | clef-flash */
     router_model?: string
+    /** ai_config fallback_model（已正規化）：LLM router 主模型容量不足時的備援 */
+    fallback_model?: string
   }
 }
 
@@ -221,6 +229,8 @@ export interface ParseQueryOutput {
     tool_selection: Record<string, unknown>
   }
   usage?: TokenUsageInfo
+  /** LLM router 實際使用的模型（沒走 LLM 時為 undefined） */
+  routerModelUsed?: string
   /** 這次實際由誰選工具：llm 或 clef / clef-flash（Clef 退回 LLM 時為 llm） */
   router: string
 }
@@ -244,6 +254,7 @@ export async function parseQuery(
   // Clef router（ai_config router_model）：選到 multi_tool 或失敗 / 逾時就退回 LLM
   let parsedQuery: ParsedQueryResult | null = null
   let usage: TokenUsageInfo | undefined
+  let llmModelMeta: ModelCallMeta | undefined
   let routerTrace: Record<string, unknown> | undefined
   const routerModel = config.router_model
   if ((routerModel === 'clef' || routerModel === 'clef-flash') && deps.routeWithClef) {
@@ -261,10 +272,12 @@ export async function parseQuery(
       areaNames,
       regionNames,
       gatewayOptions,
-      prompt
+      prompt,
+      config.fallback_model
     )
     parsedQuery = llm.result
     usage = llm.usage
+    llmModelMeta = llm.modelMeta
   }
   const router = (routerTrace?.router as string | undefined) ?? 'llm'
 
@@ -286,8 +299,9 @@ export async function parseQuery(
             fallback_used: false,
             confidence_fallback: false,
             ...(routerTrace ?? {}),
+            ...(llmModelMeta ? { llm_model: llmModelMeta } : {}),
           }
-        : { ...(routerTrace ?? {}) },
+        : { ...(routerTrace ?? {}), ...(llmModelMeta ? { llm_model: llmModelMeta } : {}) },
       tool_selection: parsedQuery
         ? {
             selected_tool: parsedQuery.tool,
@@ -299,6 +313,7 @@ export async function parseQuery(
         : {},
     },
     usage,
+    ...(llmModelMeta?.fallback_used && usage ? { routerModelUsed: llmModelMeta.model_used } : {}),
     router,
   }
 

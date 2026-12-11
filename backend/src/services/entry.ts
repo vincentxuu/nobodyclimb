@@ -426,6 +426,7 @@ export class QueryService {
               recentHistory,
               previousSources,
               model: pipelineCfg.lightweight_model,
+              fallbackModel: pipelineCfg.fallback_model,
               gatewayOptions,
               langfuseParent: langfuseTrace,
               assistantTruncate: pipelineCfg.assistant_history_truncate,
@@ -442,6 +443,7 @@ export class QueryService {
         carry_over_doc_count: carryDocs.length,
         rewritten_query: rewrite?.rewritten ?? null,
         rewrite_usage: rewrite?.usage ?? null,
+        ...(rewrite?.modelMeta ? { rewrite_model: rewrite.modelMeta } : {}),
       }
     }
     // 設定為 Clef 時不論判斷結果都記錄偵測細節（偵測器、機率、延遲、退回原因、regex 對照）；
@@ -492,7 +494,9 @@ export class QueryService {
       if (rewriteUsage) {
         pipelineCtx.tokenBreakdown.followup_rewrite = {
           ...rewriteUsage,
-          model: pipelineCfg.lightweight_model,
+          model:
+            (followupTrace.rewrite_model as { model_used?: string } | undefined)?.model_used ??
+            pipelineCfg.lightweight_model,
         }
       }
     }
@@ -753,7 +757,8 @@ export class QueryService {
     areas: string[],
     regions: string[],
     gatewayOptions?: { gateway: { id: string } },
-    promptTemplate?: string
+    promptTemplate?: string,
+    fallbackModel?: string
   ) {
     return parseQueryWithLLM(
       this.env,
@@ -764,7 +769,8 @@ export class QueryService {
       regions,
       gatewayOptions,
       promptTemplate,
-      this.langfuseParent
+      this.langfuseParent,
+      fallbackModel
     )
   }
   routeWithClef(

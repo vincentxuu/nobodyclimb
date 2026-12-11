@@ -252,6 +252,21 @@ Trace：
 
 上線步驟：preview 設定後冒煙（幾段多輪對話看 `followup.detector`／`clef_prob`；injection 與正常問題各幾題看 `guardrails_clef` 與 400），production 照「流程」快照 → 設定 → diff → CHANGELOG「設定變更」→ 冒煙。回滾：`followup_model=regex`、`guardrail_model` 清空（或 `guardrail_mode=shadow`）。
 
+### 備援模型：`fallback_model`
+
+Workers AI `3040: Capacity temporarily exceeded`（HTTP 429）是 Cloudflare 端每個模型的全域容量上限，付費也避不開。生成類呼叫（回答生成含串流、SQL 組答案、LLM router、追問改寫）一律走 `backend/src/services/core/model-fallback.ts`：
+
+1. 主模型呼叫在 `env.AI.run` 的**第三個參數**帶 `rejectIfBusy: true`（與 AI Gateway 參數合併；不能放進 inputs），模型忙碌時立刻回 3040，不在容量佇列等到我們自己的逾時。
+2. 3040／5xx 等暫時性錯誤：等 0.5 秒（router 0.3 秒、改寫 0.2 秒）再打一次主模型（同樣帶 `rejectIfBusy`）；時間預算至少要剩 6 秒（改寫 1.2 秒）。
+3. 仍失敗 → 改用 `fallback_model`（一般排隊，不帶 `rejectIfBusy`），時間預算至少要剩 6 秒（改寫 1.2 秒）；thinking 參數依備援模型家族由 `buildThinkingParams` 決定。
+4. 備援也失敗、備援關閉或時間不夠 → 沿用既有降級（hybrid 列候選路線、SQL 用格式化結果、router 退回 regex、改寫沿用原句）。非暫時性錯誤不重試也不切備援。
+
+| key | 值 | 作用 |
+| --- | --- | --- |
+| `fallback_model` | 不設定（預設 `@cf/meta/llama-4-scout-17b-16e-instruct`）／模型 id／空字串或 `none`（關閉） | 主模型容量不足時的備援。與主模型相同時不切。 |
+
+Trace：`generation_model`（回答生成）、`sql_assembly_model`（SQL 組答案）、`query_parsing.llm_model`（LLM router）、`followup.rewrite_model`（追問改寫），欄位為 `model_used`、`fallback_used`、`retried`、`primary_error`（例如 `3040`）、`fallback_error`、`fallback_skipped`（`disabled`／`same_as_primary`／`budget`／`not_retryable`）。Langfuse／gatelane 的 generation 以實際模型記錄，metadata 帶同樣欄位；`ai_query_logs.model_used` 與 `token_breakdown.*.model` 也記實際回答的模型。
+
 ## 自動化對照
 
 | 檔案 | 作用 |

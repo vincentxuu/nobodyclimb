@@ -1,8 +1,12 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
 import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
+import {
+  callWithModelFallback,
+  type ModelCallMeta,
+  modelCallMetaOf,
+} from '../../../core/model-fallback'
 import { buildThinkingParams } from '../../../core/model-params'
-import { withTransientRetry } from '../../../core/transient-retry'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
@@ -46,11 +50,38 @@ export const llmGenerationStep: PipelineStep = {
         reason: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
       }
     }
+    // 實際回答的模型（主模型重試仍 3040 → 備援模型）；寫進 trace、token 統計與 ai_query_logs.model_used
+    const recordModel = (meta: ModelCallMeta) => {
+      trace.generation_model = meta
+      ctx.generationModelUsed = meta.model_used
+    }
+    // 主模型帶 rejectIfBusy（忙碌立刻回 3040）→ 0.5s → 再一次 → 備援模型（一般排隊）
+    const generate = async <T>(
+      call: (model: string, runOptions: Record<string, unknown> | undefined) => Promise<T>,
+      extra: { shouldRetry?: (err: unknown) => boolean } = {}
+    ): Promise<{ result: T; meta: ModelCallMeta }> => {
+      try {
+        const out = await callWithModelFallback(call, {
+          primaryModel: effectiveLlmModel,
+          fallbackModel: pipelineConfig.fallback_model,
+          runOptions: gatewayOptions,
+          deadlineAt: generationDeadline,
+          shouldRetry: extra.shouldRetry,
+          onRetry: recordRetry,
+        })
+        recordModel(out.meta)
+        return out
+      } catch (err) {
+        // 備援也失敗或不能切：meta 留在 trace，錯誤交給 engine 降級（hybrid 列候選路線）
+        const meta = modelCallMetaOf(err)
+        if (meta) trace.generation_model = meta
+        throw err
+      }
+    }
 
     // GK 通識路徑
     // 生成一律關 thinking：參數依模型家族由 buildThinkingParams 統一決定
     // （GLM / DeepSeek / Kimi → chat_template_kwargs、Qwen3 → budget_tokens: 0、Mistral 等不加）
-    const thinkingOffParams = buildThinkingParams(effectiveLlmModel, false)
     if (ctx.queryType === 'general-knowledge') {
       const gkPersonalized = buildPersonalizedSystemPrompt(
         ctx.memorySummary ?? null,
@@ -58,29 +89,36 @@ export const llmGenerationStep: PipelineStep = {
         ctx.abilityLevel ?? null,
         prompts['GENERAL_KNOWLEDGE_SYSTEM_PROMPT']
       )
-      const gkParams = {
-        messages: [
-          { role: 'system', content: gkPersonalized },
-          { role: 'user', content: query },
-        ],
-        max_tokens: pipelineConfig.max_tokens_gk,
-        ...thinkingOffParams,
-      }
+      const gkMessages = [
+        { role: 'system', content: gkPersonalized },
+        { role: 'user', content: query },
+      ]
       const gkStartedAt = new Date()
-      const llmResult = (await withTransientRetry(
-        () => env.AI.run(effectiveLlmModel, gkParams, gatewayOptions) as Promise<unknown>,
-        { deadlineAt: generationDeadline, onRetry: recordRetry }
-      )) as unknown
+      // inputs 依實際呼叫的模型建立：備援模型的 thinking 參數依它自己的家族
+      const { result: llmResult, meta: gkMeta } = await generate(
+        (model, runOptions) =>
+          (env.AI.run as Function)(
+            model,
+            {
+              messages: gkMessages,
+              max_tokens: pipelineConfig.max_tokens_gk,
+              ...buildThinkingParams(model, false),
+            },
+            runOptions
+          ) as Promise<unknown>
+      )
+      const gkModel = gkMeta.model_used
       const llmNorm = normalizeAIResult(llmResult)
-      warnIfOutputStarved(llmNorm, 'llm-generation-gk', effectiveLlmModel)
+      warnIfOutputStarved(llmNorm, 'llm-generation-gk', gkModel)
       const rawAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-gk',
         startTime: gkStartedAt,
-        model: effectiveLlmModel,
-        input: gkParams.messages,
+        model: gkModel,
+        input: gkMessages,
         output: rawAnswer,
         usage: toLangfuseUsage(llmNorm.usage),
+        metadata: { ...gkMeta },
       })
       const { answer: rawGkAnswer, suggested_questions } = parseSuggestedQuestions(rawAnswer)
       const { output: gkFiltered, trace: gkOutputTrace } = checkOutput(
@@ -96,7 +134,7 @@ export const llmGenerationStep: PipelineStep = {
           prompt_tokens: llmNorm.usage.prompt_tokens,
           completion_tokens: llmNorm.usage.completion_tokens,
           total_tokens: llmNorm.usage.total_tokens,
-          model: effectiveLlmModel,
+          model: gkModel,
           estimated: false,
         }
       } else {
@@ -106,7 +144,7 @@ export const llmGenerationStep: PipelineStep = {
           prompt_tokens: estP,
           completion_tokens: estC,
           total_tokens: estP + estC,
-          model: effectiveLlmModel,
+          model: gkModel,
           estimated: true,
         }
       }
@@ -145,7 +183,7 @@ export const llmGenerationStep: PipelineStep = {
             : (llmNorm.usage?.total_tokens ??
               Math.ceil((gkPersonalized.length + query.length + answer.length) / 2)),
         queryType: 'general-knowledge',
-        modelUsed: effectiveLlmModel,
+        modelUsed: gkModel,
         retrievalScore: 0,
         selfReflectionTriggered: 0,
         isHighConsumption: (totalTokens || 0) > pipelineConfig.high_consumption_threshold,
@@ -220,44 +258,38 @@ export const llmGenerationStep: PipelineStep = {
       const onToken = ctx.onToken
       // 已經送出 token 就不能重來（使用者會看到重複的開頭），只重試串流尚未開始的失敗
       let streamed = false
-      rawLLMAnswer = await withTransientRetry(
-        () =>
+      const { result: streamedText } = await generate(
+        (model, runOptions) =>
           queryService.streamLLMGeneration(
-            effectiveLlmModel,
+            model,
             llmMessages,
             pipelineConfig.max_tokens_generation,
-            gatewayOptions,
+            runOptions,
             async (token: string) => {
               streamed = true
               await onToken(token)
             }
           ),
-        {
-          deadlineAt: generationDeadline,
-          shouldRetry: () => !streamed,
-          onRetry: recordRetry,
-        }
+        { shouldRetry: () => !streamed }
       )
+      rawLLMAnswer = streamedText
       if (!rawLLMAnswer) rawLLMAnswer = '抱歉，無法生成回答，請稍後再試。'
     } else {
-      const ragParams = {
-        messages: llmMessages,
-        max_tokens: pipelineConfig.max_tokens_generation,
-        ...thinkingOffParams,
-      }
       const ragStartedAt = new Date()
-      const llmResult = (await withTransientRetry(
-        () =>
+      const { result: llmResult, meta: ragMeta } = await generate(
+        (model, runOptions) =>
           (env.AI.run as Function)(
-            effectiveLlmModel,
-            ragParams,
-            gatewayOptions
-          ) as Promise<unknown>,
-        { deadlineAt: generationDeadline, onRetry: recordRetry }
-      )) as unknown
-
+            model,
+            {
+              messages: llmMessages,
+              max_tokens: pipelineConfig.max_tokens_generation,
+              ...buildThinkingParams(model, false),
+            },
+            runOptions
+          ) as Promise<unknown>
+      )
       const llmNorm = normalizeAIResult(llmResult)
-      warnIfOutputStarved(llmNorm, 'llm-generation-rag', effectiveLlmModel)
+      warnIfOutputStarved(llmNorm, 'llm-generation-rag', ragMeta.model_used)
       rawLLMAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
       llmUsage = llmNorm.usage
         ? {
@@ -269,15 +301,17 @@ export const llmGenerationStep: PipelineStep = {
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-rag',
         startTime: ragStartedAt,
-        model: effectiveLlmModel,
+        model: ragMeta.model_used,
         input: llmMessages,
         output: rawLLMAnswer,
         usage: toLangfuseUsage(llmNorm.usage),
+        metadata: { ...ragMeta },
       })
     }
 
+    const answeredModel = ctx.generationModelUsed ?? effectiveLlmModel
     if (llmUsage) {
-      tokenBreakdown.main_generation = { ...llmUsage, model: effectiveLlmModel, estimated: false }
+      tokenBreakdown.main_generation = { ...llmUsage, model: answeredModel, estimated: false }
     } else {
       const msgLen = llmMessages.reduce((sum, m) => sum + m.content.length, 0)
       const estP = Math.ceil(msgLen / 2)
@@ -286,7 +320,7 @@ export const llmGenerationStep: PipelineStep = {
         prompt_tokens: estP,
         completion_tokens: estC,
         total_tokens: estP + estC,
-        model: effectiveLlmModel,
+        model: answeredModel,
         estimated: true,
       }
     }
