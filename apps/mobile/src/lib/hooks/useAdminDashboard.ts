@@ -276,6 +276,11 @@ export interface AdminGym {
   price_info: Record<string, unknown> | null
   rating_avg: number
   review_count: number
+  /** 營業狀態；closed 不在前台顯示 */
+  status: 'active' | 'closed' | 'suspended' | 'unverified'
+  status_note: string | null
+  /** 軟刪除時間；有值代表已刪除，可復原 */
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
@@ -1368,7 +1373,7 @@ export function useAdminGyms(options: AdminGymsOptions) {
         ApiResponse<AdminGym[]> & {
           pagination: { page: number; limit: number; total: number; total_pages: number }
         }
-      >('/gyms', { params: options })
+      >('/gyms', { params: { ...options, include_hidden: 'true' } })
       return {
         gyms: response.data.data ?? [],
         pagination: response.data.pagination,
@@ -1385,6 +1390,21 @@ export function useDeleteAdminGym() {
     mutationFn: async (id: string) => {
       const response = await apiClient.delete<ApiResponse<{ message: string }>>(`/gyms/${id}`)
       return response.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-gyms'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-site-stats'] })
+    },
+  })
+}
+
+export function useRestoreAdminGym() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const response = await apiClient.post<ApiResponse<AdminGym>>(`/gyms/${id}/restore`)
+      return response.data.data
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-gyms'] })

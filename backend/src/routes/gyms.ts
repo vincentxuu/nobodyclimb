@@ -337,6 +337,7 @@ gymsRoutes.post(
       400: { description: '請求參數錯誤' },
       401: { description: '未授權，需要登入' },
       403: { description: '無權限，僅限管理員' },
+      409: { description: 'slug 已被使用（含已刪除的岩館）' },
     },
   }),
   authMiddleware,
@@ -358,6 +359,23 @@ gymsRoutes.post(
 
     const id = generateId()
     const slug = body.slug || generateSlug(body.name)
+
+    // slug 有唯一限制；軟刪除的岩館仍佔用 slug，提示改用復原
+    const slugOwner = await c.env.DB.prepare('SELECT id, deleted_at FROM gyms WHERE slug = ?')
+      .bind(slug)
+      .first<{ id: string; deleted_at: string | null }>()
+    if (slugOwner) {
+      return c.json(
+        {
+          success: false,
+          error: 'Conflict',
+          message: slugOwner.deleted_at
+            ? `Slug is used by a deleted gym (${slugOwner.id}); restore it instead`
+            : 'Slug already exists',
+        },
+        409
+      )
+    }
 
     await c.env.DB.prepare(
       `INSERT INTO gyms (
@@ -494,9 +512,11 @@ gymsRoutes.put(
       )
     }
 
-    // 標為已歇業但沒給歇業日期時，記下今天
+    // 標為已歇業但沒給歇業日期時，記下今天；改回其他狀態時清掉歇業日期
     if (body.status === 'closed' && body.closed_at === undefined) {
       updates.push("closed_at = COALESCE(closed_at, date('now'))")
+    } else if (body.status && body.status !== 'closed' && body.closed_at === undefined) {
+      updates.push('closed_at = NULL')
     }
 
     updates.push("updated_at = datetime('now')")

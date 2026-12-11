@@ -311,7 +311,14 @@ export default function AdminGymManagement() {
       handleCancelForm()
     } catch (error) {
       console.error('Failed to save gym:', error)
-      toast({ variant: 'destructive', title: '錯誤', description: '儲存岩館失敗' })
+      const isSlugConflict = (error as { response?: { status?: number } })?.response?.status === 409
+      toast({
+        variant: 'destructive',
+        title: '錯誤',
+        description: isSlugConflict
+          ? '網址代稱已被使用；若是已刪除的岩館，請在列表中復原'
+          : '儲存岩館失敗',
+      })
     } finally {
       setSubmitting(false)
     }
