@@ -708,7 +708,7 @@ export class PipelineEngine {
       retrievalMs: ctx.phaseLatency?.retrievalMs ?? null,
       generationMs: ctx.phaseLatency?.generationMs ?? null,
       queryType: ctx.queryType,
-      modelUsed: ctx.effectiveLlmModel,
+      modelUsed: ctx.generationModelUsed ?? ctx.effectiveLlmModel,
       retrievalScore: ctx.retrievalScore ?? 0,
       selfReflectionTriggered: ctx.selfReflectionTriggered ?? 0,
       isHighConsumption: tokenCount > pipelineConfig.high_consumption_threshold,

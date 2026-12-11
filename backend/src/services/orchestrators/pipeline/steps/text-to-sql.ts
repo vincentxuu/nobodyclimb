@@ -15,8 +15,13 @@ import {
   toLangfuseUsage,
   warnIfOutputStarved,
 } from '../../../core/llm-response'
+import {
+  callWithModelFallback,
+  type ModelCallMeta,
+  modelCallMetaOf,
+} from '../../../core/model-fallback'
 import { buildThinkingParams } from '../../../core/model-params'
-import { isTransientAIError, withTransientRetry } from '../../../core/transient-retry'
+import { isTransientAIError } from '../../../core/transient-retry'
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { PipelineContext, PipelineStep } from '../types'
@@ -198,23 +203,28 @@ async function handleSqlPath(
     // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
     // 這裡以 generation_timeout_ms 為上限，逾時改用程式化格式化結果，使用者仍拿得到答案。
     // Workers AI 容量不足（3040）等暫時性錯誤：時間夠就重試一次，仍失敗則跟逾時一樣改用格式化結果
+    // 主模型帶 rejectIfBusy 重試一次仍失敗時改用備援模型（fallback_model），備援也失敗才用格式化結果
     let llmNorm: NormalizedLLMResult
     let assemblyTimedOut = false
+    let assemblyMeta: ModelCallMeta | undefined
     try {
       const assemblyDeadline = Date.now() + pipelineConfig.generation_timeout_ms
-      const llmResult = await withTimeout(
-        withTransientRetry(
-          () =>
+      const { result: llmResult, meta } = await withTimeout(
+        callWithModelFallback(
+          (model, runOptions) =>
             (env.AI.run as Function)(
-              pipelineConfig.lightweight_model,
+              model,
               {
                 messages: [{ role: 'user', content: assemblyPrompt }],
                 max_tokens: assemblyMaxTokens,
-                ...buildThinkingParams(pipelineConfig.lightweight_model, false),
+                ...buildThinkingParams(model, false),
               },
-              gatewayOptions
+              runOptions
             ) as Promise<unknown>,
           {
+            primaryModel: pipelineConfig.lightweight_model,
+            fallbackModel: pipelineConfig.fallback_model,
+            runOptions: gatewayOptions,
             deadlineAt: assemblyDeadline,
             onRetry: () => {
               trace.sql_assembly_retry = true
@@ -224,9 +234,11 @@ async function handleSqlPath(
         pipelineConfig.generation_timeout_ms,
         'text-to-sql-assembly'
       )
+      assemblyMeta = meta
       llmNorm = normalizeAIResult(llmResult)
-      warnIfOutputStarved(llmNorm, 'text-to-sql', pipelineConfig.lightweight_model)
+      warnIfOutputStarved(llmNorm, 'text-to-sql', meta.model_used)
     } catch (err) {
+      assemblyMeta = modelCallMetaOf(err)
       if (err instanceof TimeoutError) {
         trace.sql_assembly_timeout = true
       } else if (isTransientAIError(err)) {
@@ -237,6 +249,9 @@ async function handleSqlPath(
       assemblyTimedOut = true
       llmNorm = normalizeAIResult(undefined)
     }
+    if (assemblyMeta) trace.sql_assembly_model = assemblyMeta
+    const assemblyModel =
+      assemblyMeta && !assemblyTimedOut ? assemblyMeta.model_used : pipelineConfig.lightweight_model
 
     const answer = llmNorm.text || formatSqlFallback(result.rows, template, resultMeta)
     // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
@@ -245,7 +260,7 @@ async function handleSqlPath(
     logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
       name: 'text-to-sql',
       startTime: assemblyStartedAt,
-      model: pipelineConfig.lightweight_model,
+      model: assemblyModel,
       input: [{ role: 'user', content: assemblyPrompt }],
       output: cleanedAnswer,
       usage: toLangfuseUsage(llmNorm.usage),
@@ -257,9 +272,12 @@ async function handleSqlPath(
               ...(trace.sql_assembly_unavailable === true ? { unavailable: true } : {}),
               timeout_ms: pipelineConfig.generation_timeout_ms,
               fallback: 'format',
+              ...(assemblyMeta ?? {}),
             },
           }
-        : {}),
+        : assemblyMeta
+          ? { metadata: { ...assemblyMeta } }
+          : {}),
     })
 
     // 追蹤 token 使用
@@ -268,7 +286,7 @@ async function handleSqlPath(
         prompt_tokens: llmNorm.usage.prompt_tokens,
         completion_tokens: llmNorm.usage.completion_tokens,
         total_tokens: llmNorm.usage.total_tokens,
-        model: pipelineConfig.lightweight_model,
+        model: assemblyModel,
         estimated: false,
       }
     } else {
@@ -278,7 +296,7 @@ async function handleSqlPath(
         prompt_tokens: estP,
         completion_tokens: estC,
         total_tokens: estP + estC,
-        model: pipelineConfig.lightweight_model,
+        model: assemblyModel,
         estimated: true,
       }
     }
@@ -313,7 +331,7 @@ async function handleSqlPath(
       latencyMs: Date.now() - ctx.startTime,
       tokenCount: totalTokens > 0 ? totalTokens : (llmNorm.usage?.total_tokens ?? null),
       queryType: 'sql',
-      modelUsed: pipelineConfig.lightweight_model,
+      modelUsed: assemblyModel,
       retrievalScore: 0,
       selfReflectionTriggered: 0,
       pipelineTrace: Object.keys(trace).length > 0 ? JSON.stringify(trace) : undefined,

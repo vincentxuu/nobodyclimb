@@ -8,6 +8,10 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+### 新增
+
+- Workers AI 主模型容量不足（`3040: Capacity temporarily exceeded`）時改用備援模型：主模型呼叫帶 `rejectIfBusy`（忙碌立刻回 3040，不在容量佇列等到逾時），重試一次仍失敗就改用 `ai_config` 新 key `fallback_model`（預設 `@cf/meta/llama-4-scout-17b-16e-instruct`，空字串或 `none` 關閉），備援也失敗才走既有降級。套用到回答生成（含串流）、SQL 組答案、LLM router 與追問改寫；trace（`generation_model` 等）、Langfuse／gatelane generation、`ai_query_logs.model_used` 與 token 統計記錄實際回答的模型
+
 ## [v2026.12.3] - 2026-12-11
 
 ### 修正
