@@ -69,7 +69,8 @@
     "prevGym": "이전",
     "nextGym": "다음",
     "relatedGymsTitle": "다른 클라이밍장",
-    "moreGyms": "클라이밍장 더 보기"
+    "moreGyms": "클라이밍장 더 보기",
+    "statusSuspended": "임시 휴업"
   },
   "GymData": {
     "facility": {

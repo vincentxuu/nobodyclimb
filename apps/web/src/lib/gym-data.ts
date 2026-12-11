@@ -131,6 +131,8 @@ export interface GymListItem {
   facilities: string[]
   rating: number
   featured: boolean
+  /** 暫停開放（前台加標示） */
+  suspended?: boolean
 }
 
 // ============ 詳情頁用的完整資料格式 ============
@@ -140,6 +142,8 @@ export interface GymDetailData {
   slug: string
   name: string
   nameEn: string
+  /** 暫停開放（前台加標示） */
+  suspended?: boolean
   type: 'bouldering' | 'lead' | 'mixed'
   typeLabel: string
   location: {

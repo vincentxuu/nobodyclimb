@@ -69,7 +69,8 @@
     "prevGym": "Previous",
     "nextGym": "Next",
     "relatedGymsTitle": "Other Gyms",
-    "moreGyms": "More Gyms"
+    "moreGyms": "More Gyms",
+    "statusSuspended": "Temporarily closed"
   },
   "GymData": {
     "facility": {

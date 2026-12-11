@@ -14,6 +14,7 @@ import type { GymListItem } from '@/lib/gym-data'
 
 // 岩館卡片組件（使用 CSS 動畫）
 function GymCard({ gym }: { gym: GymListItem }) {
+  const t = useTranslations('GymPage')
   const tData = useTranslations('GymData')
   const typeLabel = gymTypeLabel(tData, gym.type)
   return (
@@ -30,7 +31,14 @@ function GymCard({ gym }: { gym: GymListItem }) {
         </div>
         <div className="p-4">
           <div className="mb-2">
-            <h3 className="text-base font-bold text-gray-900">{gym.name}</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-bold text-gray-900">{gym.name}</h3>
+              {gym.suspended && (
+                <span className="shrink-0 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+                  {t('statusSuspended')}
+                </span>
+              )}
+            </div>
             {gym.nameEn && gym.nameEn !== gym.name && (
               <p className="text-sm text-gray-500">{gym.nameEn}</p>
             )}

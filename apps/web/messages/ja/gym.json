@@ -69,7 +69,8 @@
     "prevGym": "前のジム",
     "nextGym": "次のジム",
     "relatedGymsTitle": "他のジム",
-    "moreGyms": "もっと見る"
+    "moreGyms": "もっと見る",
+    "statusSuspended": "一時休業中"
   },
   "GymData": {
     "facility": {

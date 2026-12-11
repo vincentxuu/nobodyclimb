@@ -209,7 +209,14 @@ export default function GymDetailClient({ params }: { params: Promise<{ id: stri
           {/* 標題和類型 */}
           <div className="mb-8 flex items-start justify-between">
             <div>
-              <h1 className="text-3xl font-medium">{gym.name}</h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-3xl font-medium">{gym.name}</h1>
+                {gym.suspended && (
+                  <span className="rounded bg-amber-100 px-2 py-1 text-sm text-amber-700">
+                    {t('statusSuspended')}
+                  </span>
+                )}
+              </div>
               {gym.nameEn && gym.nameEn !== gym.name && (
                 <p className="mt-1 text-lg text-gray-500">{gym.nameEn}</p>
               )}

@@ -61,6 +61,7 @@ export function adaptGymToListItem(apiGym: ApiGym): GymListItem {
     facilities: apiGym.facilities || [],
     rating: apiGym.rating_avg || 0,
     featured: apiGym.is_featured === 1,
+    suspended: apiGym.status === 'suspended',
   }
 }
 
@@ -179,6 +180,7 @@ export function adaptGymToDetail(apiGym: ApiGym): GymDetailData {
     notes: '',
     rating: apiGym.rating_avg || 0,
     featured: apiGym.is_featured === 1,
+    suspended: apiGym.status === 'suspended',
     updatedAt: apiGym.updated_at,
   }
 }

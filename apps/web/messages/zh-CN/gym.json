@@ -69,7 +69,8 @@
     "prevGym": "上一篇",
     "nextGym": "下一篇",
     "relatedGymsTitle": "其他岩馆",
-    "moreGyms": "更多岩馆"
+    "moreGyms": "更多岩馆",
+    "statusSuspended": "暂停开放"
   },
   "GymData": {
     "facility": {

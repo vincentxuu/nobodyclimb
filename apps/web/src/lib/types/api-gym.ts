@@ -65,6 +65,8 @@ export interface ApiGym {
   price_info: ApiGymPriceInfo | null
   rating_avg: number
   review_count: number
+  /** 營業狀態；前台 API 不會回傳 closed（已歇業不顯示） */
+  status?: 'active' | 'suspended' | 'unverified' | 'closed'
   created_at: string
   updated_at: string
 }
