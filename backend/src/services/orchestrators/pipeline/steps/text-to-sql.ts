@@ -222,7 +222,9 @@ async function handleSqlPath(
         .replace('{count}', String(result.rows.length))
         .replace('{total}', String(result.total ?? result.rows.length))
         .replace('{results}', formattedRows) +
-      (assemblyRows.length > 0 ? `\n\n補充格式規則：${OMIT_MISSING_FIELDS_RULE}` : '') +
+      (assemblyRows.length > 0 || claimedAscents.length > 0
+        ? `\n\n補充格式規則：${OMIT_MISSING_FIELDS_RULE}`
+        : '') +
       buildClaimedAscentsBlock(claimedAscents)
 
     const assemblyStartedAt = new Date()

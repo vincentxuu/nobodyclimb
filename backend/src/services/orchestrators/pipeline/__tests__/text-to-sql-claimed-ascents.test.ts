@@ -92,6 +92,8 @@ describe('個人完攀查詢併入對話中的完攀', () => {
     const prompt = promptOf(aiRun)
     expect(prompt).toContain('懸岩外角')
     expect(prompt).toContain('尚未記錄')
+    expect(prompt).toContain('整段省略')
+    expect(prompt).toContain('不可補上類型')
     expect(out.earlyReturn?.answer).toBe('LLM 回答')
     expect(ctx.trace.claimed_ascent_messages).toBe(1)
   })
