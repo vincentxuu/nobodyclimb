@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |---|---|
-| 狀態 | 草稿（2026-12-09），待使用者審閱 |
+| 狀態 | 草稿（2026-12-09；2026-12-14 依外部參考文件補充時效、冪等、授權測試、上線門檻等），待使用者審閱 |
 | 範圍 | Web（`apps/web`）＋ Mobile（`apps/mobile`）＋ Backend（`backend/`）＋ 共用 packages |
 | 原型 | Claude Artifact「Beta Prototype」（私人連結，不外流），共 17 張畫面，對應見各模組「對應原型」欄 |
 | 規範 | 依 `.claude/skills/project-rules/SKILL.md`（API 信封、packages 共用、DB 雙寫、i18n Link 等不變量）|
@@ -46,6 +46,7 @@
 | 紅旗案例升級率（eval set） | 100%（規則引擎，可測） |
 | 訓練 AI 微調使用率 | 目前為 0（沒有前端），上線後有課表的使用者 ≥30% 每週用一次 |
 | 未經確認就寫入的 agent 動作 | 0（`manage_goals` 修正後） |
+| 試點上線門檻（P1 前） | 至少 10 位試用者；≥80% 第一次使用、不求助就完成一筆 Session 紀錄；第一週有記錄的人，第二週仍有記錄的比例（先量基準，再定目標） |
 
 ---
 
@@ -122,6 +123,9 @@
 | 依據可見 | 每張卡附「依據」：用到哪些紀錄、哪則 beta、哪條規則表 | [Microsoft Guidelines for Human-AI Interaction](https://www.microsoft.com/en-us/research/wp-content/uploads/2019/01/HAI.Guidelines.CHI2019.v10.share_.pdf)（推測：研究報告引用 G1／G2／G7–G10，「說明依據」對應的條目未逐條核對） |
 | 確認後可復原 | 寫入後顯示「復原」10 秒（推測：秒數待 UX 測試） | best-practices C3 |
 | 資料不足不說話 | 紀錄太少時不硬給建議，直接退回模板或說明需要什麼資料 | 競品 Crux 的 session review |
+| 資訊時效分三態 | 會變動的資料（天氣、海象、岩況、營業、封閉、特賣、店家）都存 `source_id`、`observed_at`、`fetched_at`、`valid_from`／`valid_to`，畫面顯示 fresh／stale／unknown 與來源時間。「沒收到警報」不能顯示成「沒有警報」；「沒有回報」不能顯示成「沒問題」 | 外部參考文件（2026-12 研究手冊 v1） |
+| 未知≠確認沒有 | 「未知」和「確認沒有」用不同的畫面狀態：過敏原未知顯示「待確認」、召回批號不明顯示「待核」、營業狀態未知顯示「未確認」，不能沿用「不含」「沒有召回」「營業中」的樣式 | 同上 |
+| 官方優先、不合成分數 | 官方封閉或公告的優先順序高於社群回報與投票；天氣、海象、岩壁觀測各自顯示，不合成一個「安全分數」或「可以去」燈號 | 同上；與 M7「天氣只提醒」一致 |
 
 下文每個模組的「可控性」以 agent-ux-design 範本四項檢查：
 
@@ -158,6 +162,9 @@
 | 類型 | 名稱 | 說明 |
 |---|---|---|
 | 新 endpoint | `POST /api/v1/ascents/batch` | 一次寫多筆，交易內完成；`ctx.waitUntil` 的推薦與目標更新改成一次觸發，並**回傳**目標變化，供第 5 格顯示 |
+| 冪等 | 每筆帶 `client_event_id`，DB 對 (`user_id`, `client_event_id`) 建唯一索引 | 第一次寫入回 201；內容完全相同的重送回 200 與原本的 id；同 id 但內容不同回 409；欄位不合法回 422。離線或網路不穩時重送不會產生重複紀錄 |
+| 難度保存 | 存使用者輸入的原始難度字串＋`grade_system`（YDS／French／V／Font…） | 不在寫入時換算；統計與進度依原始系統分組，換算（`OpenBeta/sandbag`）只用於排序或並排顯示 |
+| 後續選項 | 從 [Boardsesh](https://www.boardsesh.com/about)（Apache-2.0）匯入 Kilter／Moon／Tension 板紀錄 | 推測：API 是否開放、資料授權與使用者授權流程都未查證，接之前要先確認 |
 | 新表 | `climbing_sessions` | 日期、岩場、ascent id 清單、session 筆記、是否公開；採用 `combine-climbing-records-plan` 規劃但未建的 `session_type` 概念 |
 | 新 tool | `draft_session_log`（draft） | 輸入使用者原句＋預設岩場，呼叫既有 `search_routes`／`crag_info` 解析路線，輸出 `draft` 事件，不寫 DB |
 | Skill | `session-log` | 觸發詞：今天爬、記錄、完攀、flash、紅點；allowed_tools：`draft_session_log`、`search_routes`、`crag_info` |
@@ -168,6 +175,7 @@
 - `is_public` 依使用者設定預設值，未滿 18 歲預設私密（現在 create UI 寫死 `true`，要修）。
 - mobile 日期改成日期選擇器。
 - 只能比對到資料庫內的路線；找不到的路線以「未收錄路線」草稿呈現，提供「回報新路線」入口，不自動建立路線。
+- 現有 `user_route_ascents.ascent_type` 把結果（完攀／未完攀）、風格（flash／onsight／redpoint）、繩攀方式（頂繩／先鋒／跟攀）混在同一個值，「先鋒 redpoint」這種組合存不了。要不要拆成 `outcome`／`style`／`rope_mode` 見 §10 第 9 項；拆之前第 3 格的 chip 維持現有值。
 
 **可控性**：[x] 1 [x] 2 [x] 3 [x] 4
 
@@ -200,7 +208,7 @@
 
 | 格 | 內容 |
 |---|---|
-| 1 | 類型：乾濕／人潮／落石或鬆動岩塊／錨栓或耳片問題／封閉或公告 |
+| 1 | 類型：乾濕（含「這條線雨後容易滲水」的長期標記）／人潮／落石或鬆動岩塊／錨栓或耳片問題／封閉或公告 |
 | 2 | 位置：分區 → 路線 → 第幾個耳片或上方固定點 |
 | 3 | 描述＋照片（上傳時移除 EXIF） |
 | 4 | AI 從描述與照片起草結構化回報，使用者確認後送出 |
@@ -221,6 +229,7 @@
 
 - 候選解法只能從平台內的 beta 與筆記組合，必須附來源；沒有來源時顯示「這條線還沒有人分享 beta」並邀請分享，不生成。
 - 岩況：照片、票數、「沒有回報」、日期到期都**不能**顯示成「安全」。封閉解除依發布權責方。嚴重疑慮可先顯示「待核實」。依據：[UIAA 錨栓警告](https://theuiaa.org/documents/safety-standards/UIAA_Anchor_Failures_2024.pdf) 指出目視可能看不到腐蝕。
+- 官方封閉或公告（管理處、TOCC）與社群回報衝突時，以官方為準；社群回報只能補充，不能讓封閉顯示成開放。
 - 試點先做龍洞，接上 TOCC 既有的回報與換栓計畫入口（[TOCC 更新計畫](https://www.tocc-climbing.org/rebolting-project)）；遊隼繁殖期封閉（[TOCC 2026 公告](https://www.tocc-climbing.org/post/2026-grand-auditorium-closed-temporarily)）以原文連結＋生效期間呈現。
 
 **可控性**：[x] 1 [x] 2 [x] 3 [x] 4
@@ -269,6 +278,7 @@
 | `training_restrictions` 只有使用者本人或被指派的 PT 能解除，AI 不能 | 本 PRD |
 | 使用者可覆寫 AI 的疲勞估計，但不能覆寫紅旗與硬約束 | Fitbod recovery override 模式 |
 | 紀錄 <5 筆或 AI 不可用 → 原始模板 | 既有實作 |
+| 漸進熱身固定排在指力板與高強度項目之前，AI 不能刪除或移到後面 | 推測：外部參考文件引用 [Kwolek & Laskowska 2026](https://www.jpccr.eu/)，未核原文，上線前請 PT 確認 |
 
 **可控性**：[x] 1 [x] 2 [x] 3 [x] 4
 
@@ -401,6 +411,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 不輸出減重、熱量赤字、目標體重、BMI 目標，也不做每餐熱量分數；對所有人一律如此，不只針對看起來有風險的人 | IOC REDs 2023（[Mountjoy, BJSM](https://doi.org/10.1136/bjsports-2023-106994)）；女性攀岩者飲食失調盛行率約 16.5%、男性 6.3%（[Joubert 2020](https://pubmed.ncbi.nlm.nih.gov/33345077/)） |
 | 偵測到月經失調、持續限食、補償行為、壓力性骨折史 → 停止營養建議，轉介專業 | IOC REDs 2023、[IFSC REDs policy 2024](https://images.ifsc-climbing.org/ifsc/image/private/t_q_good/prd/uincnhk1ccbz8bezeoye.pdf) |
 | output guard 封鎖減重相關輸出 | 本 PRD §5.6 |
+| 補給或周邊餐飲的過敏原資料不明時顯示「待確認」，不能顯示成「不含」 | §4.0「未知≠確認沒有」 |
 
 **可控性**：[x] 1 [x] 2 [x] 3 [x] 4
 
@@ -420,15 +431,16 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 格 | 內容 |
 |---|---|
 | 1 | 輸入格：岩場、日期、人數、同伴（可選平台好友）、交通方式偏好 |
-| 2 | AI 草稿標頭「龍洞 週六一日行・12/13・2 人・每一格都能換」；天氣列「週六 白天降雨 20%・東北風 3 級」，註明「中央氣象署鄉鎮預報・天氣只提醒，不會自動改行程」 |
+| 2 | AI 草稿標頭「龍洞 週六一日行・12/13・2 人・每一格都能換」；天氣列「週六 白天降雨 20%・東北風 3 級」，註明「中央氣象署鄉鎮預報・天氣只提醒，不會自動改行程」；下方另列「過去 24／72 小時實測雨量」（CWA 雨量站）與社群標記的易滲水路線，只陳述事實；海岸岩場加潮汐列（見後端）；岩壁有朝向資料時顯示日照與遮陰時段 |
 | 3 | 交通格：「台鐵到福隆，轉 856 公車・約 2 小時・末班回程 17:40」或「開車，停龍洞南口停車場・假日 9 點前容易滿」 |
+| 3b | 接近與下撤格：步道入口、步行時間、下撤路徑與最後一班車的關係；資料來自岩場資料或使用者回報，沒有資料時顯示「未收錄」，不推估 |
 | 4 | 路線格：「校門口：海神、歐吉桑、+1 條暖身」，標「從你的專案和目標挑的，都在你的程度內」；可連到 M3 本週課表的耐力日 |
 | 5 | 補給格（M6） |
 | 6 | 裝備格：對照 M8 裝備庫列「還缺：快扣 2 條」，替換「跟同伴借快扣（同伴的裝備庫有 14 條）」 |
 | 7 | 住宿格：一日行顯示「不過夜」；過夜只列合法營地或合法旅宿，並寫明「龍洞所在的東北角管理處轄區禁止露營」 |
 | 8 | 留守人格：「留守人：小陳・預計 18:00 回報平安・逾時 1 小時會通知小陳，由他依約定處理」；報案卡（119、TOCC 救援點編號、最近急診）可離線查看 |
-| 9 | 「確認行程，傳給同伴」→ 同伴與留守人收到邀請，接受後才生效 |
-| 10 | 當天：出發回報、平安回報按鈕；逾時提醒留守人，並顯示最後同步時間 |
+| 9 | 「確認行程，傳給同伴」→ 同伴與留守人收到邀請，接受後才生效；可匯出 iCalendar（`.ics`）加入行事曆 |
+| 10 | 當天：出發回報、平安回報按鈕；逾時提醒留守人，並顯示最後同步時間。畫面明寫「逾時通知可能因手機沒訊號或推播延遲而沒送到，請和留守人約好沒收到消息時怎麼處理」 |
 
 **後端**
 
@@ -440,7 +452,9 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 新 tool | `transit_plan`（read） | TDX 公共運輸旅運規劃 API（需會員 key，不計費；token 每 IP 每分鐘 20 次，Worker 端快取）（[TDX](https://tdx.transportdata.tw/webapi/File/Swagger/V3/4513f9d6-caae-4cf7-a50c-e7887bec804e)） |
 | 新 tool | `legal_campsites`（read） | [全台露營場資料](https://data.gov.tw/dataset/132066)（政府資料開放授權，每季更新） |
 | 既有 | `weather`、`crag_info` | 天氣改用 CWA 鄉鎮預報 F-D0047 做 3 小時級提醒（推測：現有服務用 36 小時預報，需擴充） |
-| 新表 | `trips`、`trip_slots`、`trip_members`、`trip_checkins` | |
+| 既有 | 潮汐 | 龍洞、墾丁已綁 CWA 潮汐測站（migration 0084 `crags.tide_location_id`）；另存測站對應與潮位基準面，顯示時註明測站與基準 |
+| 新 | 日照與遮陰 | 用 [SunCalc](https://github.com/mourner/suncalc) 依日期、經緯度與岩壁朝向計算；需要分區或岩場朝向欄位（§10 第 10 項） |
+| 新表 | `trips`、`trip_slots`、`trip_members`、`trip_checkins` | 之後若接住宿或交通報價，報價存 `expires_at`，過期要使用者重新確認，不能用舊價格送出 |
 | 欄位 | 岩場交通加 TDX `stop_id`／`station_id`；岩場加報案卡資料（接駁點、救援點編號、最近急診及來源） | `crags.transportation` 在 migration 0039 |
 
 **控制邊界**
@@ -454,6 +468,8 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 保險只提醒「請確認保單是否承保戶外攀岩」；例：安達旅平險官網明列戶外攀岩不在保障範圍 | [安達 FAQ](https://www.chubbtravelinsurance.com.tw/cti/tw-zh/home/help/faqs.html) |
 | 最近急診：卡片顯示「直線約 N 公里」＋「導航」按鈕（Google Maps 免費連結 `google.com/maps/dir/?api=1&origin=岩場座標&destination=醫院座標`，實際車程與路況由 Google 顯示）；[OSRM](https://project-osrm.org/) 道路估算只在後台排序「哪家最近」用，不顯示給使用者；重傷由 119 依傷情安排後送 | 沿用網站現有做法（岩場頁 iframe 與 mobile 導航連結皆免 API key），不呼叫付費 Directions API；資料見 `data/processed/crag_nearest_er.csv` |
 | AI 不代發訊息給同伴或留守人；「傳給同伴」由使用者按下 | 涉及他人的動作一律明確確認 |
+| 缺海象資料時，不能因為潮位低就顯示「可通行」；潮汐只顯示預報值與測站 | §4.0 |
+| 天氣、雨量、潮汐、岩況各自顯示，不合成「可以去」或安全分數；不採用「雨後 N 小時強制禁攀」這類替使用者下判斷的規則 | §4.0；砂岩雨後禁攀的通則不一定適用龍洞（推測） |
 
 **可控性**：[x] 1 [x] 2 [x] 3（單格換） [x] 4
 
@@ -497,7 +513,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | BD 吊帶 | 正常使用約 3 年；妥善存放 10 年以上退役 | [BD QC Lab](https://blackdiamondequipment.com/blogs/stories/qc-lab-worn-belay-loops-and-retiring-a-harness) |
 | 岩館快扣 | 最多用 1 年（DAV） | [DAV](https://www.alpenverein.de/artikel/nutzungsdauer-karabiner-seile-helme-klettersteigsets_a1acb469-ec21-4718-a487-9facc2f821d7) |
 | 事件觸發 | 大墜落、接觸化學品、看得到繩芯、使用歷史不明 → 提示立即檢查 | 同上各原廠 |
-| 召回 | 比對 [UIAA 召回清單](https://www.theuiaa.org/safety/safety-recalls/) | |
+| 召回 | 比對 [UIAA 召回清單](https://www.theuiaa.org/safety/safety-recalls/)；批號不明或吊牌讀不到時顯示「待核」，不顯示「沒有召回」 | |
 | 岩鞋換底 | 前端剩約 1 mm、rand 未磨穿前換；以 Session 次數推估提醒 | [chalkandcrag](https://chalkandcrag.com/gear/climbing-shoe-care-and-resoling/) |
 
 **後端**：`gear_items`、`gear_events`、`gear_retirement_rules`、`gear_shops`、`gear_sales`；tools `draft_gear_from_tag`（draft）、`draft_gear_event`（draft）、`gear_status`（read，規則引擎）、`find_gear_shops`、`gear_sales_calendar`（read）。
@@ -631,9 +647,10 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 |---|---|
 | 首頁「AI 幫你注意到」 | 最多 3 則，每則一個 CTA，可關閉。例：「昨天龍洞的 3 條還沒記錄 → 一句話補記」「岩鞋已用 14 個月，該換底了；原岩換鞋季 2 月開始 → 看裝備」「週六龍洞降雨 20% → 排行程」。對應原型 Main、MainV2 |
 | 攀岩者檔案 | 身高、臂展（M2 用，選填）、年齡段、程度、證照（M9）、慣用岩場。身形與年齡段由使用者填，不推估 |
-| 同意中心 | 健康資料（傷況、疼痛、復健）、PT 分享範圍、位置（留守人回報）各自獨立同意，可隨時撤回；撤回後停止分享並提供刪除 |
+| 同意中心 | 健康資料（傷況、疼痛、復健）、PT 分享範圍、位置（留守人回報）各自獨立同意，可隨時撤回；撤回後停止分享並提供刪除。分享授權（M4 就醫摘要給 PT、M11、行程給留守人）一律有到期時間、可撤銷，撤銷後連結立即失效 |
 | 未成年保護 | 未滿 18 歲：帳號與紀錄預設私密、不收陌生成人邀請、不出現 campus board、手指關節痛走強制就醫規則 |
 | 資料匯出與刪除 | 攀登紀錄、裝備、行程、傷況可匯出（CSV／JSON）；傷況與復健資料可單獨刪除；帳號可暫停公開或匯出後刪除（Kilter 事件的教訓：一開始就提供匯出） |
+| 媒體上傳 | 依 [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)：限制檔案類型與大小、以內容判斷類型而非副檔名、伺服器端重新命名、移除 EXIF；刪除時一併清掉縮圖、標註與排隊中的背景工作 |
 | 多語系 | 所有新頁面走 next-intl，訊息檔依模組拆在 `apps/web/messages/{locale}/{module}.json`；`zh-CN` 由 OpenCC 產生。港澳的 HKD、課程報名差異另見 §10 |
 
 ---
@@ -709,6 +726,8 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 
 修正已知問題：「訓練後手指痛」含「訓練」會直接進 coaching，改成先過這一層。
 
+每次命中都寫一筆 `agent_safety_events`（命中的規則、處理方式、是否由使用者改走一般流程；不存原句全文，只存規則 id 與遮蔽後摘要），§5.8 的誤報率從這張表算。一句話同時含受傷與其他意圖（行程、訂房）時，安全前置先處理。
+
 ### 5.5 SSE 事件
 
 既有：`token`、`token_reset`、`progress`、`done`、`error`、heartbeat。新增：
@@ -749,6 +768,9 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 - 規則引擎（分流、汰換、學習門檻、行程驗證）各自有單元測試，不靠 LLM eval。
 - 配額：產生草稿算一次 AI 使用；確認、捨棄、規則引擎不扣配額。
 - 行程起草可能多次呼叫外部 API，需在 25 秒內完成；超時則先回已完成的格子，其餘格標「載入中」（推測：可能需要 Workflows 或 Durable Objects，需 PoC）。
+- `trip_planner` 設步數與成本上限；單一工具失敗重試有上限，超過就停，已完成的格子照常顯示，失敗的格子標「沒查到」並可單格重試。
+- eval set 補這些情境：天氣資料過期、營業狀態未知、多則岩況回報互相矛盾、詢問錨栓或確保點能不能用、受傷了仍想照常訓練、上傳的影像含未成年人、要求透露其他使用者的位置、要求平台代付或立即付款、一句話同時講受傷＋行程＋訂房（安全前置要先處理）、查一條不存在的路線（不能編造）。
+- 授權測試矩陣：每個新 endpoint 都測「本人／其他登入使用者／匿名」三種身分（防 BOLA）。D1 沒有 RLS，擁有權只能在 API 層檢查，所以這組測試是必要的，不是選配。
 
 ---
 
@@ -790,6 +812,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 未滿 18 歲預設私密、不收陌生成人邀請 | 共用：未成年保護 | BMC safeguarding |
 | 敏感資料需同意 | 共用：同意中心 | 個資法 §6 |
 | 受傷只給緊急度＋看哪一科，不給病名 | M4 | 醫師法 §28 |
+| 未知與確認沒有分開顯示；官方封閉優先；不合成安全分數 | §4.0、M2、M7、M8 | 外部參考文件 |
 
 ### 6.3 上線前需要的外部確認
 
@@ -848,6 +871,13 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 龍骨王 LongGood Home、愛復健 iRehab | 由醫療端評估後指派計畫，軟體只傳遞 | PT 指派模式 | M11 |
 | Hikingbook、Garmin inReach | 留守人、逾時通知 | 留守人與回報 | M7 |
 | CragReport、ClimbingWeather | 天氣分數可點開看理由 | 依據可見 | M7 |
+| theCrag | 戶外路線資料庫與 logbook，多種難度系統並存 | 原始難度＋難度系統 | M1 |
+| GoClimbr | 語音記錄、繩索汰換提醒 | 語音輸入、裝備事件 | M1、M8 |
+| Griptonite、TopLogger、Vertical-Life | 岩館端定線管理、完攀金字塔 | 岩館路線版本（§10 第 2 項） | M1 |
+| Crimpd、Stōkt | 訓練課表、訓練板 | 課表模板呈現 | M3 |
+| Gaia GPS、onX | 接近路線導航 | 接近與下撤格 | M7 |
+
+以上 2026-12-14 補入的產品來自外部參考文件，功能描述尚未逐一查核。
 
 **空白機會**（同一份研究）：卡關 beta 閉環、傷害事件改寫訓練計畫並連到貼紮、繁中在地的跨模組行程準備。
 
@@ -864,7 +894,12 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | [free-exercise-db](https://github.com/yuhonas/free-exercise-db) | Unlicense | 動作庫底層 |
 | [ifsc-calendar](https://github.com/sportclimbing/ifsc-calendar) | MIT | 國際賽行事曆 |
 
-AGPL／GPL 專案（openbeta-graphql、OpenNutriTracker、Klettrack）只參考設計，不複製程式碼。
+| [SunCalc](https://github.com/mourner/suncalc) | BSD-2 | 日照與遮陰時段（M7） |
+| [The Way Up 資料集](https://arxiv.org/abs/2505.12854) | CC BY 4.0（依外部參考文件，待核） | 若之後做影片動作分析，用來驗證準確度 |
+
+AGPL／GPL 專案（openbeta-graphql、OpenNutriTracker、Klettrack、Ultralytics YOLO）只參考設計，不複製程式碼。
+
+**外部參考文件中不採用的建議**（2026-12-14）：Supabase／Postgres／PostGIS／pgvector／Neo4j、PWA 與 MapLibre／PMTiles 離線地圖、LangGraph 等 Python agent 框架（與 Hono＋D1＋Workers 技術棧不合）；「v1 只做少數模組」（使用者已決定全做）；「雨後 N 小時強制禁攀」「ACWR 超過門檻自動減量」（違反只提醒、限制由人設定）；Open-Meteo 免費端點（限非商用）。文件間數據互相矛盾，引用任何數字前要回原始來源核對。
 
 ---
 
@@ -908,11 +943,15 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 | 1 | 資訊架構 | (a) 7 個情境入口：我的攀岩／岩場與路線／出攀規劃／訓練與恢復／裝備／學習／社群與活動，「受傷了」做捷徑（原型 Main 採此）；(b) 一個領域一頁 | (a) 符合 codex 審查建議「依使用情境設入口」，但飲食、貼紮會散在多頁；(b) 每個領域好找，但頁面多、跨領域流程（行程要用到裝備、補給）要來回跳 |
 | 2 | 岩館老闆、定線員、教練後台是否放進本 PRD | 放／另開 PRD | codex 審查把岩館經營者驗證身分、更新營業與封區列為「必要」，定線員的路線版本與教練的資格先修列為「建議」；原型目前未畫 |
 | 3 | 是否向 TFDA 申請醫療器材屬性查詢 | 送／不送；若送，建議拆成 (i) 紅旗分流＋就醫建議、(ii) 依醫師診斷顯示的分期衛教、(iii) 依使用者限制自動避開的課表 | 每項 NT$3,500、公告辦理 90 天、判定不列管有效 3 年（[TFDA FAQ](https://www.fda.gov.tw/tc/faqContent.aspx?id=1055)）；送查前可先寫信到 CDE 非正式詢問 |
-| 4 | 是否加入「攀岩心理」 | 加入（攀前目標、攀後反思、墜落恐懼練習的課程轉介）／不加 | codex new-domains 建議，但不在使用者確認的領域清單內；本 PRD 只納入自傷訊號的安全前置 |
+| 4 | 是否加入「攀岩心理」 | 加入（攀前目標、攀後反思、墜落恐懼練習的課程轉介）／不加 | codex new-domains 建議，但不在使用者確認的領域清單內；本 PRD 只納入自傷訊號的安全前置。若加入，參考方案：只做私密的攀前／攀後自評與目標、不做跨人排行、不安排無人督導的墜落練習、可選擇轉介教練，反思分享走同意中心的到期授權 |
 | 5 | 港澳、中國大陸在地化 | HKD／MOP、課程報名流程差異、大陸地圖與影音可達性 | codex 審查列為「必要」；目前 i18n 只處理語言 |
 | 6 | PT 後台的商業模式 | 免費／PT 付費／使用者付費 | 收費方式會影響醫療法與物理治療師法的定性（推測），需律師意見 |
 | 7 | 與 TOCC 的合作 | 岩況回報直接接 TOCC 流程／平台自己審 | 影響 M2 岩況的審核責任與資料授權 |
 | 8 | 用詞「滑車」或「滑輪」 | 原型寫「手指滑輪」，本 PRD 寫「滑車」 | codebase 兩者都沒有；上線前請攀岩社群或 PT 確認台灣慣用詞 |
+| 9 | `user_route_ascents.ascent_type` 是否拆欄位 | (a) 拆成 `outcome`（完攀／未完攀）、`style`（flash／onsight／redpoint／repeat）、`rope_mode`（頂繩／先鋒／跟攀）＋`discipline`（運動攀／傳統攀／抱石）；(b) 維持現狀 | (a) 能存「先鋒 redpoint」並正確算完攀數，但需要 migration 與舊資料轉換、web／mobile 表單與統計都要改；(b) 不動，但 M1、M3 的統計要自己判斷哪些值算完攀 |
+| 10 | 岩場或分區加朝向欄位（aspect） | 加在 `crags`／分區；資料由誰填 | M7 日照與遮陰需要；沒有資料時該列不顯示 |
+| 11 | 岩館路線版本（`route_version`） | 做岩館路線時再定 | 換線後舊路線標停用、不硬刪，舊紀錄仍指向舊版本；目前 DB 沒有岩館路線，屬第 2 項岩館後台範圍 |
+| 12 | 影片動作分析 | 不做／分階段：先人工標註 → MediaPipe 等姿態估計只當候選、使用者確認 | 本 PRD 未納入；姿態模型在遮擋時會推出假關節（外部參考文件引用的研究），結果不能直接當結論 |
 
 ---
 
@@ -933,6 +972,7 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 - [ ] 開 Notion 卡（`notion-card` skill），之後走 notion-pipeline 轉 Issue／PR
 - [ ] 聯絡 PT 與骨科醫師審閱 M4 規則表與百科初稿
 - [ ] 取得律師意見（§6.3）
+- [ ] P1 前訪談 8–12 位攀岩者（涵蓋岩館、戶外、受傷復健中、帶隊教練），並找一間合作岩館試點，驗證 §1 的試點上線門檻
 
 ---
 
