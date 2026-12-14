@@ -1,5 +1,7 @@
 import {
   inferPersonalTemplate,
+  isOtherUsersRecordQuery,
+  OTHER_USERS_RECORD_MESSAGE,
   PERSONAL_QUERY_PATTERN,
   parseQuery,
   RECOMMENDATION_PATTERN,
@@ -15,6 +17,7 @@ export const toolSelectionStep: PipelineStep = {
   defaultOrder: 1,
   requires: [],
   provides: [
+    'earlyReturn',
     'queryType',
     'parsedQuery',
     'effectiveLlmModel',
@@ -33,6 +36,31 @@ export const toolSelectionStep: PipelineStep = {
     const { env, request, pipelineConfig, prompts, gatewayOptions, tokenBreakdown, trace } = ctx
     const query = ctx.retrievalQuery ?? request.query
     const llmModel = pipelineConfig.llm_model
+
+    // --- 問其他使用者的完攀紀錄：隱私資料，不進搜尋，直接回固定訊息 ---
+    if (isOtherUsersRecordQuery(query)) {
+      ctx.queryType = 'sql'
+      trace.query_parsing = { other_users_records: true, tool: 'none', query_type: 'sql' }
+      const queryId = await ctx.queryService.logQuery({
+        userId: ctx.userId ?? null,
+        query: request.query,
+        response: OTHER_USERS_RECORD_MESSAGE,
+        sources: [],
+        latencyMs: Date.now() - ctx.startTime,
+        tokenCount: 0,
+        queryType: 'sql',
+        modelUsed: pipelineConfig.lightweight_model,
+        pipelineTrace: JSON.stringify(trace),
+      })
+      ctx.earlyReturn = {
+        answer: OTHER_USERS_RECORD_MESSAGE,
+        sources: [],
+        query_id: queryId,
+        suggested_questions: ['我爬過哪些路線？', '龍洞有哪些熱門路線？'],
+        query_route: 'sql',
+      }
+      return ctx
+    }
 
     // --- Pipeline 獨有：sim-route intent（單條路線版） ---
     const hasSimRouteIntent = ctx.queryService.hasSimilarRouteIntent(query)
