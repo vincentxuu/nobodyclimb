@@ -14,6 +14,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Star,
@@ -41,6 +42,7 @@ import {
   useAdminGyms,
   useCreateAdminGym,
   useDeleteAdminGym,
+  useRestoreAdminGym,
   useUpdateAdminGym,
 } from '@/lib/hooks/useAdminDashboard'
 import { useAuthStore } from '@/store/authStore'
@@ -174,6 +176,7 @@ export default function AdminGymsScreen() {
 
   const { data, isLoading, error } = useAdminGyms(options)
   const deleteGym = useDeleteAdminGym()
+  const restoreGym = useRestoreAdminGym()
   const createGym = useCreateAdminGym()
   const updateGym = useUpdateAdminGym()
   const gyms = data?.gyms ?? []
@@ -209,7 +212,7 @@ export default function AdminGymsScreen() {
 
   const handleDelete = useCallback(
     (gym: AdminGym) => {
-      Alert.alert('刪除岩館', `確定要刪除「${gym.name}」？此操作無法復原。`, [
+      Alert.alert('刪除岩館', `確定要刪除「${gym.name}」？刪除後前台不再顯示，之後可在這裡復原。`, [
         { text: '取消', style: 'cancel' },
         {
           text: '刪除',
@@ -219,6 +222,15 @@ export default function AdminGymsScreen() {
       ])
     },
     [deleteGym]
+  )
+
+  const handleRestore = useCallback(
+    (gym: AdminGym) => {
+      restoreGym.mutate(gym.id, {
+        onError: () => Alert.alert('復原失敗', '請稍後再試。'),
+      })
+    },
+    [restoreGym]
   )
 
   const handleAdd = useCallback(() => {
@@ -255,12 +267,20 @@ export default function AdminGymsScreen() {
       Alert.alert('價格資訊格式錯誤', '價格資訊必須是 JSON object，例如 {"單次入場":"350元"}。')
       return
     }
-    if (editingGym) {
-      await updateGym.mutateAsync({ id: editingGym.id, payload })
-    } else {
-      await createGym.mutateAsync(payload)
+    try {
+      if (editingGym) {
+        await updateGym.mutateAsync({ id: editingGym.id, payload })
+      } else {
+        await createGym.mutateAsync(payload)
+      }
+      handleCancelForm()
+    } catch (err) {
+      const isSlugConflict = (err as { response?: { status?: number } })?.response?.status === 409
+      Alert.alert(
+        '儲存失敗',
+        isSlugConflict ? '網址代稱已被使用；若是已刪除的岩館，請在列表中復原。' : '請稍後再試。'
+      )
     }
-    handleCancelForm()
   }, [createGym, editingGym, form, handleCancelForm, updateGym])
 
   if (!isAuthenticated || !isAdmin) {
@@ -397,7 +417,9 @@ export default function AdminGymsScreen() {
                 key={gym.id}
                 gym={gym}
                 deleting={deleteGym.isPending}
+                restoring={restoreGym.isPending}
                 onDelete={handleDelete}
+                onRestore={handleRestore}
                 onEdit={handleEdit}
               />
             ))}
@@ -458,15 +480,40 @@ function StatCard({ label, value, icon }: { label: string; value: number; icon: 
   )
 }
 
+// 後台狀態標籤：已歇業與已刪除不在前台顯示
+const GYM_STATUS_BADGES: Record<string, { label: string; color: string }> = {
+  closed: { label: '已歇業', color: SEMANTIC_COLORS.error },
+  suspended: { label: '暫停開放', color: SEMANTIC_COLORS.warning },
+  unverified: { label: '待確認', color: SEMANTIC_COLORS.textMuted },
+}
+
+function GymStatusBadge({ gym }: { gym: AdminGym }) {
+  const badge = gym.deleted_at
+    ? { label: '已刪除', color: SEMANTIC_COLORS.error }
+    : GYM_STATUS_BADGES[gym.status]
+  if (!badge) return null
+  return (
+    <View style={[styles.statusPill, { borderColor: badge.color }]}>
+      <Text variant="caption" style={{ color: badge.color }}>
+        {badge.label}
+      </Text>
+    </View>
+  )
+}
+
 function GymCard({
   gym,
   deleting,
+  restoring,
   onDelete,
+  onRestore,
   onEdit,
 }: {
   gym: AdminGym
   deleting: boolean
+  restoring: boolean
   onDelete: (gym: AdminGym) => void
+  onRestore: (gym: AdminGym) => void
   onEdit: (gym: AdminGym) => void
 }) {
   return (
@@ -492,6 +539,7 @@ function GymCard({
                 </Text>
               </View>
             ) : null}
+            <GymStatusBadge gym={gym} />
           </View>
           <Text variant="caption" color="textSubtle" numberOfLines={1}>
             {gym.address || gym.slug}
@@ -539,16 +587,29 @@ function GymCard({
             網站
           </Button>
         ) : null}
-        <Button
-          variant="destructive"
-          size="sm"
-          leftIcon={Trash2}
-          loading={deleting}
-          disabled={deleting}
-          onPress={() => onDelete(gym)}
-        >
-          刪除
-        </Button>
+        {gym.deleted_at ? (
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={RotateCcw}
+            loading={restoring}
+            disabled={restoring}
+            onPress={() => onRestore(gym)}
+          >
+            復原
+          </Button>
+        ) : (
+          <Button
+            variant="destructive"
+            size="sm"
+            leftIcon={Trash2}
+            loading={deleting}
+            disabled={deleting}
+            onPress={() => onDelete(gym)}
+          >
+            刪除
+          </Button>
+        )}
       </View>
     </View>
   )
@@ -953,6 +1014,12 @@ const styles = StyleSheet.create({
   },
   featuredText: {
     color: '#A16207',
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   metaRows: {
     gap: 8,

@@ -1,0 +1,9 @@
+# 原始下載檔與抓取網頁：用 scripts/ 重新取得，不進 repo（公開 repo、檔案大、第三方內容）
+raw/
+*/raw/
+# 個別醫事人員姓名，不公開
+**/practitioner*
+__pycache__/
+*.pyc
+# 無開放授權的第三方資料與各輪備份：僅本機內部參照
+internal/

@@ -695,8 +695,10 @@ CREATE TABLE IF NOT EXISTS gyms (
   review_count INTEGER DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
-, district TEXT);
+, district TEXT, status TEXT NOT NULL DEFAULT 'active'
+  CHECK (status IN ('active', 'closed', 'suspended', 'unverified')), closed_at TEXT, status_note TEXT, status_checked_at TEXT, deleted_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_gyms_district ON gyms(district);
+CREATE INDEX IF NOT EXISTS idx_gyms_visibility ON gyms(deleted_at, status);
 
 CREATE TABLE IF NOT EXISTS hook_execution (
   id TEXT PRIMARY KEY,

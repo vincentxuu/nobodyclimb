@@ -12,6 +12,7 @@ import {
 } from '../domain/personalization'
 import { createProvider } from '../orchestrators/ai-graph/providers'
 import type { ProviderName as LegacyProviderName } from '../orchestrators/ai-graph/providers/types'
+import { isOtherUsersRecordQuery, OTHER_USERS_RECORD_MESSAGE } from '../tools/parse-query'
 import { runAgentLoop } from './agent-loop'
 import { KVAgentCache } from './cache'
 import { classifyQuery, GREETING_RESPONSE, SYSTEM_RESPONSE } from './classifier'
@@ -238,6 +239,18 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   if (category === 'system') {
     return {
       answer: SYSTEM_RESPONSE,
+      sources: [],
+      totalTokens: 0,
+      turnCount: 0,
+      toolCallCount: 0,
+      perModelStats: [],
+    }
+  }
+
+  // 0.2 問其他使用者的完攀紀錄：隱私資料，與 pipeline 回同一則固定訊息
+  if (isOtherUsersRecordQuery(query)) {
+    return {
+      answer: OTHER_USERS_RECORD_MESSAGE,
       sources: [],
       totalTokens: 0,
       turnCount: 0,
