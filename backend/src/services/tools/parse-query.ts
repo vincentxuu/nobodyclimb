@@ -28,6 +28,25 @@ const CROSS_CRAG_STAT_PATTERN = /幾條|多少|數量|統計|最多|最少|排�
 const GRADE_DISTRIBUTION_PATTERN = /各難度|難度分佈|難度分布|每個難度/
 
 /** 推薦/類似意圖偵測 */
+/**
+ * 問「其他使用者」的個人完攀紀錄（隱私資料，只能查自己的）。
+ * 熱門、人氣、最多人爬這類彙總問題不算，交給一般路徑回答。
+ */
+const OTHER_USERS_PATTERN = /(其他|別的|其它)(使用者|用戶|會員|岩友|人)|別人|他人/
+const OTHER_USERS_RECORD_PATTERN = /(完攀|爬過|爬了|攀了|送了|紀錄|記錄|爬哪些|爬了哪些)/
+const AGGREGATE_PATTERN = /熱門|人氣|最多人|最常|推薦|排行|排名/
+
+export function isOtherUsersRecordQuery(query: string): boolean {
+  return (
+    OTHER_USERS_PATTERN.test(query) &&
+    OTHER_USERS_RECORD_PATTERN.test(query) &&
+    !AGGREGATE_PATTERN.test(query)
+  )
+}
+
+export const OTHER_USERS_RECORD_MESSAGE =
+  '完攀紀錄屬於個人資料，我只能查你自己的紀錄，沒辦法查看其他使用者爬過哪些路線。想找大家常爬的路線，可以問我某個岩場的熱門路線。'
+
 export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下一條|下一個|suggest/i
 
 /**
