@@ -1,0 +1,14 @@
+category,name,field,new_value,reason,source_url
+crag_life,國光客運 1811／1812（台北直達龍洞）,notes,R2 查證：1812 於 2022-07-01、1811 於 2022-10-20 停駛（非 2020）；現行改搭基隆客運 791 或台灣好行 856（大臺北公車官方頁 2026-12）,停駛年份更正,https://news.pts.org.tw/article/587839|https://ebus.gov.taipei/EBus/VsSimpleMap?routeid=0400079100&gb=1
+crag_life,龍洞南口海洋公園（四季灣）餐飲淋浴,notes,R2 查證：東北角管理處公告 2026-10-22 起因颱風災損暫停開放至另行公告；官方設施無露營,官方公告,https://www.necoast-nsa.gov.tw/News-Content.aspx?a=6&l=1&nid=2365
+crag_life,The Bivy（攀岩者旅宿／嚮導據點）,notes,R2 查證：觀光署旅宿名冊查無；官網現只列嚮導、課程、裝備租借，未提住宿（推測已不提供，未見公告）,旅宿登記與官網現況,https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Hotel-json.zip|https://thebivylongdong.com/
+crag_life,岩居 Crack House（攀岩旅宿，附抱石牆）,notes,R2 查證：觀光署旅宿名冊（2026-12-10）查無；龍洞街／和美街只有歐夫寇斯為合法民宿,旅宿登記,https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Hotel-json.zip
+crag_life,阿嬤家（無招牌民宅，可住可吃）,notes,R2 查證：觀光署旅宿名冊查無，非合法登記旅宿,旅宿登記,https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Hotel-json.zip
+learning,POGO Bouldering Gym,sentiment,warning,已歇業不應推薦,https://www.findcompany.com.tw/%E4%BA%9E%E7%AB%8B%E6%9C%89%E9%99%90%E5%85%AC%E5%8F%B8
+learning,POGO Bouldering Gym,notes,R2 查證：2023-12-17 結束營業，公司 2024-03-25 解散；原址由久淘輔大殿接手，後者也於 2025-03-31 歇業,歇業確認,https://shenlee799.com/pogo-bouldering-gym/|https://www.findcompany.com.tw/%E4%BA%9E%E7%AB%8B%E6%9C%89%E9%99%90%E5%85%AC%E5%8F%B8
+learning,久淘攀岩館,notes,R2 查證：輔大殿（新莊）2025-03-31 結束營業；宜蘭店營運中,歇業日期,https://www.gyms1.com/TW/Xinbei/208847248980591/
+learning,崩岩館 Bonus Bouldering Gym（民治教學館）,sentiment,warning,經營公司已解散,https://bunnycha.ai/company/45123816
+learning,崩岩館 Bonus Bouldering Gym（民治教學館）,notes,R2 查證：崩岩館有限公司商工登記解散、稅籍非營業中；站前店永久關閉；民治教學館址疑改為其他場地，未見正式公告,公司解散,https://bunnycha.ai/company/45123816|https://wanderlog.com/place/details/7943794/
+learning,森波攀岩場（原 The Depot City 址）,notes,R2 查證：森波 2026 年仍有課程貼文，營運中；原 Depot City 址只見第三方名錄,營運確認,https://www.gyms1.com/TW/Taichung/294194844265959/
+learning,舞岩 Rockdance 抱石攀岩館,notes,R2 查證：新址香南路 118 巷 3 號，官方 Threads 2026-10 仍發文，營運中,搬遷確認,https://www.threads.com/@rockdance.info
+learning,Camp4 達文西攀岩館（北投運動中心）,notes,R2 查證：2014 起蓋亞冒險學校承接（達文西），2018 起與艾格探險合作；現對外名 Camp 4 攀岩館－北投運動中心館，同一場地,營運方釐清,https://www.outdoor.org.tw/climbing/intro.asp|https://www.adventuretaiwan.com/camp4/
