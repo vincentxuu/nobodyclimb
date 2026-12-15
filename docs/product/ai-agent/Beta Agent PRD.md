@@ -206,6 +206,8 @@
 
 **UI 流程：筆記轉 beta**：記錄頁或路線頁的筆記旁出現「整理成 beta 分享」→ AI 把私人筆記改寫成 `story_type=beta` 草稿（去掉個人資訊）→ 使用者改後發布。`RouteStoryForm` 同時新增 `story_type` 選擇器（修 G2）。
 
+**UI 流程：拍照建 topo**（2026-12-15 加入，參考 Stōkt 的 spray wall 掃描與開源 topo-agent 的 SAM 分割＋agent 挑點）：拍一張牆面照片 → AI 分割偵測所有岩點並編號 → 使用者點選自己路線的一個點，AI 挑出同色同路線的候選點 → 使用者修正（增刪、標 start／hand／foot／finish）→ 確認後存成結構化路線 topo，可分享、可掛 M1 記錄。偵測結果是草稿、使用者確認才寫入（draft/confirm 同構）；照片上傳移除 EXIF。室內抱石與 spray wall 先行，戶外岩壁（岩點非人工色塊）不適用此流程。
+
 **UI 流程：岩況回報**
 
 | 格 | 內容 |
@@ -223,6 +225,7 @@
 | 新 tool | `crux_beta_candidates`（read） | 讀同路線 `route_stories`（story_type=beta）、公開攀登筆記、相近身形回報，回傳候選與來源；資料不足時回空，不讓 LLM 自己編 |
 | 新 tool | `draft_route_beta`（draft） | 筆記 → beta 草稿 |
 | 新 tool | `draft_condition_report`（draft） | 描述 → 岩況回報草稿 |
+| 新 tool | `draft_route_topo`（draft） | 牆面照片 → 岩點分割＋同路線候選點草稿；使用者修正確認後寫入 |
 | 新表 | `route_projects`、`crag_condition_reports`（含 status、expires_at、resolved_by、history） | |
 | 欄位 | `route_stories` 加 `crux_bolt_from`／`crux_bolt_to`、`crux_reasons`、`helpful_count` 已有 | 推測：需 migration |
 | Skill | `beta` | 觸發詞：卡關、beta、怎麼過、crux |
@@ -1003,12 +1006,13 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 | 階段 | 內容 | 理由 |
 |---|---|---|
 | P0 共用基礎 | `agent_drafts`＋confirm／discard／undo endpoint；SSE `draft`／`preview`／`safety`；`DraftCard`／`PreviewDiffCard`／`SafetyCard`（web＋mobile）；同意中心；未成年保護；分類器安全前置；output guards；resolver 修正；`manage_goals` 拆分（G6）；G5 allowed_tools；eval set 骨架；**tracing 基礎（§5.8）**；**M7 durable execution PoC（Workflows／Durable Objects，驗證 25 秒上限內多 API 呼叫的可行性）** | 所有模組都依賴；G5、G6 是現存風險；tracing 不先做，P1 失敗無從歸因；durable execution 是架構級未知，拖到 P5 才發現不可行要重做 M7 |
-| P1 | M1（含 batch endpoint、G4）、M2（含 story_type、G2）、M3（接線 G1、mobile 課表 G3）；**P1 結束做 error analysis：從 trace 分類失敗（routing／解析／確認體驗／資料品質），結論作為 M7、M11 細規格定案的門檻** | 已有資料與 endpoint，改動最小，最快驗證草稿確認的體驗；11 模組細規格在試點回饋前鎖定是已知風險（CS329Z L9、Ng fireside），error analysis 門檻讓後段模組的規格有真實失敗資料支撐，而不是推測 |
+| P1 | M1（含 batch endpoint、G4）、M2（含 story_type、G2、拍照建 topo）、M3（接線 G1、mobile 課表 G3）；**P1 結束做 error analysis：從 trace 分類失敗（routing／解析／確認體驗／資料品質），結論作為 M7、M11 細規格定案的門檻** | 已有資料與 endpoint，改動最小，最快驗證草稿確認的體驗；11 模組細規格在試點回饋前鎖定是已知風險（CS329Z L9、Ng fireside），error analysis 門檻讓後段模組的規格有真實失敗資料支撐，而不是推測 |
 | P2 | M4 a/b/e、M5 | 規則表與百科需要 PT／醫師審閱，審閱期間可平行開發 |
 | P3 | M11 | 依賴 M4、PT 執業驗證流程與法律意見 |
 | P4 | M8、M6 | 種子資料已有（60 家店、21 筆特賣）；規則引擎獨立 |
 | P5 | M7 | 依賴 M6、M8、TDX key、報案卡資料 |
-| P6 | M9、M10 | M10 的共乘與約爬需要封鎖、檢舉、未成年機制（P0 已做） |
+| P6 | M9、M10、M12 | M10 的共乘與約爬需要封鎖、檢舉、未成年機制（P0 已做）；M12 依賴同意中心（P0） |
+| P7 | 影片動作分析（§10 第 12 項） | 先 PoC 驗證姿態估計在貼牆／遮擋／dyno 場景的品質，驗證不過縮小範圍；獨立工作項，不擋其他模組 |
 
 每個 DB 變更都要同時改 `backend/src/db/schema.sql` 與 `backend/migrations/NNNN_*.sql`（不變量 4）。目前最後一號是 `0083`，歷史上出現過重複編號，新增前必須檢查。
 
@@ -1029,7 +1033,8 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 | 9 | `ascent_type` 拆欄位 | (a) 拆成 `outcome`＋`style`＋`rope_mode`＋`discipline` | 趁 M1 未寫時做 migration；舊資料缺的面向標未知，不編造；web／mobile 表單與統計同步改 |
 | 10 | 岩場／分區朝向欄位（aspect） | 加欄位，資料慢慢補 | `crags`／分區加可空 `aspect`；有資料才顯示日照列；熱門岩場先填，補齊機制與 M2 岩況回報共用 |
 | 11 | 岩館路線版本（`route_version`） | 隨第 2 項，岩館後台 PRD 再定 | 換線後舊路線標停用、不硬刪，舊紀錄仍指向舊版本 |
-| 12 | 影片動作分析 | 分階段做 | 第一階段人工標註（使用者標關鍵幀）；之後 MediaPipe 等姿態估計只當候選、使用者確認後才顯示；影片只給本人分析、不拿去訓練模型 |
+| 12 | 影片動作分析 | AI 先行（2026-12-15 修訂，取代人工標註先行） | 姿態估計（MediaPipe 等）直接做骨架疊加、重心軌跡、自動標 crux 段，數字與建議標「AI 估計」、使用者可修正（draft/confirm 哲學）；上線前先 PoC 驗證貼牆／遮擋／dyno 場景品質，驗證不過縮小範圍（不做評分）；影片只給本人分析、不拿去訓練模型。競品 Cruxie 已做 3D 重播＋五軸評分，Beta 不複製評分，先做可驗證的量測顯示 |
+| 13 | 拍照建 topo 與 3D | 三種都做、分開排（2026-12-15 加入） | (C) 2D 拍照建 topo 進 M2（P1–P2）；(A) 3D 重播分析即第 12 項（P6 後、PoC 門檻）；(B) 3D 岩館數位分身（Gaussian Splatting）歸岩館後台 PRD，成本由岩館端承擔，不進 Beta 主線 |
 
 ---
 
@@ -1047,6 +1052,8 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
   - `add-trip-planner`（M7、M6）
   - `add-learning-path`（M9）
   - `add-community-meetups`（M10）
+  - `add-climbing-psychology`（M12）
+  - `add-video-motion-analysis`（影片動作分析，PoC 先行）
 - [ ] 上列工作項各開一個 GitHub Issue 追蹤（不使用 Notion，2026-12-15 確認）
 - [ ] 聯絡 PT 與骨科醫師審閱 M4 規則表與百科初稿
 - [ ] 取得律師意見（§6.3）
