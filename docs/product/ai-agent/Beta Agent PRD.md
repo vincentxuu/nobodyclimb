@@ -1047,7 +1047,7 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
   - `add-trip-planner`（M7、M6）
   - `add-learning-path`（M9）
   - `add-community-meetups`（M10）
-- [ ] 開 Notion 卡（`notion-card` skill），之後走 notion-pipeline 轉 Issue／PR
+- [ ] 上列工作項各開一個 GitHub Issue 追蹤（不使用 Notion，2026-12-15 確認）
 - [ ] 聯絡 PT 與骨科醫師審閱 M4 規則表與百科初稿
 - [ ] 取得律師意見（§6.3）
 - [ ] P1 前訪談 8–12 位攀岩者（涵蓋岩館、戶外、受傷復健中、帶隊教練），並找一間合作岩館試點，驗證 §1 的試點上線門檻
