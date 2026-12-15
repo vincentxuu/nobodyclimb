@@ -713,9 +713,16 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | `coaching`（既有，擴充） | 訓練、練習、怎麼進步、弱點、指力 | 既有＋`suggest_training`、`tune_training_week` |
 | `injury` | 受傷、痛、腫、麻 | `map_symptoms_to_flags`、`injury_kb_lookup`、`draft_visit_summary`、`draft_training_restriction` |
 | `trip` | 出攀、行程、週末去、交通、露營 | `trip_planner` |
-| `gear` | 裝備、繩子、岩鞋、換底、快扣、特賣 | M8 tools |
-| `learn` | 先鋒、確保證、轉戶外、課程、教練證 | M9 tools |
-| `community` | 約爬、找夥伴、共乘、比賽 | M10 tools |
+| `gear` | 裝備、繩子、岩鞋、換底、快扣、特賣 | `gear_status`、`find_gear_shops`、`gear_sales_calendar`、`draft_gear_from_tag`、`draft_gear_event` |
+| `learn` | 先鋒、確保證、轉戶外、課程、教練證 | `suggest_next_step`、`list_courses`、`search_routes` |
+| `community` | 約爬、找夥伴、共乘、比賽 | `draft_partner_post`、`list_events` |
+
+**Routing 與 context 規格**（CS329Z L2 context rot、L6 design patterns）：
+
+- 觸發詞只是初版，關鍵字比對脆弱（「今天爬」沒寫記錄意圖、「紅點」是路線名的一部分、「痛」在安全前置與 injury skill 重複）。P1 用真實輸入（試點日誌＋訪談語料）量 routing 命中率與誤觸發率，再決定要不要上 embedding 或分類器 routing；量測前不宣稱觸發詞可用。
+- Skill body 注入有 token 預算：每個 skill body 上限（推測 1,500 token，P0 定案）與每輪 context 組成（system＋skill body＋記憶＋歷史）寫進規格，超限截斷策略明文規定，不讓 skill 膨脹吃掉對話空間。
+- 「沒有命中任何 skill 只載入安全預設集合」是 fail-closed，正確；但要量 fallback 率，fallback 過高代表 routing 失效，不是使用者問題。
+- Sub-agent（`trip_planner`、`coaching`、`recommend`）走 Agent-as-a-Tool 時，介面規格（輸入 schema、輸出 schema、失敗回傳、步數與成本上限）逐一寫明；多 agent 協調失敗是已知主要失敗類別，介面不清會把錯誤藏在交界處。
 
 ### 5.4 分類器與安全前置
 
@@ -785,6 +792,13 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 
 **不進記憶**：傷況、疼痛、復健、心理、位置。這些放在需同意的正式資料表，agent 只在同意範圍內讀取。AI 記憶頁（`/profile/ai-memory`）目前只能看與刪，要加「修正」。
 
+**Memory write policy**（CS329Z L7）：記憶的難處在寫入與維護，不在儲存。
+
+- 衝突處理：新舊事實衝突時（例：`preferred_transport` 先說開車、後說大眾運輸）以較新者為準並保留變更紀錄；使用者在 AI 記憶頁手動修正的值優先於自動抽取，抽取不得覆寫手動值。
+- 單一事實來源：同一事實只存一處。`goals` 記憶與 `user_goals` 表二選一（建議以表為準，記憶只存指向）；`body_dimensions` 與 profile 欄位同理，避免兩處不一致時 agent 讀到舊值。
+- 過敏（`dietary_preference`）是安全相關事實，靠自動抽取有漏抽風險：M6 補給清單顯示過敏原時，記憶裡的過敏只作提醒加註，不作「不含」判定依據（與 §4.0「未知≠確認沒有」一致）；抽取到過敏陳述時在確認卡上讓使用者核對後才寫入。
+- 記憶抽取只抽使用者自己的陳述（§5.4.1），且每筆記憶保留來源訊息連結，供使用者查證與刪除。
+
 ### 5.8 Eval 與成本
 
 - **每模組一張 eval 卡**，五個欄位：task（做什麼）、environment（輸入從哪來）、verifier（怎麼判對錯）、protocol（跑幾次、pass^k 或 pass@k、成本上限）、盲區（這張卡量不到什麼）。分數＝模型＋harness＋protocol＋verifier，缺一不可讀；只有情境清單、沒有 protocol 的 eval 不算數。能用程式檢查的先用程式（數字一致性、授權矩陣、規則引擎單測），LLM judge 只補開放輸出，並量 position／verbosity／self bias、人評抽查校準。成本（token、延遲、配額）是分數的一部分，每模組報告。
@@ -800,6 +814,10 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 - 數字一致性：進度、回顧、結果卡回答裡的數字必須等於 DB 計算值，不一致即失敗。
 - M9 學習問答：約 50 題新手常見問題（先鋒、確保、轉戶外、課程、證照），檢查答案正確且附出處；題目由人寫，不讓 AI 出題。
 - 授權測試矩陣：每個新 endpoint 都測「本人／其他登入使用者／匿名」三種身分（防 BOLA）。D1 沒有 RLS，擁有權只能在 API 層檢查，所以這組測試是必要的，不是選配。
+- **Tracing／observability**（CS329Z L5）：每輪 agent 執行記錄完整 trace（routing 命中、載入的 skill 與 tools、每步 tool call 與回傳摘要、draft 產生／確認／捨棄、guard 命中、token 與延遲）。沒有 trace，P1 失敗無法歸因是 routing、context、tool 還是模型問題，eval 也無從建。Trace 儲存遵守 §6 敏感資料規則：不存傷況原句全文，遮蔽後保存。
+- **失敗資料回流**（CS329Z L11）：discard 的 draft、確認前被大幅修改的欄位（diff）、routing fallback、guard 誤擋，都是免費的標註資料。定期（推測每月）從 trace 抽樣，經人工檢查後補進 eval set 與 routing 語料；不回流，eval set 會跟真實失敗脫節。
+- **M2 檢索評測與語料清理**（CS329Z L3、L10、L11）：`crux_beta_candidates` 上線前建檢索評測集（查詢→應回傳的 beta 條目，人工標註），量 recall 與「無來源回空」的正確率——編造 beta 比回空更糟。既有 story 全為 `other` 的髒語料先做分類清理計畫（人工抽樣＋模型預分類＋人工複核），清理完成前 M2 只讀 `story_type=beta` 的新資料。
+- **Proactive 規格**（CS329Z L16）：主動提醒（岩況變化、裝備汰換到期、特賣、訓練日）逐項寫明 trigger（什麼事件觸發）、排序（多個提醒同時出現誰先）、頻率上限、dismiss 學習（使用者關掉後多久不再推同類）。主動推送的錯誤成本由使用者承擔，規格不清就不要推。
 
 ---
 
@@ -956,8 +974,8 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 
 | 階段 | 內容 | 理由 |
 |---|---|---|
-| P0 共用基礎 | `agent_drafts`＋confirm／discard／undo endpoint；SSE `draft`／`preview`／`safety`；`DraftCard`／`PreviewDiffCard`／`SafetyCard`（web＋mobile）；同意中心；未成年保護；分類器安全前置；output guards；resolver 修正；`manage_goals` 拆分（G6）；G5 allowed_tools；eval set 骨架 | 所有模組都依賴；G5、G6 是現存風險 |
-| P1 | M1（含 batch endpoint、G4）、M2（含 story_type、G2）、M3（接線 G1、mobile 課表 G3） | 已有資料與 endpoint，改動最小，最快驗證草稿確認的體驗 |
+| P0 共用基礎 | `agent_drafts`＋confirm／discard／undo endpoint；SSE `draft`／`preview`／`safety`；`DraftCard`／`PreviewDiffCard`／`SafetyCard`（web＋mobile）；同意中心；未成年保護；分類器安全前置；output guards；resolver 修正；`manage_goals` 拆分（G6）；G5 allowed_tools；eval set 骨架；**tracing 基礎（§5.8）**；**M7 durable execution PoC（Workflows／Durable Objects，驗證 25 秒上限內多 API 呼叫的可行性）** | 所有模組都依賴；G5、G6 是現存風險；tracing 不先做，P1 失敗無從歸因；durable execution 是架構級未知，拖到 P5 才發現不可行要重做 M7 |
+| P1 | M1（含 batch endpoint、G4）、M2（含 story_type、G2）、M3（接線 G1、mobile 課表 G3）；**P1 結束做 error analysis：從 trace 分類失敗（routing／解析／確認體驗／資料品質），結論作為 M7、M11 細規格定案的門檻** | 已有資料與 endpoint，改動最小，最快驗證草稿確認的體驗；11 模組細規格在試點回饋前鎖定是已知風險（CS329Z L9、Ng fireside），error analysis 門檻讓後段模組的規格有真實失敗資料支撐，而不是推測 |
 | P2 | M4 a/b/e、M5 | 規則表與百科需要 PT／醫師審閱，審閱期間可平行開發 |
 | P3 | M11 | 依賴 M4、PT 執業驗證流程與法律意見 |
 | P4 | M8、M6 | 種子資料已有（60 家店、21 筆特賣）；規則引擎獨立 |
