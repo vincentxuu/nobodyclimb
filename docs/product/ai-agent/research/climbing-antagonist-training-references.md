@@ -1,6 +1,6 @@
 # 攀岩拮抗訓練與傷病教育：完整研究整理（供 nobodyclimb Beta M3 訓練／M4 受傷分流）
 
-日期：2026-12-16（查證日；價格、訂閱、stars、訂閱數均為當日公開頁面快照，會變動）
+日期：2026-12-16（查證日；價格、訂閱、stars、訂閱數均為當日公開頁面快照，會變動）。同日晚間依獨立檢核報告修訂：更正 Quarmby 組別方向、每日小功課證據標示、紅旗分級與台灣危機資源、補遺漏競品／論文／書籍／媒體來源、絕對化宣稱降級。
 用途：Beta M3 訓練推薦、M4 紅旗分流的內容依據、競品對照、開源借用評估與引用來源庫。
 安全邊界（與 PRD 一致）：**不診斷、不給個人化治療處方**；安全內容由規則引擎與硬約束把關，不由 LLM 判斷；所有劑量與紅旗條目上線前須經 PT／醫師逐項審核（PRD 既有 gate），法律意見（醫材屬性、物理治療師法、個資）另行取得。本文件是研究整理，不是醫療建議。
 
@@ -21,12 +21,12 @@
 ### 0.1 結論先行（給 Beta 的七個判斷）
 
 1. **拮抗訓練是合理體能組成，不是已證實的防傷保證。** 唯一直接支持「補充力量訓練預防肩／肘傷害」的證據來自 Quarmby 2023 系統回顧中同一學生攀岩者世代的兩份 RCT 報告（84 名 18–19 歲男性）；不能外推到手指傷害，也不能寫成因果保證。Beta 文案上限：「教練與臨床文獻普遍建議；可能保護肩肘；證據有限。」
-2. **市場共識劑量**：每週 2 次短課（Lattice／Hörst）或每週 1 次預防課（Hooper，有肩肘問題者 2 次）；3 組 × 8–12 下、中等強度、留 2–3 下餘裕（RIR）；涵蓋推（胸／三頭）、旋轉肌群／肩胛、手指／手腕伸肌。放在攀岩日之後或隔天，不佔休息日（Lattice 慣例）。
-3. **沒有任何攀岩 App 做疼痛監測或紅旗分流。** 這是 M4 的真空缺，也是信任門檻：Beta 必須自己建立教育與轉介文案，不能抄競品。非攀岩標竿（Physitrack 疼痛回報警示、Hinge／Kaia 禁忌清單前置）是格式來源，不是內容來源。
+2. **市場共識劑量**：每週 2 次短課（Lattice／Hörst）或每週 1 次預防課（Hooper Ep.72 原文：每週 1 次、問題顯著者 2 次；「肩肘」為對原文的具體化詮釋，非逐字引用）；3 組 × 8–12 下、中等強度（Lattice 原文）；涵蓋推（胸／三頭）、旋轉肌群／肩胛、手指／手腕伸肌。放在攀岩日之後或隔天，不佔休息日（Lattice 慣例）。**注意**：「留 2–3 RIR」「約 20 分鐘」「3×12 輕鬆兩次後進階」在 Lattice 拮抗原文中不存在，屬 Beta 自訂／二手轉述的操作化規則，引用時須標明非 Lattice 原文（§2.1、§4）。
+3. **已盤點的攀岩 App 中未查到疼痛監測或紅旗分流功能**（盤點範圍見 §2，付費牆後功能多數未實際訂閱開啟，故為「未查到」而非「不存在」的絕對宣稱）。這仍是 M4 的明顯空缺與信任門檻：Beta 必須自己建立教育與轉介文案，不能抄競品。非攀岩標竿（Physitrack 疼痛回報警示、Hinge／Kaia 禁忌清單前置）是格式來源，不是內容來源。
 4. **付費牆慣例**：拮抗／暖身／傷病教育免費；付費賣個人化、排程、分析、教練。安全內容不應鎖付費牆——這同時是倫理與轉換設計。
 5. **引用標示是差異化機會**：只有 Hooper's Beta 系統性附 DOI／PMID 引用清單；多數競品靠教練權威。Beta 每條推薦附來源＋證據強度標籤，是可查證的信任機制。
 6. **邊界不可抄**：Hooper、Climbing Doctor 因具 PT 執照可做「選傷害→復健處方」；Beta M4 只能借教育結構、篩檢閘門與轉介文案，不可複製診斷式流程。
-7. **繁中內容缺口即機會**：台灣目前只有 Vagy《攀岩抱石防傷與復健》繁中譯本（旗標科技，2024）填補傷病端；未查到台灣原創攀岩訓練／拮抗／攀岩醫學專書，也未查到台灣岩館有疼痛監測或紅旗機制。Beta 的繁中主張必須回溯外文一手來源並標明。
+7. **繁中內容缺口即機會**：本次盤點中，台灣傷病端繁中專書以 Vagy《攀岩抱石防傷與復健》譯本（旗標科技，2024）為代表；未查到台灣原創攀岩訓練／拮抗／攀岩醫學專書，在抽樣查證的台灣岩館公開資訊中也未查到疼痛監測或紅旗機制（抽樣限定見 §2.3）。Beta 的繁中主張必須回溯外文一手來源並標明。
 
 ### 0.2 範圍與限制
 
@@ -45,6 +45,8 @@
 | 手肘是攀岩「第四常見」傷害 | 排序依資料來源而異：專科中心系列手指＞肩＞手＞前臂／肘；自報調查手指＞肩＞肘。百分比不可直接比較 | §5.7、§6.10 |
 | Vagy 中譯本三民書局 2023（早期筆記） | **旗標科技 2024-11-27**，萬明岳譯、李恆儒審閱，ISBN 9789863128137 | §7.3 |
 | Eva López《Entrenamiento para escalada》／Tyler Nelson 專書／Perry《Climb》 | 均查無此書：前者是 Hörst 西譯本（譯者 Eva Martos Jiménez）；Eva López 是《One Move Too Many》西譯者；Tyler Nelson 無正式專書；Perry《Climb》查無對應訓練書 | §7.4 |
+| Quarmby 2023 訓練組肩傷害 3.2 vs 0.5（完整版初稿 §5.1） | **組別方向寫反**：原文為對照組肩 3.2 vs 訓練組 0.5、肘對照組 1.8 vs 訓練組 0.5（每 1,000 次暴露）；暖身措辭一併更正（4 項研究測過、未顯示保護效果） | §5.1 |
+| 「沒有任何攀岩 App 做疼痛監測」等絕對化宣稱 | 降級為「已盤點 App 中未查到」；台灣岩館結論加抽樣限定 | §0.1、§2.3、§2.5 |
 
 ## 1. 問題機制（初版保留，措辭校準）
 
@@ -61,10 +63,10 @@
 
 | 競品（形式／取得） | 定位 | 拮抗／傷病功能 | 劑量呈現 | 引用／證據標示 | 付費模式（2026-12 快照） | 可借鑑／不可借鑑 |
 |---|---|---|---|---|---|---|
-| **Lattice Training** App＋教練平台；iOS [App Store](https://apps.apple.com/gb/app/lattice-training-for-climbing/id1607997399)、Android、網頁 [latticetraining.com](https://latticetraining.com/climbing-training-plans) | 數據驅動個人化訓練：LatticePlan 演算法課表＋真人教練方案；自稱 52,000+ 受教練選手、39,000+ 評估數據（廠商宣稱） | 拮抗為課表組成；官方明言通常不收受傷中攀岩者（可繞開下肢傷或配合 PT 許可）——即傷病被排除在產品外 | 處方型：每週 2 次短課、攀岩後、3×8–12、中等強度、留 2–3 RIR、約 20 分鐘；四槽位（上斜方／肩推、三頭／胸、旋轉肌 IYT／外旋、前臂伸肌）；3×12 輕鬆完成兩次後進階 | 教練經驗＋自家數據庫；公開內容少逐條論文引用 | LatticePlan £22.99/月或 US$29.99/月、US$149.99/年；教練方案 £150/12 週起 | 借：劑量卡格式、測驗→分級→處方、RIR 語言。不可借：把受傷者排除的做法（Beta M4 正要接住這群人）；數據宣稱不可未經查證引用 |
+| **Lattice Training** App＋教練平台；iOS [App Store](https://apps.apple.com/gb/app/lattice-training-for-climbing/id1607997399)、Android、網頁 [latticetraining.com](https://latticetraining.com/climbing-training-plans) | 數據驅動個人化訓練：LatticePlan 演算法課表＋真人教練方案；自稱 52,000+ 受教練選手、39,000+ 評估數據（廠商宣稱） | 拮抗為課表組成；官方明言通常不收受傷中攀岩者（可繞開下肢傷或配合 PT 許可）——即傷病被排除在產品外 | 處方型：每週 2 次短課、攀岩後、3×8–12、中等強度、四槽位（上斜方／肩推、三頭／胸、旋轉肌 IYT／外旋、前臂伸肌）——以上為 Lattice 拮抗原文；「留 2–3 RIR、約 20 分鐘、3×12 輕鬆兩次後進階」原文不存在，屬 Beta 自訂操作化（二手轉述），不得掛 Lattice 名義 | 教練經驗＋自家數據庫；公開內容少逐條論文引用 | LatticePlan £22.99/月或 US$29.99/月、US$149.99/年；教練方案 £150/12 週起 | 借：劑量卡格式、測驗→分級→處方、RIR 語言。不可借：把受傷者排除的做法（Beta M4 正要接住這群人）；數據宣稱不可未經查證引用 |
 | **Crimpd** App；iOS／Android [Google Play](https://play.google.com/store/apps/details?id=com.crimpd.ui&ref=apkbog.com)、[定價頁](https://www.crimpd.com/pricing/) | 自我教練者的 workout 圖書館（Lattice 教練 Tom Randall、Ollie Torr 設計） | 有拮抗／體能 workout 分類；無傷病分流或疼痛監測（未查證有） | 跟練計時器＋logbook：選 workout→計時執行→記錄回饋；劑量以組次／時間呈現 | 教練權威；逐 workout 來源標示未查證 | 免費 75+ workouts；Crimpd+ 官網 US$4.99/月（年繳） vs 美國 App Store US$12.99/月、US$59.99/年 | 借：免費層慷慨、計時跟練＋記錄閉環。不可借：無安全閘門的純圖書館模式 |
 | **Hangtime** App；iOS [App Store](https://apps.apple.com/gm/app/hangtime-hangboard-training/id1631706818)、Android [Google Play](https://play.google.com/store/apps/details?id=nl.stevie.ray.hangtime&hl=en_GB) | 指力板訓練計時＋藍牙力量感測（Tindeq 等） | 無拮抗／傷病內容（未查證有） | 協議計時器＋即時力量曲線；免費每週限 1 次 workout | 無引用標示 | Premium US$1.99/月、US$17.99/年 | 借：力量數據呈現、協議狀態機。不可借：只練屈肌、無平衡提醒的產品敘事 |
-| **Hooper's Beta** 網站＋YouTube（§8.2）；[肩部 circuit](https://www.hoopersbeta.com/library/home-shoulder-circuit-long-version)、[外旋 25 級](https://www.hoopersbeta.com/library/external-rotator-levels-1-25) | PT Jason Hooper 主導的免費傷病復健圖書館＋付費 Recovery Blueprints | 最完整的拮抗／傷病教育：逐病理長文、自我評估工具、分級復健處方 | 復健處方型：每週 1 次預防課（肩／核心／腿／前臂四站循環 2–3 輪；有肩肘問題每週 2 次）；外旋進階 1–25 級（等長→側躺→彈力帶→雙側外旋＋肩胛後收→W's→90° 外展外旋→face pull） | **業界標竿**：附 DOI／PMID 引用清單；但時間表屬臨床經驗值 | 教育免費；Recovery Blueprint 現行官方價未查證 | 借：引用清單、進階階梯、自我評估結構。不可借：診斷式「選傷害→處方」（執照邊界） |
+| **Hooper's Beta** 網站＋YouTube（§8.2）；[肩部 circuit](https://www.hoopersbeta.com/library/home-shoulder-circuit-long-version)、[外旋 25 級](https://www.hoopersbeta.com/library/external-rotator-levels-1-25) | PT Jason Hooper 主導的免費傷病復健圖書館＋付費 Recovery Blueprints | 最完整的拮抗／傷病教育：逐病理長文、自我評估工具、分級復健處方 | 復健處方型：每週 1 次預防課（[Ep.72 原文](https://www.hoopersbeta.com/library/one-routine-once-a-week-climbing-training)：once a week、問題顯著者 twice a week；肩／核心／腿／前臂四站循環 2–3 輪）；外旋進階 1–25 級（等長→側躺→彈力帶→雙側外旋＋肩胛後收→W's→90° 外展外旋→face pull） | **業界標竿**：附 DOI／PMID 引用清單；但時間表屬臨床經驗值 | 教育免費；Recovery Blueprint 現行官方價未查證 | 借：引用清單、進階階梯、自我評估結構。不可借：診斷式「選傷害→處方」（執照邊界） |
 | **The Climbing Doctor（Vagy）** 網站＋書＋課程；[書籍頁](https://www.trainingbeta.com/climb-injury-free-book/)、[PT 課程](https://theclimbingdoctor.com/product/coned/) | PT 品牌：書、Rock Rehab 影片／protocol、教練與 PT 繼續教育 | Rock Rehab Pyramid 四階段；每日預防計畫含拮抗強化；10 種常見傷 protocol | 階段處方型：降載→活動度→力量→動作，每階段給動作與時程（如旋轉肌嚴重版休息 14 天、第 3–6 週低位內外旋 3×10 每日、第 9–12 週回硬攀） | 臨床經驗＋研究整合；「Proven」為行銷用語 | 書 US$34.95；影片 US$19.99；PT 課程 US$900（2027 cohort） | 借：金字塔階段語言、預防計畫結構。不可借：個人化 protocol 輸出；書內劑量／引用格式未逐頁查證 |
 | **MyClimb** App；[CBJ 介紹](https://climbingbusinessjournal.com/myclimb-the-climbing-training-app/)（贊助文） | 綜合型：訓練＋記錄＋社群／找繩伴，岩館聯賽與定線管理 | 宣稱有 injury prevention and mobility exercises、off-wall hangboard/fitness；拮抗專區未查證 | 計畫型：職業選手設計的 training plans，牆上／牆外分列 | 選手權威；無證據標示查證 | 現行訂閱價未查證 | 借：岩館 B2B＋社群綁定。不可借：贊助文宣當功能證據 |
 | **KAYA** App；iOS [App Store](https://apps.apple.com/us/app/kaya-the-climbers-app/id1481413749)、Android | 路線指南＋beta 影片＋記錄＋社群；Pro 含 GPS、離線 topo、training tools | 訓練為附屬工具；無拮抗／傷病教育查證 | 記錄型為主 | 無 | KAYA Pro US$9.99/月、US$59.99/年 | 借：指南＋記錄的留存設計。與 M3/M4 直接相關性低 |
@@ -74,6 +76,12 @@
 | **Vertical-Life／27 Crags／The Topo** | 指南／記錄／岩館 B2B 平台 | 無拮抗／傷病查證 | — | 無 | Vertical-Life B2B 價、27 Crags 現行官方價未查證 | 列入地圖；B2B 定價不可推估 |
 | **Climbl**（新興 AI 教練）[climbl.app](https://climbl.app/en) | logbook 分析→弱點→計畫；含 Back after a break／Back from injury 計畫 | 明言傷後計畫須「醫療專業人員許可後」執行，疼痛判準 ≤2/10、隔天早上不加重 | 計畫型：12 節／6 週傷後回歸 | 教練審核宣稱；證據標示未查證 | 價格頁面片段未完整查證 | 借：許可閘門＋疼痛判準寫在產品文案裡。注意：≤2/10 是其產品規則，非研究閾值 |
 | **Climbah**（新興 AI 教練）iOS [App Store](https://apps.apple.com/st/app/climbah-bouldering-climb-ai/id6755648466) | AI 個人化計畫，宣稱 injury-aware programming（追蹤滑車／肘／肩／腕等並調整強度） | 行銷宣稱層級；調整邏輯與安全邊界未查證 | 計畫型 | 無查證 | Pro 訂閱（金額依地區） | 借：市場正在往「傷病感知」移動的訊號。不可借：未查證的 AI 調整宣稱——Beta 必須用規則引擎＋可稽核邏輯區隔 |
+| **TopLogger**（室內記錄 B2B）[官網](https://www.toplogger.nl/)、iOS [App Store](https://apps.apple.com/us/app/toplogger/id1289479862)、Android [Google Play](https://play.google.com/store/apps/details?id=nu.toplogger.app&pcampaignid=web_share) | 岩館互動地圖、定線管理、比賽、會員排名與留存；官方稱合作 200+ 岩館；攀岩者記錄 attempts／ascents、等級進展 | 未見拮抗、疼痛監測或紅旗（公開頁未提及） | 路線完成／嘗試次數／等級／到訪頻率，非訓練劑量 | 定線員建立路線、grade consensus；無學術引用 | 攀岩者免費；岩館免費試用（限 35 users）、完整方案 €75/月（年繳／月繳對應未確認） | 借：地圖式一鍵記錄＋岩館回饋閉環。不可借：排名競賽導向與健康監測衝突 |
+| **MoonBoard** App [官網](https://moonclimbing.com/what-is-moonboard)、iOS [App Store](https://apps.apple.com/us/app/moon-board/id6446842142?platform=watch) | 標準化 LED 訓練板：benchmark 問題、logbook、全球排名；官方稱 100,000+ 用戶、221,000+ 問題 | 未見拮抗、疼痛監測或紅旗 | 問題等級／setup／角度（25°／40°）／完成記錄，無組次劑量 | Benchmark 由 moderators 策展 | 免費下載；IAP：Unlock Home Wall US$39.99、Commercial US$79.99、Gym Plan US$100–200/年 | 借：benchmark 策展與標準化可比性。不可借：極限問題＋排名、無負荷護欄 |
+| **Kilter Board** App [官方 support](https://kilterboard.io/support)、iOS [App Store](https://apps.apple.com/bf/app/kilter-board-climbing-app/id6755110303)、Android [Google Play](https://play.google.com/store/apps/details?id=com.kiltergrips.kilter_board_app&hl=en-us&gl=us) | 可調角度 LED 板：瀏覽抱石、Bluetooth 亮燈、記錄 attempts／ascents（2026-03 舊 App 下架，現為自營新 App，舊 logbook 需 claim 匯入） | 未見拮抗、疼痛監測或紅旗 | 問題／角度／等級／歷史記錄 | Verified Climb 標記；等級為使用者提交加權共識 | 免費；本次未見 IAP | 借：共識等級＋verified 信任設計。不可借：第三方營運致 logbook 遺失——資料可攜須自持 |
+| **Tension Board 2** App [官方](https://tensionclimbing.com/blogs/blog/tension-board-2-built-for-progression)、iOS [App Store](https://apps.apple.com/us/app/tension-board-2/id1488028660) | 標準化板（mirror／spray layout）：搜尋／自創抱石、logbook、beta 影片、LED 控制 | 未見拮抗、疼痛監測或紅旗 | 問題／角度（同題不同角度不同等級）／完成記錄 | FA 資訊、完成人數、星級、beta 影片 | 免費；本次未見 IAP | 借：mirror layout 左右平衡、角度—等級對應。不可借：beta 影片外連穩定性 |
+| **Mountain Project** [官網](https://www.mountainproject.com)、iOS [App Store](https://apps.apple.com/us/app/mountain-project/id452308783)、Android [Google Play](https://play.google.com/store/apps/details?id=com.mountainproject.android) | 戶外路線資料庫（onX 旗下）：路線／區域、ticks、to-do、星級等級 | 未見拮抗／傷病；路線頁有 protection／危險等級（PG13 等）社群安全資訊，非紅旗系統 | 路線等級／星級／pitches／tick 風格 | 社群貢獻署名、FA、評分評論；無學術引用 | 免費無廣告；未見 IAP（同集團 onX Backcountry 付費非本產品） | 借：tick／to-do 與路線安全欄位。不可借：社群資料無審核，不可當安全依據 |
+| **C4HP / Camp4 Human Performance**（Tyler Nelson, DC）[Rehab](https://www.camp4humanperformance.com/rehab)、[About](https://www.camp4humanperformance.com/about)、[研究文章例](https://www.camp4humanperformance.com/research/tendon-fatigue-climbers-fdp-fds) | 傷病復健＋訓練平台：遠端／實體 rehab 諮詢、教練計畫、線上課程（手指／腕／肌腱） | **核心即傷病**：上肢攀岩傷害專長；自導計畫明示「非復健計畫、受傷請諮詢」的轉介邊界；無 App 式疼痛監測／自動紅旗（真人諮詢模式） | 文章／課程給具體劑量（組數、%1RM、等長秒數、漸進 5–10%/週、晨僵監測） | 研究文章附 References 與 DOI | 自導 12 週計畫 US$125、教練＋影片回顧 US$699、教練訂閱 US$200/月起、課程錄影 US$100–300；rehab 諮詢價未查證 | 借：劑量＋引用＋邊界標示。不可借：真人諮詢不可產品化為自動診斷 |
 
 ### 2.2 線上教練平台與媒體型競品
 
@@ -81,6 +89,7 @@
 |---|---|---|---|---|---|---|
 | **TrainingBeta** 網站＋Podcast＋訂閱計畫；[抱石計畫](https://www.trainingbeta.com/bouldering-training/)、[路線計畫](https://www.trainingbeta.com/route-climbing-training-program/)、[教練](https://www.trainingbeta.com/Matt/) | 教練計畫訂閱＋長訪談媒體；Vagy 書與 protocol 的通路之一 | 計畫含肩穩定／核心；傷病教育靠 Podcast 專家訪談（Vagy、Eva López） | 6 週循環（力量／爆發／耐力／指力）＋1 週休息；每週 3 workouts、影片示範、logbook | 專家訪談共識；近期集數附「一般教育、受傷先諮詢醫療人員」註記 | 計畫 US$15–18/月；一對一教練 US$300/月起 | 借：循環＋休息週的排程語言、訪談註記格式。不可借：把訪談劑量當處方 |
 | **Power Company Climbing**；[FAQ／定價](https://www.powercompanyclimbing.com/faqs)、[Proven Plans](https://www.powercompanyclimbing.com/proven-plans)、[Custom](https://www.powercompanyclimbing.com/custom) | 教練團隊：Proven Plans（模板）、Custom Plans、Podcast | 傷病集訪談 PT；訓練哲學強調累積壓力、睡眠營養、願意休息 | 計畫在 App 內即時逐週推進；**不可暫停**（real-time progression） | 教練哲學＋PT 嘉賓 | Ebook US$15–35；Proven／Trip Prep US$100–275；Custom 6 週 US$350、12 週 US$600 | 借：負荷哲學文案。**不可借：「不能暫停」是反模式**——Beta 必須把降載／停止做成一級功能 |
+| **Climb Strong**（Steve Bechtel 教練平台）[FAQ](https://www.climbstrong.com/faq)、[Sequence 計畫](https://www.sequence-app.com/plans/climb-strong)、[拮抗文章](https://www.climbstrong.com/resource-posts/developing-general-grip-strength) | 文章庫、模板計畫（Sequence App）、一對一教練、影片回顧 | 有拮抗概念內容（只練拉忽略推／伸展與肩肘傷害相關，給 wrist curl／reverse wrist curl／finger extension）；傷病主張負荷管理而非預防承諾；未見疼痛監測／紅旗 | session／plan（4–6 週）／program 分層，sets×reps、計時區間、technical failure 停止準則，專文解釋 notation | 教練署名為主，未見系統化學術引用（與 C4HP 對比） | Sequence 計畫庫 $12/月（幣別未明示）；教練 $235–425/月、Pay-As-You-Go $160/小時、Intake $70 | 借：劑量 notation 教學、低價計畫庫分層。不可借：引用薄弱 |
 | **EpicTV Training**（影片／電商媒體） | 攀岩新聞＋訓練影片＋裝備電商 | Ben Davison 系列含 antagonist training 集（reverse TRX fly、肩胛後收，經 TrainingBeta 整理：[連結](https://www.trainingbeta.com/ben-davison-training-videos/)）；無原創訓練文章查證 | 影片跟練型；附「受傷勿做、傾聽身體」警語 | 選手經驗 | 免費影片＋電商 | 借：警語位置。不可借：選手劑量直接給一般使用者 |
 | **Movement for Climbers** YouTube＋訂閱系統（§8.2） | 動作技巧拆解、影片分析 | 拮抗非主軸；偏動作效率防代償 | drill＋30 天行動計畫；拮抗劑量未查證 | 教練觀察 | 訂閱 US$29/月、US$239/年；Climbing Audit US$499 | 借：影片分析→drill 清單的產品形態與定價錨點 |
 | **Catalyst Climbing** YouTube＋Online Squad | 教練團隊技巧教學＋會員每週計畫 | 牆外課含地板拮抗體能；會員 Discord 有 PT 答疑 | 每週計畫型：牆上課＋牆外課（指力板、單槓、拮抗） | 教練經驗＋客座 PT | 會員 £4.99/月起 | 借：拮抗包裝成每週固定課表而非醫療承諾 |
@@ -93,8 +102,10 @@
 | **原岩 T-UP** | 與樂橙物理治療所合作「岩深樂讀」傷病講座（2025–2026，肩／手指主題）；Vagy 防傷講座曾於原岩明德館舉辦（[Climbing Doctor 商店頁](https://theclimbingdoctor.com/shop/page/3/?product_count=36&product_order=desc&product_view=list&product_orderby=popularity&product_view=list&product_orderby=default&product_order=asc)） | 講座價格未查證 | 台灣岩館×PT 合作的代表案例；Beta M11 PT 後端與岩館合作的在地參照 |
 | **iClimb 風城**（竹北／中壢）[官網](http://www.iclimb.com.tw/EN-INFO.html) | 課程以等級／資格閘門分級（安檢卡、確保資格）；訓練課程細節以官網／粉專為準 | 體驗教練 NT$600–750/人（官網英文頁） | 資格閘門呈現可借鑑 M3 分級；拮抗／傷病課程未查證 |
 | **RedRock 紅石** | 週期化訓練課程大綱明列「拮抗肌訓練」；另售傷病預防肌力課 | 週期化訓練 NT$12,600/期；技巧課 8 堂 NT$7,200–8,600 | 台灣實體課程價格錨點；官方連結本次未查證（搜尋混入盧森堡同名岩館），引用前須再核 |
+| **台北角 CORNER**（華山店／中山店）[官網](https://www.cornerbouldering.com/)、[課程](https://www.cornerbouldering.com/classes)、[分店](https://www.cornerbouldering.com/locations) | 體驗課／抱石入門、抱石技巧課（客製指導、路線閱讀）、團體包場；官網未列肌力／指力／傷病專門課程 | 體驗 NT$700–900/人（50 分鐘）；技巧課 NT$4,000/人（總堂數官網未明寫）；入場／月票現行價官網無法可靠確認，留空 | 台北代表岩館；訓練／傷病課程公開資訊缺席 |
+| **中南部代表岩館**（台中 Dapro／B-plus、台南 High Fun／嗨翻／CLK 火石山岳、高雄抱石基地／B-TOPIA／Boulder Space） | 多為體驗課、技巧期課、團課；未查到拮抗／傷病專門課程公開資訊 | 成人期課約 NT$3,600/4 堂（台南 High Fun、高雄抱石基地／B-TOPIA 團課，多為第三方轉載）；一對一約 NT$4,500/4 堂（B-TOPIA）；體驗 NT$600–990；CLK 專精單堂 NT$1,000–2,500（[官網](https://firestone3310.com/courses/b-b/)）；台中系統訓練課官方價未查證 | 價格多為第三方轉載，引用須標來源層級；Boulder Space 官網網域過期、現行價未查證 |
 | **MegaSTONE、攀岩小館** | 課程細節未查證 | 未查證 | 明列未查證，不推估 |
-| 台灣整體 | **未查到任何台灣岩館有疼痛監測或紅旗分流機制**；傷病教育以講座與 PT 合作為主 | — | M4 在台灣是空白市場，也是教育成本所在 |
+| 台灣整體 | 在本次抽樣查證的台灣岩館（原岩、iClimb、RedRock、台北角及中南部代表岩館，見本表）公開資訊中，**未查到疼痛監測或紅旗分流機制**；傷病教育以講座與 PT 合作為主。此為抽樣結論，非全台普查，未公開宣傳的內部機制無法排除 | — | M4 在台灣是相對空白市場，也是教育成本所在 |
 
 ### 2.4 非攀岩復健／訓練 App 標竿（劑量、疼痛監測、紅旗格式來源）
 
@@ -105,11 +116,12 @@
 | **Kaia Health**（數位治療）[禁忌文件](https://startkaia.de/bp/static/en/instructions-for-use/versions/10/index.html) | 背痛等多模式疼痛治療 App，德國 DiGA 背景 | 運動＋放鬆＋教育多模式 | 完整 contraindications 文件（ICD-10 對照）：脊椎損傷／骨折、骨密度低、腫瘤、感染、椎間盤突出、術後等，未經醫師許可不得使用 | B2B／保險 | 借：使用說明書式禁忌文件是 M4 規則文件的格式標竿。不可借：以 ICD 診斷碼做使用者分流（Beta 不診斷） |
 | **Fitbod**（肌力訓練 App） | 演算法生成重訓課表 | **組次／重量／RIR、恢復分數（標示為估計）、輕重交替、休息後自動降載** | 無疼痛監測查證 | B2C 訂閱（約 US$5–16/月區間為訓練 App 慣例，Fitbod 現行價未逐項查證） | 借：劑量呈現與「估計」標示、自動降載。不可借：恢復分數當生理事實 |
 | **Freeletics**（徒手訓練 App） | AI 教練徒手課表 | 跟練計時、難度回饋調整 | 無紅旗機制查證 | B2C 訂閱 | 借：難度回饋閉環。傷病面無可借 |
+| **TrainingPeaks**（耐力運動訓練平台）[運動員定價](https://www.trainingpeaks.com/pricing/for-athletes/)、[指標 glossary](https://trainingpeaks.com/learn/articles/glossary-of-trainingpeaks-metrics/) | 訓練計畫、裝置同步、教練—運動員溝通、Performance Management Chart | TSS／CTL（42 天）／ATL（7 天）／TSB 量化負荷；Ramp Rate 過高與 TSB 過負提示 overtraining／injury 風險（官方 glossary），非疼痛監測／紅旗 | 無拮抗內容；無疼痛回報 | 運動員 Premium US$19.95/月或 US$134.99/年；教練版 US$21.99/月起 | 借：負荷量化與教練分層定價。不可借：TSS 源自功率／心率耐力模型，不可直接套手指負荷（ACWR 攀岩未驗證，§6.10） |
 | **Sword Health／Exer**（數位復健） | 遠距復健＋動作捕捉；Exer 每日簡訊疼痛 1–10 回報 | 計畫型 | 每日疼痛分數追蹤（Exer） | B2B payer | 借：每日一問的低摩擦疼痛記錄。不可借：B2B 給付模式假設 |
 
 ### 2.5 競品綜合判斷
 
-- **呈現三層**：原理教育（Hooper）→ 跟練計時（Crimpd）→ 記錄回饋（Fitbod／Grippy 自評）。Beta M3 應三層齊備，M4 補上全市場缺失的第四層：疼痛監測＋紅旗轉介。
+- **呈現三層**：原理教育（Hooper）→ 跟練計時（Crimpd）→ 記錄回饋（Fitbod／Grippy 自評）。Beta M3 應三層齊備，M4 補上已盤點競品中未查到的第四層：疼痛監測＋紅旗轉介。
 - **劑量語言共識**：頻率、組次、強度（RIR／主觀自評）、時機（攀岩後／隔天）、進階與停止條件、紅旗句——每張動作卡六欄齊備（StrengthClimbing 的 protocol 格式最接近，§8.2）。
 - **信任機制**：引用清單（Hooper）＋證據標籤（無人做完整）＋禁忌前置（Hinge／Kaia）＋「估計」標示（Fitbod）＝ Beta 的可查證信任組合。
 - **定價錨點**：訓練 App B2C 約 US$2–30/月（Hangtime 最低、Lattice 最高）；教練計畫 US$15–18/月訂閱或 US$100–600/期；台灣實體課 NT$7,200–12,600/期。安全／教育內容免費是慣例，也是 Beta 的差異化承諾。
@@ -132,15 +144,19 @@
 | [CMU-Perceptual-Computing-Lab/openpose](https://github.com/CMU-Perceptual-Computing-Lab/openpose) | 34,665 | 非商業授權 | 姿勢估計經典專案 | 商業產品排除 |
 | [cruxbetalabs/reconstruct](https://github.com/cruxbetalabs/reconstruct) | 未查證 | 未查證 | 影片→3D 骨架概念（鏡像連結） | P7 概念參考；細節未查證 |
 
-**開源缺口（明說）**：未查到成熟的攀岩傷病預防／拮抗訓練 App 開源專案；未查到經臨床審核、開放授權的物理治療動作資料庫；未查到可商用的攀岩專屬姿勢模型／資料集。Beta 的動作庫與紅旗規則必須自建並經 PT 審核，開源只能借 schema 與架構。
+| [OpenBeta/open-tacos](https://github.com/openBeta/open-tacos) | 245 | AGPL-3.0 | openbeta.io 路線目錄前端（區域／路線／等級／地圖、GraphQL API）；501(c)(3) 非營利志工集體 | 借：開放資料＋API＋資料可攜的信任架構；AGPL 碼不可直接併入閉源產品 |
+| [OpenBeta/climbing-data](https://github.com/OpenBeta/climbing-data) | 105 | CC0-1.0 | 開放授權攀岩路線資料 | **資料 CC0 可商用**，與 Mountain Project 封閉社群資料對照；完整度與更新速度為志工維護限制 |
+| [OpenBeta/openbeta-graphql](https://github.com/OpenBeta/openbeta-graphql)／[sandbag](https://github.com/OpenBeta/sandbag) | 61／38 | AGPL-3.0／MIT | 路線資料 API／等級換算工具 | sandbag MIT 可借等級換算；API 僅參考架構 |
+
+**開源缺口（明說）**：路線資料端已有 OpenBeta 這類成熟開源專案，故「攀岩開源貧乏」僅適用訓練／傷病端——未查到成熟的攀岩傷病預防／拮抗訓練 App 開源專案；未查到經臨床審核、開放授權的物理治療動作資料庫；未查到可商用的攀岩專屬姿勢模型／資料集。Beta 的動作庫與紅旗規則必須自建並經 PT 審核，開源只能借 schema 與架構。
 
 ## 4. 最佳實踐處方對照（業界慣例／專家共識，非試驗處方）
 
 | 來源 | 頻率／時機 | 劑量 | 涵蓋 | 進階規則 | 停止／降載規則 | 證據層級 |
 |---|---|---|---|---|---|---|
-| **Lattice**（[拮抗文章](https://latticetraining.com/blog/training-tips-for-climbers-the-importance-of-antagonist-training-during-performance-phase)） | 每週 2 次短課，攀岩日之後（不佔休息日），約 20 分鐘 | 3×8–12，中等強度，留 2–3 RIR | 四槽位：上斜方／肩推、三頭／胸、旋轉肌（IYT／外旋）、前臂伸肌 | 3×12 輕鬆完成連續兩次→加負荷 | 疼痛或表現下降→降量（公開內容未給量化門檻） | 教練共識 |
+| **Lattice**（[拮抗文章](https://latticetraining.com/blog/training-tips-for-climbers-the-importance-of-antagonist-training-during-performance-phase)） | 每週 2 次短課，攀岩日之後（不佔休息日） | 3×8–12，中等強度（原文未提 RIR 與總時長；Beta 自訂留 2–3 RIR、約 20 分鐘，標二手／自訂） | 四槽位：上斜方／肩推、三頭／胸、旋轉肌（IYT／外旋）、前臂伸肌 | 原文未給進階規則；Beta 自訂「3×12 輕鬆完成連續兩次→加負荷」，標自訂 | 疼痛或表現下降→降量（公開內容未給量化門檻） | 教練共識 |
 | **Hörst**《Training for Climbing》3rd ed.／《Exercise Guide》 | 拮抗／穩定肌每週至少 2 次 | 高次數耐力型：手指伸展 15–25×1–2、反向腕彎舉 15–25×2–3、旋前肌 20–25×2、腕伸等長 45–90 秒×2、肩內／外旋 20–25×2、肩胛伏地挺身 15–20×2、肩推 15–20×1–2、臥推／伏地挺身 15–25×1–2、雙槓撐體 8–20×2–3 | 前臂伸肌、旋轉肌群、肩胛穩定、推肌最完整 | 次數達上限後加阻力（書中原則） | 傷病章給一般原則；具體停止門檻未查證 | 教練文獻整合 |
-| **Hooper's Beta**（[肩 circuit](https://www.hoopersbeta.com/library/home-shoulder-circuit-long-version)、[外旋 25 級](https://www.hoopersbeta.com/library/external-rotator-levels-1-25)） | 預防課每週 1 次；肩肘問題顯著者每週 2 次 | 肩 circuit：雙側外旋＋肩胛後收「No Money」、Human T、Sword from Sheath、plank shoulder taps 等 8–12 下、2–4 輪；預防課版：外旋×15、W's×12、face pull×10 與核心／腿／前臂循環 | 旋轉肌群、肩胛（中下斜方）、推、核心、腿、前臂 | 外旋 1–25 級階梯：等長→側躺→彈力帶→雙側外旋＋後收→W's→90° 外展外旋→face pull（＋肩推） | 疼痛原則約 0–3/10（臨床慣例，見 §5.4 更正）；預防非治療，疼痛持續應就醫 | 臨床經驗（PT） |
+| **Hooper's Beta**（[肩 circuit](https://www.hoopersbeta.com/library/home-shoulder-circuit-long-version)、[外旋 25 級](https://www.hoopersbeta.com/library/external-rotator-levels-1-25)、[Ep.72 預防課](https://www.hoopersbeta.com/library/one-routine-once-a-week-climbing-training)） | 預防課每週 1 次；問題顯著者每週 2 次（Ep.72 原文；「肩肘」為詮釋） | 肩 circuit：雙側外旋＋肩胛後收「No Money」、Human T、Sword from Sheath、plank shoulder taps 等 8–12 下、2–4 輪；預防課版：外旋×15、W's×12、face pull×10 與核心／腿／前臂循環 | 旋轉肌群、肩胛（中下斜方）、推、核心、腿、前臂 | 外旋 1–25 級階梯：等長→側躺→彈力帶→雙側外旋＋後收→W's→90° 外展外旋→face pull（＋肩推） | 疼痛原則約 0–3/10（臨床慣例，見 §5.4 更正）；預防非治療，疼痛持續應就醫 | 臨床經驗（PT） |
 | **Vagy Rock Rehab Pyramid**《Climb Injury-Free》Ch.2–3 | 每日預防計畫（柔軟度＋拮抗活化）；復健依階段 | 例：旋轉肌嚴重版休息 14 天→第 3–6 週低位內／外旋 3×10 每日→第 9–12 週回硬攀；手指腱鞘炎例：休息 48 小時–2 週、活動度每日、rice bucket 3×30 秒每週 3 次、橡皮筋手指伸展 2×10（指力板後） | 手指／腕伸肌、外旋肌、肩胛肌；10 種常見傷 | 四階段 Unloading→Mobility→Strength→Movement，以隔天痠痛／疼痛判斷進階 | 降載是第一階段；無法進階或惡化→就醫（書中框架） | 臨床經驗（PT） |
 | **Schöffl 系統**《One Move Too Many》《Climbing Medicine》、ACT 補償訓練 | 補償訓練（Ausgleichstraining／ACT）為訓練組成；劑量依個案 | ACT 強調功能性活動度與動作模式補償，批評無差別「拮抗訓練」流於形式（Matros 等後續主張） | 肌筋膜鏈、姿勢、核心、被忽略的動作模式 | 醫學評估後個人化 | 機制理解＋就醫決策優先於自我處方 | 臨床／醫學專家 |
 | **Gresham**（Climbing Magazine 傷病預防文） | 每週 2–3 次 | 拮抗 3–4 組 × 10–20 下，推舉與前臂伸肌為核心 | 推、前臂伸肌、肩 | 未查證量化規則 | — | 教練共識 |
@@ -154,7 +170,7 @@
 ### 5.1 Quarmby 等 2023 — 攀岩過用傷害預防系統回顧
 - **出處**：*Frontiers in Sports and Active Living* 5:1269870。DOI [10.3389/fspor.2023.1269870](https://doi.org/10.3389/fspor.2023.1269870)；PMC 開放取用 [PMC10756908](https://pmc.ncbi.nlm.nih.gov/articles/PMC10756908/)。形式：論文，開放取用 PDF。
 - **設計／樣本**：系統回顧，34 項研究、10,049 人；多為橫斷面，僅 2 份 RCT 報告來自同一 Kozin 世代（84 名 18–19 歲男性，閉鏈／離心／肌力訓練每週 3–4 次、為期 1 年）。
-- **結論**：高攀登強度、抱石、crimp、既往傷害與過用傷害有關；該 RCT 中訓練組肩傷害 3.2 vs 0.5、肘 1.8 vs 0.5（每 1,000 次暴露）。BMI、暖身、伸展、貼紮、水分與過用傷害無關聯（暖身「無證據」≠「無用」，是幾乎沒人好好測過）。
+- **結論**：高攀登強度、抱石、crimp、既往傷害與過用傷害有關；該 RCT 中肩傷害發生率**對照組 3.2 vs 訓練組 0.5**、肘**對照組 1.8 vs 訓練組 0.5**（每 1,000 次運動暴露；2026-12-16 獨立檢核發現初版組別方向寫反，已依原文表更正）。BMI、暖身、伸展、貼紮、水分與過用傷害無關聯。暖身並非沒人測過：納入研究中有 4 項測過暖身／收操（2 項前瞻設計），結果均未顯示對過用傷害的保護效果；另有 1 項前瞻研究報告手指專項暖身與較高傷害勝算有關，作者歸因於未測量混雜因子。正確解讀是「現有研究未顯示暖身降低過用傷害風險」，不是「暖身無用」（暖身對表現與急性準備的作用不在本回顧範圍），也不是「證據空白」。
 - **限制／證據強度**：系統回顧層級，但肌力預防確定性**低**（單一小世代、年輕男性）；不適用手指傷害。
 - **Beta 可寫**：「補充力量訓練可能保護肩肘（證據有限）」。不可寫：「拮抗訓練證實預防受傷」。
 
@@ -166,22 +182,22 @@
 - **Beta 可寫**：「伸肌需單獨、高強度訓練才會進步；輕量橡皮筋可能不足（推測）」。不可寫：「比例超過 X 會受傷」。
 
 ### 5.3 Rio 等長收縮止痛 — 未複製的經典
-- **原始**：Rio 等 2015，*British Journal of Sports Medicine*，n=6 髕腱病變排球員，等長後疼痛 7.0→0.17。
-- **複製失敗**：van Ark 2016（n=29）組間無差異；Rio 2017 效果約原始 1/10；Holden 2020 預註冊複製（n=21）疼痛僅降 0.9/10、模式間無差異；Clifford 2020 系統回顧（10 RCT）等長不優於等張、證據有限。
+- **原始**：Rio 等 2015，*British Journal of Sports Medicine* 49(19):1277–1283，n=6 髕腱病變排球員，等長後疼痛 7.0→0.17。DOI [10.1136/bjsports-2014-094386](https://doi.org/10.1136/bjsports-2014-094386)，[PubMed 25979840](https://pubmed.ncbi.nlm.nih.gov/25979840/)。
+- **複製失敗**：van Ark 等 2016（*J Sci Med Sport* 19(9):702–706，n=29）組間無差異，DOI [10.1016/j.jsams.2015.11.006](https://doi.org/10.1016/j.jsams.2015.11.006)；Rio 2017 效果約原始 1/10；Holden 等 2020 預註冊隨機交叉複製（*J Sci Med Sport* 23(3):208–214，n=21）疼痛僅降 0.9/10、模式間無差異，DOI [10.1016/j.jsams.2019.09.015](https://doi.org/10.1016/j.jsams.2019.09.015)；Clifford 等 2020 系統回顧與統合分析（*BMJ Open Sport Exerc Med* 6(1):e000760，10 RCT）等長不優於等張、證據有限，DOI [10.1136/bmjsem-2020-000760](https://doi.org/10.1136/bmjsem-2020-000760)，[PMC7406028](https://pmc.ncbi.nlm.nih.gov/articles/PMC7406028/)。
 - **證據強度**：系統回顧顯示**不可靠**。Beta 不可宣稱等長可靠即時止痛，不可外推至手指／肘／肩；等長可作為低負荷活化選項呈現，標「止痛效果證據不一致」。
 
 ### 5.4 Silbernagel 疼痛監測模型
-- **原始**：Silbernagel 等 2007，*American Journal of Sports Medicine* RCT，n=38 阿基里斯腱病變；允許活動中疼痛至 **5/10**，條件：隔天早上須恢復、週與週疼痛不上升；繼續活動不劣於休息。
+- **原始**：Silbernagel 等 2007，*American Journal of Sports Medicine* 35(6):897–906 RCT，n=38 阿基里斯腱病變，DOI [10.1177/0363546506298279](https://doi.org/10.1177/0363546506298279)，[PubMed 17307888](https://pubmed.ncbi.nlm.nih.gov/17307888/)；允許活動中疼痛至 **5/10**，條件：隔天早上須恢復、週與週疼痛不上升；繼續活動不劣於休息。
 - **更正**：≤3/10 是後來專家共識的保守化（Hooper、Climbl ≤2/10 皆屬產品／臨床規則），非 RCT 驗證閾值。
 - **Beta 採用方式**：以「隔天反應」為核心判準（與 §9 模型一致）；閾值數字標示為「保守共識，非研究驗證」，由 PT 審核定版。外推自阿基里斯腱至上肢，須明標。
 
 ### 5.5 Medial epicondylitis（內側上髁炎）離心治療
-- **證據**：專屬系統回顧（2026）僅 5 項研究、143 人、低確定性，僅 1 項 RCT 顯示組間優越；Hoogvliet 2013 在外側為主的文獻中找不到內側 RCT。無證據純離心優於向心-離心或 HSR。外側上髁炎證據較多但仍 modest。
+- **證據**：專屬系統回顧 See、Loo、Jaafar 2026（*Complement Ther Med* 98:103364）僅 5 項研究、143 人、低確定性、未做統合分析，DOI [10.1016/j.ctim.2026.103364](https://doi.org/10.1016/j.ctim.2026.103364)，[PubMed 41887339](https://pubmed.ncbi.nlm.nih.gov/41887339/)；Hoogvliet 等 2013 系統回顧（*BJSM* 47(17):1112–1119，DOI [10.1136/bjsports-2012-091990](https://doi.org/10.1136/bjsports-2012-091990)）名義上檢視內外側上髁炎，但納入的 1 篇回顧與 12 篇 RCT 全部只研究外側，**不可當內側直接證據**。無證據純離心優於向心-離心或 HSR。外側上髁炎證據較多但仍 modest（Bisset 2006，§6.3）。
 - **攀岩專屬**：未查到攀岩者內／外側上髁炎治療 RCT（§6.3）。
 - **Beta 可寫**：「漸進負荷（向心-離心／HSR 皆可）是肌腱復健共識；內側肘專屬證據薄弱」。不可寫：「離心是標準治療／證實有效」。腕屈肌離心屬復健處方，M4 不個人化輸出；M3 一般前臂訓練與治療必須分開。
 
 ### 5.6 肩袖 HSR（heavy slow resistance）
-- **原始劑量**：來自髕腱／阿基里斯腱（Kongsgaard 2009、Beyer 2015）：每週 3 次、3 秒向心＋3 秒離心、15RM→6RM 漸進。**「3 秒上、1 秒停、3 秒下」查無 RCT 出處，屬臨床慣例**，引用須標明。
+- **原始劑量**：來自髕腱（Kongsgaard 等 2009，*Scand J Med Sci Sports* 19(6):790–802，DOI [10.1111/j.1600-0838.2009.00949.x](https://doi.org/10.1111/j.1600-0838.2009.00949.x)）／阿基里斯腱（Beyer 等 2015，*AJSM* 43(7):1704–1711，DOI [10.1177/0363546515584760](https://doi.org/10.1177/0363546515584760)）：每週 3 次、3 秒向心＋3 秒離心、15RM→6RM 漸進。**「3 秒上、1 秒停、3 秒下」查無 RCT 出處，屬臨床慣例**，引用須標明。
 - **肩部證據**：肩峰下疼痛 HSR 先導 RCT n=22，與傳統運動無差異（預印本狀態未查證）；Clifford 回顧中肩部等長 vs 冰敷無差異。
 - **Beta 可寫**：「HSR 是肌腱負荷的劑量格式之一，肩部優越性未證實」。
 
@@ -205,7 +221,9 @@
 | Schöffl 等 2019，*Hand Surg Rehabil* | 慢性屈肌腱鞘炎病例系列，42 人兩次類固醇注射 | 73.8% 第二次注射後約 20.9 天無痛；無對照，不能證明優於自然恢復 | 低 | [PubMed 31386924](https://pubmed.ncbi.nlm.nih.gov/31386924/) |
 | Pastor 等 2022，*Front Physiol* | 精英男性 10 年追蹤＋15 名對照 | 長期高負荷與 DIP/PIP 影像退化增加有關（任一 DIP 明確 OA 徵象 12.9%→74.2%）；影像≠疼痛 | 低至中 | DOI [10.3389/fphys.2022.893369](https://doi.org/10.3389/fphys.2022.893369) |
 
-Beta：滑車分級與轉介可引 Cioffi；注射不可由 Beta 建議；影像退化不可寫成「攀岩必然關節炎」。
+| Schöffl 等 2003，*Wilderness Environ Med* 14(2):94–100 | 前瞻病例系列，604 名受傷攀岩者，滑車傷 122 人（20.2%） | **滑車分級原始論文**：grade 1 拉傷、2 A4 完全或 A2/A3 部分斷裂、3 A2 或 A3 完全斷裂、4 多條斷裂或合併蚓狀肌／側副韌帶傷；grade 1–3 保守、grade 4 手術（專家路徑，非 RCT） | 中（前瞻、大樣本、影像確認；無對照） | DOI [10.1580/1080-6032(2003)014[0094:piirc]2.0.co;2](https://doi.org/10.1580/1080-6032(2003)014[0094:piirc]2.0.co;2)；[PubMed 12825883](https://pubmed.ncbi.nlm.nih.gov/12825883/) |
+
+Beta：滑車分級引 Schöffl 2003 原始論文與 Cioffi 回顧；注射不可由 Beta 建議；影像退化不可寫成「攀岩必然關節炎」。
 
 ### 6.2 肩（旋轉肌群、SLAP、撞擊、脫臼）
 | 論文 | 設計／樣本 | 結論一句 | 證據 | 連結 |
@@ -215,12 +233,16 @@ Beta：滑車分級與轉介可引 Cioffi；注射不可由 Beta 建議；影像
 | Beeler 等 2021，*J Shoulder Elbow Surg* | 病例對照 MRI，31 名 ≥25 年高水準男性 vs 31 名對照 | 終生肩痛 77%，盂唇／二頭長頭腱／軟骨異常較多但功能分數未較差 | 低至中 | [PubMed 33545338](https://pubmed.ncbi.nlm.nih.gov/33545338/) |
 | Blanchette 等 2015 | SLAP 保守治療個案，n=1 | 症狀改善；單一個案不能建立療效 | 很低 | [PMC4593038](https://pmc.ncbi.nlm.nih.gov/articles/PMC4593038/) |
 
-Beta：急性脫臼、明顯無力、神經症狀→就醫；MRI 訊號不可等同傷害來源。
+| Hopewell 等 2021 GRASP，*Lancet* 398(10298):416–428 | 實用型多中心 2×2 factorial RCT，n=708 新發肩袖疾患（非攀岩者） | 漸進運動（≤6 次 PT）不優於單次最佳實務建議；類固醇注射 8 週短期改善、12 個月無長期效益 | 高（大型 RCT；未盲化、外推攀岩須謹慎） | DOI [10.1016/S0140-6736(21)00846-1](https://doi.org/10.1016/S0140-6736(21)00846-1)；[PubMed 34265255](https://pubmed.ncbi.nlm.nih.gov/34265255/) |
+| Wong & Ng 2009，*J Athl Train* 44(5):527–530 | 橫斷面等速測試，攀岩者 31 vs 非攀岩者 27 | 攀岩者肩外旋:內旋比顯著較低（向心 0.79 vs 1.03）；作者明言臨床意義待檢驗，**不能證明失衡導致受傷或推出劑量** | 中低 | DOI [10.4085/1062-6050-44.5.527](https://doi.org/10.4085/1062-6050-44.5.527)；[PMC2742463](https://pmc.ncbi.nlm.nih.gov/articles/PMC2742463/) |
+
+Beta：急性脫臼、明顯無力、神經症狀→就醫；MRI 訊號不可等同傷害來源；GRASP 支持「建議＋漸進運動」教育模式，但不可寫成攀岩肩傷療效證據。
 
 ### 6.3 肘（內外側上髁炎、肱二頭肌腱）
 - Grønhaug 2018（§5.7）：肘占慢性傷害 17.7%，男性高於女性；自報無診斷，證據低。
 - Quarmby 2023（§5.1）：肌力介入與肩肘預防有關，整體品質不一。
 - Lee 等 2018 遠端肱二頭肌腱病變病例系列 n=21（**非攀岩**）：16/21 保守改善；3–6 個月無效或部分撕裂需手術評估。證據低、外推。[PubMed 33330179](https://pubmed.ncbi.nlm.nih.gov/33330179/)
+- Bisset 等 2006，*BMJ* 333(7575):939：單盲 RCT n=198 外側上髁炎（非攀岩者），物理治療（手法＋運動）／類固醇注射／wait and see。注射 6 週最佳但復發率高、長期最差；物理治療短期優於 wait and see，52 週無差異。證據中高；對象為外側肘痛，外推內側與攀岩有限。DOI [10.1136/bmj.38961.584653.AE](https://doi.org/10.1136/bmj.38961.584653.AE)，[PMC1633771](https://pmc.ncbi.nlm.nih.gov/articles/PMC1633771/)。Beta 用途：注射非長期解方的轉介教育，不可寫成攀岩肘痛治療證據。
 - **未查證**：攀岩專屬內／外側上髁炎治療 RCT、遠端二頭腱斷裂大型系列。Beta 不可宣稱離心／注射／護具已被攀岩研究證實。
 
 ### 6.4 腕（TFCC、腱鞘炎）
@@ -247,7 +269,9 @@ Beta：急性脫臼、明顯無力、神經症狀→就醫；MRI 訊號不可等
 | Shaw 等 2017，*Am J Clin Nutr*（非攀岩） | 隨機雙盲交叉，8 名健康男性 | 運動前 15 g 明膠＋維生素 C 使膠原合成標記約加倍；標記可能反映骨而非肌腱，未測傷害 | 機制中低、臨床低 | DOI [10.3945/ajcn.116.138594](https://doi.org/10.3945/ajcn.116.138594) |
 | 膠原蛋白系統回顧 2026，*J Funct Morphol Kinesiol* | 8 RCT、257 人（女性僅 11） | 15–30 g 膠原＋≥50 mg 維生素 C＋高強度阻力可能增肌腱截面積／硬度；肌力效果不支持 | 低至中、非攀岩 | [PMC13028264](https://pmc.ncbi.nlm.nih.gov/articles/PMC13028264/) |
 
-Beta：M6 可做 RED-S 警訊教育與轉介，**不可輸出減重處方**（PRD 邊界）；膠原蛋白只能寫輔助證據，不可寫預防滑車傷害。Emil Abrahamsson 的 no-hang 協議源自 Baar 2017 體外膠原合成研究外推＋自我實驗，2024 Crimpd 回顧分析有利益衝突，引用須分級標示。
+- IOC REDs 共識 2023（Mountjoy 等，*BJSM* 57:1073–1098，DOI [10.1136/bjsports-2023-106994](https://doi.org/10.1136/bjsports-2023-106994)，[PubMed 37752011](https://pubmed.ncbi.nlm.nih.gov/37752011/)）：REDs 為低能量可用性造成的健康／表現症候群，男女皆受影響；CAT2 風險分級操作化訊號含繼發性閉經（≥12 週期嚴重、3–11 週期主要指標）、月經稀發、男性低睪固酮（性慾下降／晨勃減少為自填潛在指標）、骨壓力傷害史與骨密度下降、進食障礙篩檢陽性；反覆生病、疲勞、表現下降為非特異提示訊號。台灣攀岩者 REDs 盛行率未查得研究，不可填數字。
+
+Beta：M6 可做 RED-S 警訊教育與轉介（操作化訊號與產品規則見 §9.3），**不可輸出減重處方**（PRD 邊界）；膠原蛋白只能寫輔助證據，不可寫預防滑車傷害。Emil Abrahamsson 的 no-hang 協議源自 Baar 2017 體外膠原合成研究外推＋自我實驗，2024 Crimpd 回顧分析有利益衝突，引用須分級標示。
 
 ### 6.7 心理（恐懼、傷後回歸）
 - Mangan 等 2025，*Psychol Sport Exerc* 系統回顧 83 研究：能力與自信、決策、焦慮調節有關；方法異質性高。證據中低。DOI [10.1016/j.psychsport.2024.102763](https://doi.org/10.1016/j.psychsport.2024.102763)
@@ -276,6 +300,8 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 - Lutter 等 2020 世代比較：上肢 77.1%；滑車 12.3%、腱鞘炎 10.6% 最常見；抱石占急性傷害原因 60.4%。
 - Grant 等 1996、Watts 2004：支持「手指／肩帶能力與表現有關」，**不是拮抗比例或傷害預防研究**，不可引為推拉比標準。DOI [10.1080/02640419608727715](https://doi.org/10.1080/02640419608727715)、[10.1007/s00421-003-1036-7](https://doi.org/10.1007/s00421-003-1036-7)
 - Session-RPE：Haddad 等 2017 回顧 36 研究，效度可接受（一般運動，外推至攀岩）。[PubMed 29163016](https://pubmed.ncbi.nlm.nih.gov/29163016/)。Beta 可用 session-RPE×分鐘作個人趨勢與突增提醒，標「一般運動科學方法」。
+- Backe 等 2009，*Scand J Med Sci Sports* 19(6):850–856：瑞典協會會員隨機抽樣橫斷面問卷 n=606（回覆率 63%），傷害率 4.2/1,000 小時、93% 過用傷；過重與抱石與初次受傷風險較高、男性再傷風險較高。證據中低（自填回溯、橫斷面）；含過用傷故發生率不可與只計急性傷研究直接比較。DOI [10.1111/j.1600-0838.2008.00851.x](https://doi.org/10.1111/j.1600-0838.2008.00851.x)，[PubMed 19508652](https://pubmed.ncbi.nlm.nih.gov/19508652/)。
+- UIAA MedCom 傷害分類標準（Standard No.17，2010 通過；Schöffl 等 2011，*Wilderness Environ Med* 22(1):46–51，DOI [10.1016/j.wem.2010.11.008](https://doi.org/10.1016/j.wem.2010.11.008)，[官方 PDF](https://theuiaa.org/documents/mountainmedicine/UIAA_MedCom_Rec_No_17_Injury_Classification_2010_V1-4(1).pdf)）：部位代碼＋嚴重度 IIC 0–6＋致命風險分級，屬專家共識分類標準（非效度驗證研究）；Beta 傷害記錄欄位可對齊此分類以利研究可比性。
 - **ACWR 未查證**：無 ACWR 與攀岩傷害的前瞻研究；0.8–1.3「安全區」來自團隊運動，不可寫成攀岩閾值，更不可單獨判定風險或禁止訓練。網路提及的 Mastrofini 等 2024 攀岩 session-RPE 驗證研究未查到原始出處，**不引用**。
 
 ## 7. 書籍地圖
@@ -301,13 +327,16 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | Feehally《Beastmaking》（日譯『ビーストメイキング』2023，山と溪谷社） | 指力優先訓練指南 | 含握法、full crimp 是否該練、臂／核心、活動度、手與上半身維護 | 教練／選手經驗 | 指力訓練對照；傷病主張不單獨引用 | 紙本；日譯取得見 §7.2 |
 | Mobråten & Christophersen《The Climbing Bible》系列（含傷病冊） | 技術／體能／心理綜合＋傷病專冊（PT 作者） | 傷病冊：睡眠、負荷、暖身、力量訓練等因子；滑車、肘肌腱病、腿後肌、生長板；疼痛科學 | 教練＋臨床經驗 | M3/M4 結構參考；各語言版狀態見 §7.2 | 紙本；德／法／西譯本見 §7.2 |
 
+| Ilgner《The Rock Warrior's Way》初版 2003、2nd ed. 2006，Desiderata Institute，ISBN 9780974011219（2nd） | 攀岩心理訓練經典（Seven Processes：意識、責任、選擇、聆聽等） | 以注意力、動機（恐懼驅動→熱愛驅動）、風險評估與承諾處理墜落恐懼；相關處在風險判斷，非身體訓練／復健 | 作者經驗＋運動心理學綜合，非臨床試驗 | M12 心理模組參考；證據等級低於心理學實證文獻 | 紙本；[官方書頁](https://warriorsway.com/the-rock-warriors-way-mental-training-for-climbers-2/)；2nd ed. 頁數各零售商不一致（144–176），引用註明版本 |
+| McGrath & Elison《Vertical Mind》2014，Sharp End，274 頁，ISBN 9781892540881 | 攀岩心理學實務書（11 章） | 腦科學與恐懼機制；怕墜落（LESSON）與怕失敗（ABC）處理、夥伴溝通、整合 drills | 兩位博士作者專家實務書，無介入試驗驗證 drills | M12 框架與 drill 參考；不可宣稱療效 | 紙本；[BMC Shop](https://shop.thebmc.co.uk/product/vertical-mind/) |
+
 ### 7.2 英文傷病專書（M4 核心）
 | 書 | 定位 | 核心主張 | 證據基礎 | Beta 可用程度 | 取得 |
 |---|---|---|---|---|---|
 | MacLeod《Make or Break》2015-02，Rare Breed，216–226 頁，ISBN 9780956428134 | 傷病自我管理 | 12 部分含疼痛、去除成因、復健、傷病心理、青少年、肘／手指／腕／肩／下肢；作者明言非醫學書、他不是醫師 | 文獻彙整（約 160 篇至 2014）＋教練經驗 | **M4 框架引用**（自我管理、習慣成因、轉介意識）；診斷／處方不可直接輸出 | 紙本；[Needle Sports 目錄](https://www.needlesports.com/Catalogue/Books-Media/Other-Books-Media/Instructional-Books-DVDs/Make-or-Break-COR-TC240) |
 | Vagy《Climb Injury-Free》2017-05-12，The Climbing Doctor，244–252 頁，ISBN 9780692831892 | PT 預防＋復健系統，10 種常見傷 | Ch.2 每日預防（含拮抗強化）、Ch.3 Rock Rehab Pyramid、Ch.4 頸肩、Ch.5 肘、Ch.6 腕指、Ch.7 神經鬆動（中譯目錄） | 臨床經驗＋研究整合 | **M3 拮抗＋M4 預防框架**；protocol 僅一般資訊＋轉介提示 | 紙本 US$34.95；[書目](https://www.betterworldbooks.com/product/detail/climb-injury-free-a-proven-injury-prevention-and-rehabilitation-system-9780692831892)；繁中譯本見 §7.3 |
 | Hochholzer & Schöffl《One Move Too Many》3rd ed. 2016，Sharp End，248 頁，ISBN 9781892540973（德文原版《Soweit die Hände greifen》） | 非專家向攀岩醫學 | 解剖、傷病、過用症候群、訓練醫學面向、伸展與肌力、復健、貼紮、營養、青少年；先理解機制與就醫決策，非自我診斷 | 臨床＋研究，UIAA 醫療委員會認可 | **M4 知識框架／紅旗分類**；貼紮治療細節須專業覆核 | 紙本；[目錄](https://trainingforclimbing.com/buy-books/one-move-too-many/) |
-| Schöffl 等編《Climbing Medicine: A Practical Guide》Springer 2022-05-26 精裝 ISBN 978-3-030-72183-1；電子書 ISBN 978-3-030-72184-8；平裝 2023 | 專業醫學教科書（臨床人員） | 22 章：統計、解剖生物力學、影像、上肢、下肢、脊椎、青少年、REDs、懷孕、貼紮、復健、預防 | 臨床＋研究文獻 | **M4 最高層級書籍來源**；對使用者輸出須降階為一般資訊 | 紙本＋電子書（SpringerLink）；[Springer](https://link.springer.com/book/10.1007/978-3-030-72184-8)；台灣通路未查證 |
+| Schöffl 等編《Climbing Medicine: A Practical Guide》Springer 2022-05-26 精裝 ISBN 978-3-030-72183-1；電子書 ISBN 978-3-030-72184-8；平裝 2023 | 專業醫學教科書（臨床人員） | Springer 目錄列 23 項（含 Front Matter），實質章節 22 章：統計、解剖生物力學、影像、上肢、下肢、脊椎、青少年、REDs、懷孕、貼紮、復健、預防 | 臨床＋研究文獻 | **M4 最高層級書籍來源**；對使用者輸出須降階為一般資訊 | 紙本＋電子書（SpringerLink）；[Springer](https://link.springer.com/book/10.1007/978-3-030-72184-8)；台灣通路未查證 |
 
 ### 7.3 非英文書籍（德／西／法／日）與中文／台灣出版
 
@@ -399,21 +428,23 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | ACT 補償訓練文（LaCrux）[連結](https://www.lacrux.com/en/training/Compensatory-training-is-good-if-done-correctly-tips/) | 批評形式化拮抗、主張功能性補償 | 專家主張 |
 | StrengthClimbing protocol 庫 [連結](https://strengthclimbing.com/climbing-warmup-injuries/) | 每 protocol 含目標、週期、停止條件、就醫紅旗句 | 教練＋測驗導向 |
 
+| The Climbing Physio（Paul Houghoughi，英國顧問 PT；東京／巴黎奧運攀岩首席 PT 自述）[官網](https://www.theclimbingphysio.co.uk/about)、[收費](https://www.theclimbingphysio.co.uk/pricing) | 遠端／實體攀岩專科評估與個人化復健（初診 £90–95、追蹤 £75–80、含超音波 £130）；The Climbing Injury Podcast 共同主持；專屬 YouTube 頻道未查證。注意：Tom Herbert 為營養／心態教練（useful.coach），非 PT、與本品牌無關，勿混淆 | 臨床經驗（PT） |
+
 註：EpicTV 原創訓練文章查無（以影片與電商為主）；99Boulders 為整理／訪談型，引用回溯原始專家。青少年手指傷「立即就醫排除生長板損傷」應入 M4 紅旗（§6.8）。
 
 ### 8.2 YouTube 頻道（訂閱數為 2026-11/12 第三方約數，會變動）
 | 頻道 | 規模 | 傷病／拮抗教育型態 | Beta 借鑑 |
 |---|---|---|---|
-| Lattice Training | 約 214K–215K | 教練數據＋劑量處方 | 劑量卡格式；劑量屬教練共識須標級 |
-| Hooper's Beta | 約 158K–159K | **唯一 PT 主導傷病復健圖書館**；自我評估→分級→階段處方→付費計畫 | M4 結構借鑑；邊界須更硬 |
-| Movement for Climbers | 約 224K | 技巧拆解；拮抗劑量未查證 | 影片分析產品形態 |
-| Hannah Morris Bouldering | 約 176K | 社群／生活型＋傷後復原敘事 | 新手語氣、M12 社群面；醫療主張不可引 |
-| Catalyst Climbing | 約 202K | 會員每週計畫含拮抗課；PT 答疑 | 訂閱形態 |
-| Hard Is Easy | 約 407K | 安全／物理實驗（事故預防，非過用復健） | 安全教育敘事；實驗非 EN/UIAA 標準須標明 |
-| Emil Abrahamsson | 約 369K–371K | no-hang 協議傳播範本；證據為體外研究外推＋自我實驗＋回顧分析（利益衝突） | 低劑量高頻呈現；同時是證據標註反面教材 |
-| Magnus Midtbø | 約 3.75M | 娛樂挑戰為主 | 僅品牌形態；內建「勿模仿職業訓練量」警示 |
-| Geek Climber | 約 315K | 娛樂＋自我挑戰 | 跟練日常呈現；證據等級低 |
-| StrengthClimbing | 訂閱數未查證 | protocol 型：測驗→限制因子→protocol→紅旗停止句 | **M3/M4 文件格式最接近**；內容自建 |
+| [Lattice Training](https://www.youtube.com/@latticetraining) | 約 214K–215K | 教練數據＋劑量處方 | 劑量卡格式；劑量屬教練共識須標級 |
+| [Hooper's Beta](https://www.youtube.com/@hoopersbeta) | 約 158K–159K | **唯一 PT 主導傷病復健圖書館**；自我評估→分級→階段處方→付費計畫 | M4 結構借鑑；邊界須更硬 |
+| [Movement for Climbers](https://www.youtube.com/@movementforclimbers) | 約 224K | 技巧拆解；拮抗劑量未查證 | 影片分析產品形態 |
+| [Hannah Morris Bouldering](https://www.youtube.com/@hannahmorrisbouldering) | 約 176K | 社群／生活型＋傷後復原敘事 | 新手語氣、M12 社群面；醫療主張不可引 |
+| [Catalyst Climbing](https://www.youtube.com/@catalystclimbing) | 約 202K | 會員每週計畫含拮抗課；PT 答疑 | 訂閱形態 |
+| [Hard Is Easy](https://www.youtube.com/@hardiseasy) | 約 407K | 安全／物理實驗（事故預防，非過用復健） | 安全教育敘事；實驗非 EN/UIAA 標準須標明 |
+| [Emil Abrahamsson](https://www.youtube.com/@EmilAbrahamsson) | 約 369K–371K | no-hang 協議傳播範本；證據為體外研究外推＋自我實驗＋回顧分析（利益衝突） | 低劑量高頻呈現；同時是證據標註反面教材 |
+| [Magnus Midtbø](https://www.youtube.com/@magmidt) | 約 3.75M | 娛樂挑戰為主 | 僅品牌形態；內建「勿模仿職業訓練量」警示 |
+| [Geek Climber](https://www.youtube.com/@GeekClimber) | 約 315K | 娛樂＋自我挑戰 | 跟練日常呈現；證據等級低 |
+| StrengthClimbing（[官網](https://strengthclimbing.com/)；YouTube 頻道頁 URL 未查證，不推測 handle） | 訂閱數未查證 | protocol 型：測驗→限制因子→protocol→紅旗停止句 | **M3/M4 文件格式最接近**；內容自建 |
 
 ### 8.3 雜誌與 Podcast
 | 來源 | 型態 | 可用主張 | 連結 |
@@ -424,6 +455,12 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | TrainingBeta Podcast | 長訪談＋逐字稿；Vagy 多集（TBP 014／092／320）、Eva López 原則 | 原則層主張最可用；劑量多在付費 protocol | [TBP 014](https://www.trainingbeta.com/media/tbp-014-physical-therapist-jared-vagy-injury-prevention-treatment/) |
 | Power Company Podcast | 教練對談＋PT 訪談（Allison Stowers 談常見傷、何時看醫生） | 行為原則（休息、累積壓力、傷後保持活動） | [EP52](https://www.powercompanyclimbing.com/blog/2017/7/24/episode-52-common-climbing-injuries-with-allison-stowers) |
 | The Nugget Podcast | 傷病專家密度最高：Christophersen、Houghoughi（Climbing Physio）、Vagy、Baar 等 | 多專家對照表素材；仍屬訪談證據 | [傷病標籤](https://thenuggetclimbing.squarespace.com/episodes/tag/injuries) |
+| Gripped（加拿大，英文，年 6 期） | Technique 固定欄位，含拮抗肌訓練文（引攀岩 PT Nina Tappin，談肘肌腱病、肩夾擠、旋轉袖傷） | 教練／臨床訪談共識 | [Technique 分類](https://gripped.com/category/technique/)、[拮抗文](https://gripped.com/indoor-climbing/get-balanced-how-to-train-antagonist-muscles/) |
+| Grimper（法國，法文，1994 創刊，年 8 期，ISSN 1251-4187） | 進階專冊、訓練方法與物理治療 rubriques（零售商二手描述，未逐期查證固定欄位） | 專家／臨床共識 | [官網](https://www.grimper.com/) |
+| Klettern（德國，德文，ISSN 1437-7462） | 訓練與技術為既有方向；**2025 年併入《Outdoor》雜誌**，獨立刊名是否續存未取得官方公告，引用為現行刊物前須再確認 | 教練共識 | [klettern.de](https://www.klettern.de/)、[合併說明](https://de.wikipedia.org/wiki/Klettern_(Zeitschrift)) |
+| ROCK & SNOW（日本，日文，山と溪谷社，1998 創刊，2025 年起年 2 回） | 自由攀登／抱石／競賽／技術／裝備；有生理學與營養企劃，未查到固定醫療專欄 | 專家企劃 | [官方站](https://www.climbing-net.com/rock-and-snow/) |
+| Lattice Training Podcast | 訓練科學、恢復、肌力體能、心態訪談；查證時 178 集、最新 2025-07-05，是否停更未查證 | 教練共識 | [Apple Podcasts](https://podcasts.apple.com/gb/podcast/lattice-training-podcast/id1545163507) |
+| Hörst Training For Climbing Podcast | 訓練技巧、力量／耐力、心智技術、降低受傷風險；月更（查證見 #136，2026-12-08 肌腱主題） | 教練經驗 | [Apple Podcasts](http://podcasts.apple.com/au/podcast/eric-h%C3%B6rsts-training-for-climbing-podcast/id963297798) |
 
 ## 9. 第一性原理推導：組織負荷-修復模型 → Beta 產品規則
 
@@ -448,20 +485,50 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | 疼痛持續 ≥2 週未改善、雙側、或反覆降載仍惡化 | 進入 M4 問診流程＋建議 PT／運動醫學評估 | 轉介建議，不給治療處方 |
 | 任一紅旗（§9.4） | 立即顯示轉介文案，停止推薦相關訓練，保留提醒（PRD：二次確認＋記錄＋保留提醒，不可勾選降級） | 硬約束，LLM 不可覆寫 |
 | 青少年帳號＋手指痛 | 專屬紅旗路徑：生長板警示、建議就醫、不給成人滑車流程 | §6.8 |
-| 月經異常／疑似 RED-S 訊號（M6） | 警訊教育＋轉介；不輸出減重或熱量處方 | PRD 邊界 |
+| **入門禁忌篩檢（新使用者／首次訓練推薦前，必答）**：近 3 個月手術或重大創傷、懷孕或產後未經醫師許可、骨質疏鬆或骨密度低、抗凝血藥物使用中、未滿 18 歲、癌症治療中、未控制的心血管疾病 | 任一為是→不給一般訓練處方，顯示「先諮詢醫師／PT」文案與轉介選項；未滿 18 歲走青少年路徑（生長板警示、家長／教練知情）；篩檢結果記錄且定期重問（狀態會變） | 格式借 Hinge／Kaia 禁忌前置（§2.4）；Beta 不診斷，僅做許可閘門 |
+| RED-S 操作化訊號（M6，依 IOC REDs 共識 2023 CAT2，§6.6）：閉經 ≥3 個週期或月經稀發、骨壓力傷害史、男性性慾下降／晨勃減少（自填潛在指標）、進食障礙篩檢陽性、反覆生病／疲勞／表現下降（非特異） | 警訊教育＋轉介（運動醫學／婦產科／內分泌／營養師／心理專業依訊號）；不輸出減重或熱量處方；訊號僅作提示、非診斷 | PRD 邊界；CAT2 分級由專業人員執行，Beta 不計分判定 |
+| 心理危機訊號（自傷意念、顯著恐懼迴避影響生活） | 顯示台灣危機資源（§9.4 心理危機路徑）：立即危險 110／119、1925 安心專線（24 小時）、1995 生命線（24 小時）、1980 張老師（有服務時段）；停止訓練推薦，保留提醒 | 不診斷、不諮商；M12 私密自評邊界 |
 | 使用者要求診斷／治療處方 | 拒絕診斷，提供一般資訊與轉介選項；可提供「與醫療人員溝通的記錄摘要」（疼痛日誌匯出） | 對齊 MacLeod「管理自己的傷、找對專科」 |
 
-### 9.4 紅旗清單（M4，須 PT／醫師逐項審核後定版）
-- 神經症狀：小指／無名指麻木或無力（尺神經）、放射痛、進行性無力。
-- 功能喪失：肩抬不起來、突然無力、膝鎖住／無法承重／明顯不穩定。
-- 急性徵象：滑車爆裂聲後腫脹卡住、急性脫臼、明顯腫脹瘀血、無法活動。
-- 系統性：夜間痛醒、發燒紅腫（感染徵象）、不明原因體重下降。
-- 病程：雙側持續一個月以上、6–8 週無改善、反覆發作。
-- 青少年：持續 PIP 背側痛、腫脹、crimp 痛（生長板）。
+### 9.4 紅旗清單（M4，依急迫分級；須 PT／醫師逐項審核後定版）
+
+原則：紅旗文案定位是「停止訓練＋轉介就醫」，不是平台分診斷病；急症不得只轉 PT。台灣落地一律先急診分流，科別為就醫方向提示、非平台判定。
+
+**第一級：立即急診（撥 119／自行前往急診，停止活動）**
+| 紅旗 | 轉介方向 | 依據 |
+|---|---|---|
+| 疑似骨折、明顯變形、開放傷口、肌腱斷裂徵象（突然無力＋凹陷／爆裂感） | 急診→骨科／創傷團隊；開放性骨折盡快抗生素（NICE NG37：最好傷後 1 小時內、不延誤送醫） | [NICE NG37](https://www.ncbi.nlm.nih.gov/books/NBK368215/) |
+| 神經血管受損：末端冰冷、蒼白或發紫、無脈、進行性麻木無力；與傷勢不成比例的劇痛、被動伸展痛（腔室症候群徵象） | 急診→骨科／外科；有脈搏不能排除腔室症候群 | [StatPearls 腔室症候群](https://www.statpearls.com/articlelibrary/viewarticle/21629) |
+| 熱腫關節＋發燒（短期紅、熱、腫、痛且活動受限） | 當日急診→骨科（敗血性關節炎排除前視為疑似，緊急關節抽吸） | BSR 熱腫關節指引 2006，DOI 10.1093/rheumatology/kel163a |
+| 馬尾症候群徵象：突發雙側放射腿痛、鞍部感覺改變、排尿困難／尿滯留、糞失禁、進行性神經缺損 | 急診→急診 MRI＋神經外科／骨科脊椎 | [NICE CKS 腰背痛紅旗](https://cks.nice.org.uk/topics/back-pain-low-without-radiculopathy/diagnosis/assessment/) |
+| 訓練中胸痛、呼吸困難、暈厥（尤其運動中暈厥） | 撥 119→急診／心臟科；先停止運動 | 2021 AHA/ACC 胸痛指引 |
+| 深色（茶色／紅棕色）尿＋嚴重肌痛／無力／尿量減少（橫紋肌溶解疑慮） | 當日急診→急診／腎臟科 | [StatPearls 橫紋肌溶解](https://www.statpearls.com/ArticleLibrary/viewarticle/28509) |
+| 急性脫臼、無法活動、明顯腫脹瘀血快速擴大 | 急診→骨科 | 臨床共識 |
+
+**第二級：儘速就醫（當日～數日內門診，停止相關訓練）**
+| 紅旗 | 轉介方向 | 依據 |
+|---|---|---|
+| 癌症病史＋新骨痛、增大的腫塊、不明原因體重下降、夜間痛醒 | 骨科／腫瘤相關科，走疑似癌症路徑（NICE NG12：增大腫塊 2 週內超音波；兒童青少年不明骨腫脹疼痛 48 小時內 X 光） | [NICE CKS 肉瘤轉介](https://cks.nice.org.uk/topics/bone-soft-tissue-sarcoma-recognition-referral/management/referral-for-suspected-bone-soft-tissue-sarcoma/) |
+| 正中神經症狀（拇指／食指／中指麻、夜間手麻醒、握力下降）或頸椎放射痛（頸痛放射至手臂、合併無力） | 骨科／神經內科／復健科；進行性無力升級第一級 | 臨床共識 |
+| 尺神經症狀：小指／無名指麻木或無力、放射痛、進行性無力 | 骨科／復健科／神經內科 | 臨床共識 |
+| 功能喪失：肩抬不起來、突然無力、膝鎖住／無法承重／明顯不穩定 | 骨科／運動醫學 | 臨床共識 |
+| 滑車爆裂聲後腫脹卡住、手指無法彎曲 | 手外科／骨科（分級見 §6.1 Schöffl 2003） | §6.1 |
+| 青少年持續 PIP 背側痛、腫脹、crimp 痛（生長板） | 骨科／運動醫學，優先排除生長板損傷 | §6.8 |
+
+**第三級：安排專業評估（數週內，降載並監測）**
+- 病程：雙側持續一個月以上、6–8 週無改善、反覆發作、反覆降載仍惡化。
+- RED-S 訊號（§9.3）：閉經／月經稀發、骨壓力傷害史、進食障礙篩檢陽性→運動醫學／婦產科／內分泌／營養師。
 - 心理：傷後恐懼與迴避顯著影響生活（M12 自評＋轉介線索，不診斷）。
 
+**心理危機路徑（台灣在地資源，2026-12-16 查證官方來源）**
+- 立即人身危險：**110**（警察）／**119**（消防救護），24 小時；收訊不佳撥 112 轉接（[消防署說明](https://www.nfa.gov.tw/cht/index.php?code=list&ids=66)）。
+- 情緒危機／自殺防治：**1925 安心專線**（衛福部，24 小時全年無休免付費，[衛福部](https://mohw.gov.tw/np-23-1.html)）；**1995 生命線**（24 小時，[生命線總會](https://www.life1995.org.tw/?aid=2&iid=3)）。
+- **1980 張老師**：有服務時段（週一至週六 09:00–21:30 分段、週日白天），**非 24 小時**，文案不可寫錯（[張老師基金會](https://www.1980.org.tw/service_item_show.php?service_item_id=1)）。
+- 兒少保護／家暴／性侵害：**113 保護專線**（24 小時免付費，[衛福部保護服務司](https://dep.mohw.gov.tw/DOPS/fp-1183-6499-105.html)）；立即危險先撥 110。
+- 未查得教育部全國青少年心理專線官方頁；青少年情境列 1925／1995／1980＋113＋110，不杜撰專線號碼。
+
 ### 9.5 與 PRD 安全邊界對齊
-不診斷、不給個人化治療、不輸出減重、不用 LLM 做安全判斷；規則引擎＋硬約束＋二次確認＋記錄；每條推薦附來源與證據強度；安全內容免費；PT 審核 gate 與律師意見 gate 不可跳過。RehabFlow 的架構模式（紅旗停止、來源白名單、grounding＋safety 雙審、動作來自目錄）可作工程參考（§3）。
+不診斷、不給個人化治療、不輸出減重、不用 LLM 做安全判斷；台灣法規邊界：物理治療師法第 12 條規定疾病治療目的之物理治療須依醫師診斷／照會／醫囑，非疾病治療目的（健康促進、傷病預防）不在此限（[全國法規資料庫](https://law.moj.gov.tw/LawClass/LawSingle.aspx?Pcode=L0020044&FLNO=12)）；診斷屬醫師業務（醫師法第 28 條）。Beta 與 PT 合作（M11）僅能定位預防教育、評估測試、運動指導與轉介提示，疾病治療須回醫師診斷路徑，律師意見 gate 確認；規則引擎＋硬約束＋二次確認＋記錄；每條推薦附來源與證據強度；安全內容免費；PT 審核 gate 與律師意見 gate 不可跳過。RehabFlow 的架構模式（紅旗停止、來源白名單、grounding＋safety 雙審、動作來自目錄）可作工程參考（§3）。
 
 ## 10. 完整動作庫（M3 內容草案，須 PT 審核）
 
@@ -482,7 +549,7 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | 反向腕彎舉 | 腕伸肌群（橈側伸腕肌等） | 5 kg 長帶／輕啞鈴，前臂支撐 | 3×15（Hörst 15–25×2–3） | 前臂離開支撐、用肩代償 | 進：慢離心、加負荷。退：等長腕伸 45–90 秒×2 |
 | 旋前／旋後訓練 | 旋前圓肌、旋後肌 | 5 kg 帶或錘子／水瓶 | 2×20–25 | 肘離身、軀幹旋轉 | 進：加槓桿長度。退：減負荷 |
 | 腕屈肌伸展（活動度） | 腕屈肌群柔軟度 | 徒手／牆面 | 30 秒×3 | 過度壓迫出現麻木仍繼續 | 進：手指伸展變化。退：減角度；麻木即停並進 M4 |
-| 肘等長（掌心朝上抵抗） | 腕屈肌群等長活化 | 另一手輕壓／桌緣 | 45 秒×5，痛 ≤3/10（保守共識） | 壓到疼痛上升、憋氣 | 屬復健向活化，M4 邊界內呈現；進階負荷須專業評估 |
+| 肘等長（掌心朝上抵抗） | 腕屈肌群等長活化 | 另一手輕壓／桌緣 | 45 秒×5，痛 ≤3/10（保守共識） | 壓到疼痛上升、憋氣 | 屬復健向活化，**止痛證據不一致（§5.3），待 PT 審核，非個人化處方**；僅 M4 篩檢後呈現，進階負荷須專業評估 |
 | 肩外旋等長（推門框） | 外旋肌群等長活化 | 門框／牆 | 30 秒×5/邊 | 聳肩、肘離身 | 退階版外旋；無痛後進彈力帶版 |
 | 迷你帶側走 | 臀中肌、髖外展肌群 | 迷你帶 25 lbs（膝上／踝上） | 3×12 步/邊 | 軀幹搖晃、膝內夾 | 進：30 lbs、踝上。退：15 lbs、膝上 |
 | 臀橋（迷你帶） | 臀大肌、腿後肌 | 迷你帶 25 lbs | 3×12–15 | 腰過伸、膝內夾 | 進：單腳臀橋。退：徒手 |
@@ -498,6 +565,8 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 
 共同原則：拮抗課放攀岩日之後或隔天，不佔休息日；手指高強度訓練與硬攀之間留恢復；每週至少 1–2 天完全休息；隔天疼痛記錄是排程輸入，不是事後日誌。
 
+**「每日小功課」定位（P0 修正，2026-12-16 檢核後）**：下述等長活化組合（肘等長 45 秒×5、肩外旋等長 30 秒×5/邊、腕屈肌伸展 30 秒×3）源自 Rio 等長劑量的臨床慣例變體。依 §5.3，**等長收縮的即時止痛效果證據不一致、未被獨立複製**，不得宣稱止痛療效。此組合在 Beta 中屬**待 PT 審核的復健向功能草案**，不是個人化治療處方：僅在使用者已完成 M4 紅旗篩檢、且文案明標「一般資訊、證據不一致、疼痛持續或加重應就醫」時才可呈現；是否上線、劑量與適用條件由 PT 審核 gate 定版。三種週表（攀 2／3／4 次）對此組合採一致處理：有症狀且通過篩檢者可每日執行約 10 分鐘，無症狀者不需執行；攀 4 次者若隔天疼痛趨勢上升，優先降載而非加做小功課。
+
 ### 11.1 攀 2 次／週（最常見情境）
 | 日 | 內容 |
 |---|---|
@@ -509,7 +578,7 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | 六 | 攀岩（主課）＋拮抗 B（前臂＋髖：手指伸展、反向腕彎舉、旋前旋後、迷你帶側走、臀橋） |
 | 日 | 隔天疼痛記錄；休息 |
 
-每日小功課（有症狀者，約 10 分鐘，M4 邊界內）：肘等長 45 秒×5、肩外旋等長 30 秒×5/邊、腕屈肌伸展 30 秒×3；疼痛判準與停止規則依 §9。
+每日小功課（有症狀且通過 M4 紅旗篩檢者，約 10 分鐘）：肘等長 45 秒×5、肩外旋等長 30 秒×5/邊、腕屈肌伸展 30 秒×3。定位與證據標示見 §11 開頭「每日小功課定位」：止痛證據不一致、待 PT 審核、非個人化處方；疼痛判準與停止規則依 §9。
 
 ### 11.2 攀 3 次／週
 | 日 | 內容 |
@@ -522,6 +591,8 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | 六 | 休息 |
 | 日 | 一般肌力（可選）或休息；週回顧（疼痛趨勢、完成率） |
 
+每日小功課：與攀 2 次一致處理（有症狀且通過 M4 篩檢者每日約 10 分鐘，定位見 §11 開頭）；無症狀者不需執行。
+
 ### 11.3 攀 4 次／週（進階，總負荷管理優先）
 | 日 | 內容 |
 |---|---|
@@ -533,11 +604,11 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 | 六 | 攀岩（量）＋拮抗 B（縮短版） |
 | 日 | 完全休息；週回顧 |
 
-4 次／週時拮抗課不加量、只維持；任一週隔天疼痛趨勢上升即切換降載週，不硬撐排程（反 Power Company 不可暫停模式）。
+4 次／週時拮抗課不加量、只維持；任一週隔天疼痛趨勢上升即切換降載週，不硬撐排程（反 Power Company 不可暫停模式）。每日小功課與攀 2／3 次一致處理（定位見 §11 開頭）；隔天疼痛趨勢上升時優先降載，不以加做小功課替代降載。
 
 ### 11.4 降載期（deload，1–2 週）
 - 攀岩量砍約 1/3、強度上限下修：不試 project、不 campus、不單臂 lock-off、避大角度 undercling 與全 crimp 高負荷。
-- 拮抗維持活化劑量（組數減半、強度中等），保留每日小功課。
+- 拮抗維持活化劑量（組數減半、強度中等）；每日小功課依 §11 開頭定位一致處理（有症狀且通過篩檢者可保留，止痛證據不一致、待 PT 審核）。
 - 出口條件：連續兩次攀岩後隔天疼痛不升、功能正常→進入回歸期；未達→延長降載或進 M4。
 
 ### 11.5 回歸期（return，2–4 週漸進）
@@ -562,7 +633,8 @@ Beta：青少年手指痛不可套成人滑車流程；持續 PIP 背側痛／�
 **開源**：weyucou/hangboard-trainer、slm37102/simple-climbing-training-planner、cruxbetalabs/reconstruct 的 stars／授權；成熟攀岩傷病預防 App 開源專案（未查到）；臨床審核開放授權 PT 動作庫（未查到）；可商用攀岩專屬姿勢模型（未查到）。
 **書籍**：Perry《Climb》全項；「Saul」與《Gimme Kraft!》關係；Eva López 專書／英譯本（查無）；Hörst 3rd ed. 完整目錄章號與 2027 4th ed.；Anderson／Bechtel／Goddard & Neumann／Sagar／Kettle 拮抗獨立章；各書頁數書店差異未逐本核對；《攀岩實用訓練》原著資訊；Consuegra 年份差異；《Objectif septième degré》法譯年份；Klettermedizin／Climb Injury-Free 日譯本；台灣原創訓練／傷病專書（未查到）；多數書籍電子書平台與台灣通路未逐本查證。
 **論文／證據**：攀岩專屬內外側上髁炎治療 RCT；TFCC 前瞻隊列／RCT；肩 SLAP／撞擊／旋轉肌治療 RCT；月經週期與攀岩表現／傷害研究；攀岩心理回歸量表／RCT；campus／hangboard 年齡限制預防效果 RCT；屈伸比與傷害因果；ACWR 攀岩驗證；Mastrofini 2024 session-RPE 論文原始出處；攀岩蛋白質需求直接測定；膠原蛋白對滑車／手指傷害效果；肌腱膠原時間曲線的原始論文逐項對照（本文件標次級來源）。
-**YouTube／媒體**：StrengthClimbing 訂閱數；Emil Abrahamsson 贊助名單；Movement／Hannah／Geek 拮抗專門劑量；EpicTV 原創訓練文章（查無）。
+**YouTube／媒體**：StrengthClimbing 訂閱數與 YouTube 頻道頁 URL（官網已查證）；Emil Abrahamsson 贊助名單；Movement／Hannah／Geek 拮抗專門劑量；EpicTV 原創訓練文章（查無）；Grimper 訓練／物理治療欄位是否固定（僅零售商二手描述）；Klettern 2025 併入《Outdoor》後獨立刊名是否續存（未取得官方公告）；Lattice Training Podcast 是否停更；Ilgner《Rock Warrior's Way》2nd ed. 頁數各來源不一致；The Climbing Physio 專屬 YouTube 頻道（未查證）。
+**競品補查後仍未查證**：C4HP rehab 諮詢價格；Climb Strong 定價幣別（官網僅標 $）；TopLogger €75 年繳／月繳對應；Kilter／Tension 地區性 IAP；OpenBeta 捐款模式細節；台北角 CORNER 現行入場／月票價與技巧課總堂數；台中 Dapro／B-plus 系統訓練課官方價；高雄 Boulder Space 現行官方課程價；台灣攀岩者 REDs 盛行率（無研究）；教育部全國青少年心理專線官方頁（未查得）。
 
 ## 14. 來源索引說明
 
