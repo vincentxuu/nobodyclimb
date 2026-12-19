@@ -12,13 +12,12 @@ import {
 } from './types'
 
 export class OpenAIProvider implements AIProvider {
-  readonly name = 'openai'
-  private readonly baseUrl = 'https://api.openai.com/v1'
-
   constructor(
     private readonly apiKey: string,
     private readonly defaultModel = 'gpt-4o-mini',
-    private readonly defaultEmbeddingModel = 'text-embedding-3-small'
+    private readonly defaultEmbeddingModel = 'text-embedding-3-small',
+    private readonly baseUrl = 'https://api.openai.com/v1',
+    readonly name: 'openai' | 'openrouter' | 'opencode' = 'openai'
   ) {}
 
   async chat(messages: ChatMessage[], opts: LLMCallOptions = {}): Promise<LLMResponse> {
@@ -40,7 +39,8 @@ export class OpenAIProvider implements AIProvider {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify(body),
     })
-    if (!res.ok) throw new Error(`OpenAI error: ${res.status} ${await res.text()}`)
+    if (!res.ok)
+      throw new Error(`OpenAI-compatible (${this.name}) error: ${res.status} ${await res.text()}`)
     const data = (await res.json()) as {
       choices: Array<{
         message: {
@@ -75,7 +75,7 @@ export class OpenAIProvider implements AIProvider {
         stream: true,
       }),
     })
-    if (!res.ok) throw new Error(`OpenAI stream error: ${res.status}`)
+    if (!res.ok) throw new Error(`OpenAI-compatible (${this.name}) stream error: ${res.status}`)
     let fullContent = ''
     const reader = res.body!.getReader()
     const decoder = new TextDecoder()
@@ -107,6 +107,7 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async embed(text: string, opts: EmbeddingOptions = {}): Promise<number[]> {
+    if (this.name !== 'openai') throw new Error(`${this.name} embedding is not configured`)
     const res = await fetch(`${this.baseUrl}/embeddings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
@@ -118,6 +119,7 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async embedBatch(texts: string[], opts: EmbeddingOptions = {}): Promise<number[][]> {
+    if (this.name !== 'openai') throw new Error(`${this.name} embedding is not configured`)
     const res = await fetch(`${this.baseUrl}/embeddings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
@@ -136,7 +138,6 @@ export class OpenAIProvider implements AIProvider {
     return openAIChatWithTools(
       this.baseUrl,
       this.apiKey,
-      'Bearer',
       opts.model ?? this.defaultModel,
       messages,
       tools,
@@ -147,12 +148,10 @@ export class OpenAIProvider implements AIProvider {
 
 /**
  * 共用的 OpenAI-compatible chatWithTools 實作
- * OpenAI 與 GitHub Models 共用（API 格式相容）
  */
 export async function openAIChatWithTools(
   baseUrl: string,
   apiKey: string,
-  authScheme: 'Bearer' | 'token',
   model: string,
   messages: ChatMessage[],
   tools: ToolSchema[],
@@ -182,7 +181,7 @@ export async function openAIChatWithTools(
     body.stream_options = { include_usage: true }
   }
 
-  const authHeader = authScheme === 'token' ? `token ${apiKey}` : `Bearer ${apiKey}`
+  const authHeader = `Bearer ${apiKey}`
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: authHeader },
@@ -207,7 +206,7 @@ export async function openAIChatWithTools(
       }
       finish_reason: string
     }>
-    usage: { prompt_tokens: number; completion_tokens: number }
+    usage?: { prompt_tokens: number; completion_tokens: number }
   }
 
   const choice = data.choices[0]
@@ -227,8 +226,8 @@ export async function openAIChatWithTools(
     stopReason:
       choice.finish_reason === 'tool_calls' || toolCalls.length > 0 ? 'tool_use' : 'end_turn',
     usage: {
-      input: data.usage.prompt_tokens,
-      output: data.usage.completion_tokens,
+      input: data.usage?.prompt_tokens ?? 0,
+      output: data.usage?.completion_tokens ?? 0,
     },
   }
 }

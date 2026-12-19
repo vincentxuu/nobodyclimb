@@ -6,7 +6,14 @@ import type { AgentCache } from './cache'
 // Model Configuration
 // ---------------------------------------------------------------------------
 
-export type ProviderName = 'workers-ai' | 'anthropic' | 'openai' | 'google' | 'github'
+export type ProviderName =
+  | 'workers-ai'
+  | 'anthropic'
+  | 'openai'
+  | 'google'
+  | 'openrouter'
+  | 'opencode'
+  | 'opencode-go'
 
 export interface ModelConfig {
   provider: ProviderName

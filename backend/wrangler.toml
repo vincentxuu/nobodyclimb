@@ -86,7 +86,10 @@ ANALYTICS_DATASET = "nobodyclimb_access_logs_preview"
 # wrangler secret put OPENAI_API_KEY --env preview
 # wrangler secret put ANTHROPIC_API_KEY --env preview
 # wrangler secret put GOOGLE_AI_API_KEY --env preview
-# LLM provider selection (cloudflare | openai | anthropic | google), default: cloudflare
+# wrangler secret put OPENROUTER_API_KEY --env preview
+# wrangler secret put OPENCODE_API_KEY --env preview
+# wrangler secret put OPENCODE_GO_API_KEY --env preview # Agent Judge
+# LLM provider selection (cloudflare | openai | anthropic | google | openrouter | opencode), default: cloudflare
 # LLM_PROVIDER = "cloudflare"
 # Embedding provider (cloudflare | openai | google), default: same as LLM_PROVIDER
 # WARNING: Changing EMBEDDING_PROVIDER requires full re-index of all documents in Vectorize
@@ -214,7 +217,10 @@ ANALYTICS_DATASET = "nobodyclimb_access_logs"
 # wrangler secret put OPENAI_API_KEY --env production
 # wrangler secret put ANTHROPIC_API_KEY --env production
 # wrangler secret put GOOGLE_AI_API_KEY --env production
-# LLM provider selection (cloudflare | openai | anthropic | google), default: cloudflare
+# wrangler secret put OPENROUTER_API_KEY --env production
+# wrangler secret put OPENCODE_API_KEY --env production
+# wrangler secret put OPENCODE_GO_API_KEY --env production # Agent Judge
+# LLM provider selection (cloudflare | openai | anthropic | google | openrouter | opencode), default: cloudflare
 # LLM_PROVIDER = "cloudflare"
 # Embedding provider (cloudflare | openai | google), default: same as LLM_PROVIDER
 # WARNING: Changing EMBEDDING_PROVIDER requires full re-index of all documents in Vectorize
