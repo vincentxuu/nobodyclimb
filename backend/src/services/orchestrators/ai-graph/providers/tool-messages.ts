@@ -9,7 +9,7 @@ import type { ChatMessage } from './types'
  */
 
 // ---------------------------------------------------------------------------
-// OpenAI chat completions 格式（OpenAI / GitHub Models / Workers AI 新版 schema）
+// OpenAI chat completions 格式（OpenAI / Workers AI 新版 schema）
 // ---------------------------------------------------------------------------
 
 export interface OpenAIToolCall {

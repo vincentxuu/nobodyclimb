@@ -359,7 +359,9 @@ export function createBuiltinHooks(deps: {
         await runAsyncJudge(
           env,
           payload.query as string,
-          '',
+          deps.models.judge.provider === 'opencode-go' && typeof payload.judgeContext === 'string'
+            ? payload.judgeContext
+            : '',
           payload.answer as string,
           deps.models,
           deps.langfuseTrace

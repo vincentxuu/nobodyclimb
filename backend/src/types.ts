@@ -281,8 +281,11 @@ export interface Env {
   OPENAI_API_KEY?: string
   ANTHROPIC_API_KEY?: string
   GOOGLE_AI_API_KEY?: string
-  GITHUB_TOKEN?: string
-  // AI Provider 選擇（cloudflare | openai | anthropic | google | github），預設 cloudflare
+  OPENROUTER_API_KEY?: string
+  OPENCODE_API_KEY?: string
+  OPENCODE_ZEN_API_KEY?: string
+  OPENCODE_GO_API_KEY?: string
+  // AI Provider 選擇（cloudflare | openai | anthropic | google | openrouter | opencode），預設 cloudflare
   LLM_PROVIDER?: string
   EMBEDDING_PROVIDER?: string
 }

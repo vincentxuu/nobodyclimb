@@ -68,11 +68,14 @@ type PartialModelConfig = Partial<ModelConfig> & {
 
 function normalizeModelConfig(
   value: PartialModelConfig | undefined,
-  fallback: ModelConfig
+  fallback: ModelConfig,
+  allowDecision = false
 ): ModelConfig {
+  if ((value?.provider as string | undefined) === 'github') return fallback
+  if (value?.provider === 'opencode-go' && !allowDecision) return fallback
   return {
     provider: value?.provider ?? fallback.provider,
-    model: value?.model ?? fallback.model,
+    model: value?.model ?? (value?.provider === 'opencode-go' ? 'jev-1.14' : fallback.model),
     temperature: value?.temperature ?? fallback.temperature,
     maxTokens: value?.maxTokens ?? fallback.maxTokens,
     // admin 可在 agent_models JSON 加 "thinking": true 重新開啟推理模型的 thinking
@@ -105,7 +108,7 @@ export async function loadModelMap(db: D1Database): Promise<ModelMap> {
       multiQuery: normalizeModelConfig(parsed.multiQuery, DEFAULT_MODEL_MAP.multiQuery),
       textToSql: normalizeModelConfig(parsed.textToSql, DEFAULT_MODEL_MAP.textToSql),
       rerank: normalizeModelConfig(parsed.rerank, DEFAULT_MODEL_MAP.rerank),
-      judge: normalizeModelConfig(parsed.judge, DEFAULT_MODEL_MAP.judge),
+      judge: normalizeModelConfig(parsed.judge, DEFAULT_MODEL_MAP.judge, true),
       embedding: normalizeModelConfig(parsed.embedding, DEFAULT_MODEL_MAP.embedding),
     }
   } catch {
@@ -540,6 +543,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         answer: finalAnswer,
         userId,
         totalTokens: tracker.getTotalTokens(),
+        judgeContext: result.sources
+          .filter((source) => source.excerpt)
+          .slice(0, 8)
+          .map((source) => `${source.title}: ${source.excerpt}`)
+          .join('\n')
+          .slice(0, 2000),
       })
     )
     waitUntilCtx.waitUntil(updateToolStats(env.DB, tracker.getTurnRecords()))

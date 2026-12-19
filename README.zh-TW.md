@@ -42,7 +42,7 @@ NobodyClimb 是一個攀岩社群平台，讓你記錄攀岩故事、追蹤完�
 | Web 前端 | Next.js 15 + React 19 + TailwindCSS | `apps/web/` |
 | 行動應用 | React Native + Expo 54 + Tamagui | `apps/mobile/` |
 | 後端 API | Hono + Cloudflare Workers (D1 / R2 / KV) | `backend/` |
-| AI 推論 | LangGraph + Multi-Provider (CF Workers AI / OpenAI / Anthropic / Google) | `backend/src/services/` |
+| AI 推論 | LangGraph + Multi-Provider (CF Workers AI / OpenAI / Anthropic / Google / OpenRouter / OpenCode Zen) | `backend/src/services/` |
 | AI 觀測 | Langfuse (trace / span / generation tracking) | `backend/src/utils/` |
 | 共用套件 | TypeScript (types / schemas / utils / hooks) | `packages/` |
 
@@ -98,7 +98,7 @@ pnpm format       # Biome 格式化
 ### 核心能力
 
 - **LangGraph 引擎** — 以狀態圖驅動 AI pipeline，模組化節點架構
-- **Multi-Provider** — 抽象層支援 Cloudflare Workers AI、OpenAI、Anthropic、Google 模型切換
+- **Multi-Provider** — 抽象層支援 Cloudflare Workers AI、OpenAI、Anthropic、Google、OpenRouter、OpenCode Zen 模型切換
 - **Langfuse 觀測** — 全鏈路 trace / span / generation 追蹤，成本與延遲可視化
 - **混合檢索** — 向量搜尋（BGE-M3）+ BM25 全文搜尋 + RRF 融合 + CRAG 降級
 - **三層重排序** — Cross-encoder（語意）→ MMR（多樣性）→ Popularity（領域特化）
@@ -110,6 +110,14 @@ pnpm format       # Biome 格式化
 - **配額系統** — 依等級設定每日使用上限（次數 + Token 雙重限制）
 - **RAG 評估** — 60 題 golden test set、多策略 A/B 比較、LLM-as-Judge 評分、子群體分析
 - **管理後台** — AI 設定、RAG 工具開關、日誌查詢、Prompt 設定、知識庫管理、成本追蹤
+
+#### 外部 LLM API Key
+
+本機在 `backend/.dev.vars` 設定 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GOOGLE_AI_API_KEY`、`OPENROUTER_API_KEY` 或 `OPENCODE_API_KEY`。OpenCode Zen 也接受 `OPENCODE_ZEN_API_KEY`。線上環境使用 Worker Secrets，例如在 `backend/` 執行 `pnpm exec wrangler secret put OPENROUTER_API_KEY --env preview`（正式環境使用 `--env production`）。
+
+在 `/admin/ai/agent` 的模型設定選擇 Orchestrator 或 HyDE 的 Provider，並輸入該服務支援的模型 ID。保留 Cloudflare 的 Embedding 與 Reranker，即可沿用現有向量索引。使用 Pipeline 時，須一併設定 `LLM_PROVIDER` 與相容的 Pipeline 模型 ID。OpenRouter、OpenCode Zen 的實際費用依服務商模型與方案計算，後台目前未納入外部模型的定價。詳見 `backend/.dev.vars.example`。
+
+OpenCode Go 可用於 Agent Judge 的 Decision API。設定 `OPENCODE_GO_API_KEY`，並在模型設定的 Judge 選擇 OpenCode Go，輸入 Decision 模型 ID（例如 `jev-1.14`）。[官方 Go 文件](https://opencode.ai/docs/console/go/#decision-models) 說明 Decision API 支援 RAG 應用，Go 的文字生成服務則為 coding agent 設計。
 
 ## 架構如何運作
 

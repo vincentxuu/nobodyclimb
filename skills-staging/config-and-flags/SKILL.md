@@ -13,15 +13,15 @@ description: 觀察到以下任一狀態時載入：功能在某環境開、另�
 |----|----------|------|--------------|
 | **Build-time（web）** | CI build 當下烘進 bundle | 所有 `NEXT_PUBLIC_*`（API_URL、ENABLE_ANALYTICS、ENABLE_AI_CHAT/STREAMING、GA/Clarity/PostHog/Sentry） | 重新 build+deploy；本地改 shell env 後重啟 dev server |
 | **Wrangler vars（runtime）** | deploy 時 | backend `wrangler.toml` 各 env 的 `CORS_ORIGIN`、`R2_PUBLIC_URL`、`AI_GATEWAY_SLUG`、`ANALYTICS_DATASET`；web `wrangler.json` 的 `SERVER_API_URL` | 改檔 + deploy |
-| **Wrangler secrets** | `wrangler secret put` | `JWT_SECRET`、`CWA_API_KEY`、`GOOGLE_CLIENT_ID`、`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`GOOGLE_AI_API_KEY`、`LANGFUSE_*`、`LLM_PROVIDER`/`EMBEDDING_PROVIDER` 若以 secret 設 | CI 的 deploy-api.yml 會在 deploy 後自動重新 put 主要 secrets |
+| **Wrangler secrets** | `wrangler secret put` | `JWT_SECRET`、`CWA_API_KEY`、`GOOGLE_CLIENT_ID`、`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`GOOGLE_AI_API_KEY`/`OPENROUTER_API_KEY`/`OPENCODE_API_KEY`/`OPENCODE_GO_API_KEY`、`LANGFUSE_*`、`LLM_PROVIDER`/`EMBEDDING_PROVIDER` 若以 secret 設 | CI 的 deploy-api.yml 會在 deploy 後自動重新 put 主要 secrets |
 | **DB `ai_config` 表（runtime, per-環境）** | admin UI / SQL 隨時 | `rag_strategy`、`use_langgraph_engine`、`react_models`、guard patterns、`pipeline_timeout_ms`、prompts | 立即生效，**不需 deploy**——AI 行為對不上 code 時先查這裡 |
 
 ## 已查證的旗標事實
 
 - **Analytics 雙閘**：build-time `NEXT_PUBLIC_ENABLE_ANALYTICS`（CI：main→true，其他→false）
   ＋ runtime hostname 檢查（只有 `nobodyclimb.cc`/`www.` 啟用）。preview 看不到 analytics 是設計，不是 bug。
-- **AI provider 選擇**：env `LLM_PROVIDER`/`EMBEDDING_PROVIDER` ∈ cloudflare|openai|anthropic|google
-  （factory 另支援 github，用 `GITHUB_TOKEN`），default cloudflare（Workers AI binding，免 key）。
+- **AI provider 選擇**：env `LLM_PROVIDER`/`EMBEDDING_PROVIDER` ∈ cloudflare|openai|anthropic|google|openrouter|opencode
+  （OpenRouter、OpenCode Zen 僅用於 LLM），default cloudflare（Workers AI binding，免 key）。
   選其他 provider 沒設對應 key → factory 直接 throw。Google 的 key 名是 **`GOOGLE_AI_API_KEY`**。
   wrangler.toml 內建警告：改 `EMBEDDING_PROVIDER` 需要全量重建 Vectorize index。
 - **Bindings（backend 各環境）**：`DB`(D1)、`CACHE`(KV)、`STORAGE`(R2)、`AI`(Workers AI)、
