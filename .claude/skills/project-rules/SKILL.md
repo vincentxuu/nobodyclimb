@@ -79,6 +79,7 @@ description: nobodyclimb 專案憲法 — 不變量、禁令、事實表、任�
 
 | 任務 | Skill |
 |------|-------|
+| 攀岩助理新模組開發前、競品與開源參考或架構選型 | `research-agent-feature` |
 | 新增 / 修改 backend API endpoint | `add-api-endpoint` |
 | 改 DB 結構（加表、加欄位） | `add-db-migration` |
 | 新增 web 頁面或功能 | `add-web-page` |
