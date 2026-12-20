@@ -1,6 +1,6 @@
 # Data collection brief for the climbing butler (task description for the agent)
 
-Goal: gather the **reference data** that the PRD (`../Beta Agent PRD.md`) needs. The data will be imported into the DB (Cloudflare D1 / SQLite) later. For now, only collect and organize it, with sources and licenses. Do not change backend code and do not write migrations.
+Goal: gather the **reference data** that the PRD (`../climbing-assistant-prd.md`) needs. The data will be imported into the DB (Cloudflare D1 / SQLite) later. For now, only collect and organize it, with sources and licenses. Do not change backend code and do not write migrations.
 
 ## Output structure (all of it inside this folder)
 

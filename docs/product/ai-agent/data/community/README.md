@@ -1,6 +1,6 @@
 # 岩友口碑推薦資料（community）
 
-這份資料是 Beta「岩友推薦」的來源：岩友在網路上公開推薦的地方、機構和商品。官方資料（健保署、衛福部等）在上一層目錄，不在這裡。
+這份資料是攀岩助理「岩友推薦」的來源：岩友在網路上公開推薦的地方、機構和商品。官方資料（健保署、衛福部等）在上一層目錄，不在這裡。
 - 狀態：round 1 六個切片完成；round 2（補蒐）完成，2026-12-10，見文末「Round 2」
 - 規格見 `BRIEF.md`，欄位寫法見 `scripts/CONVENTIONS.md`，缺口與待決事項見 `GAPS.md`
 
@@ -165,7 +165,7 @@ round 2 新增的提及大多是岩館和裝備。就醫、按摩、換底、南
 | `status_checked_at` | 查證日期 |
 | `deleted_at` | 只有 `closed` 會填（填 closed_at，沒有就填查證日期）；進 DB 後預設查詢用 `deleted_at IS NULL` 排除，後台仍看得到 |
 
-**前台顯示規則**：`closed` 不在前台出現（列表、搜尋、地圖、Beta 推薦、出攀規劃都不出現），只在後台看得到；`suspended` 照常顯示並標「暫停開放」；`unverified` 照常顯示，等確認後再改狀態。
+**前台顯示規則**：`closed` 不在前台出現（列表、搜尋、地圖、攀岩助理推薦、出攀規劃都不出現），只在後台看得到；`suspended` 照常顯示並標「暫停開放」；`unverified` 照常顯示，等確認後再改狀態。
 
 目前狀態：closed 3（POGO、攀岩小館、國光客運 1811／1812）、suspended 1（龍洞南口海洋公園）、unverified 4。加欄位前的版本備份為 `processed/recommendations.round2.csv`。
 **注意**：重跑 `scripts/merge_r2.py` 會蓋掉這些欄位，重跑後要重新加回。

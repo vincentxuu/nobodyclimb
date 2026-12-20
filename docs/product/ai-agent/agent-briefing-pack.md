@@ -1,10 +1,10 @@
-# nobodyclimb Beta — 實作 Agent 背景包
+# NobodyClimb 攀岩助理 — 實作 Agent 背景包
 
 給實作 agent（Claude Code 或同等工具）的交接文件。目標：照 PRD＋原型＋Issues 一塊一塊建，每塊可獨立 review。
 
 ## 必讀材料（依序）
 
-1. **PRD（唯一規格來源）**：repo 內 `docs/product/ai-agent/Beta Agent PRD.md`（develop 最新版，#508–#512 已 merge）。12 模組 M1–M12、§10 十四項已決事項、原型審查十項裁決、P0–P7 階段表都在裡面。PRD 與其他文件衝突時以 PRD 為準。
+1. **PRD（唯一規格來源）**：repo 內 `docs/product/ai-agent/climbing-assistant-prd.md`。12 模組 M1–M12、§10 十五項已決事項、原型審查十項裁決、P0–P7 階段表都在裡面。PRD 與其他文件衝突時以 PRD 為準。
 2. **互動原型**：Vincent 的 Claude artifact 匯出 HTML（V5，12 頁，淺/深色）。流程手感以原型為準，但下列已裁決偏離以 PRD 為準（原型尚未同步修正）：
    - M4 紅旗：預勾＋取消二次確認＋記錄（原型「系統不代選」作廢）
    - 首頁 7 入口照 PRD 命名定位，PT 後台不進一般首頁
@@ -24,7 +24,8 @@ P0 #513 先行（所有模組前置）→ P1 #514 M1、#515 M2、#516 M3 → P1 
 
 ## 不可違反的邊界（PRD 安全設計，實作時當硬約束）
 
-- Agent 只在最難的一步起草，使用者確認才寫入（draft/confirm）；read tools 自動，write tools 一律草稿。
+- 草稿依 PRD §5.1、§10 第 15 項由業務模組管理，手動與 AI 共用同一流程。read tools 依權限讀取，write tools 只能起草，本人確認後才正式生效。
+- #513 先以目標模組驗證。沿用模組自己的草稿狀態或表單，修改既有資料時保留生效版本。驗收涵蓋重送、放棄、越權、過期及復原衝突。舊 Issue 中的集中式草稿表與通用確認端點要求已由 PRD §5.1 取代。
 - 安全邊界是規則引擎與硬約束，不是 LLM 判斷：不診斷、不給病名、紅旗只升級不降級、取消預勾需二次確認＋記錄 `agent_safety_events`。
 - 飲食不給減重建議、不用餐點評分。
 - 裝備退役依原廠規則表，不由 LLM 判斷「還能用」。

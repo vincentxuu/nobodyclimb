@@ -1,6 +1,6 @@
-# Beta 參考資料集
+# 攀岩助理參考資料集
 
-給 `../Beta Agent PRD.md` 用的參考資料：只蒐集、整理，附來源與授權，還沒有匯入 D1，也沒有寫 migration。
+給 `../climbing-assistant-prd.md` 用的參考資料：只蒐集、整理，附來源與授權，還沒有匯入 D1，也沒有寫 migration。
 取得日期一律是 2026-12-10。缺漏、要付費、要人工、有法律風險的項目寫在 [GAPS.md](GAPS.md)，D1 表結構草稿在 [schema-proposal.md](schema-proposal.md)。
 
 ## 目錄
