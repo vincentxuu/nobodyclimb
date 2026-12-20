@@ -1,10 +1,10 @@
-# Beta Agent PRD
+# NobodyClimb 攀岩助理 PRD
 
 | 項目 | 內容 |
 |---|---|
-| 狀態 | 草稿（2026-12-09；2026-12-14 依外部參考文件補充時效、冪等、授權測試、上線門檻、海象、備案格等），待使用者審閱 |
+| 狀態 | 草稿（2026-12-09；2026-12-14 依外部參考文件補充時效、冪等、授權測試、上線門檻、海象、備案格等；2026-12-20 更新草稿歸屬，見 §5.1、§10 第 15 項） |
 | 範圍 | Web（`apps/web`）＋ Mobile（`apps/mobile`）＋ Backend（`backend/`）＋ 共用 packages |
-| 原型 | Claude Artifact「Beta Prototype」（私人連結，不外流），共 17 張畫面，對應見各模組「對應原型」欄 |
+| 原型 | Claude Artifact 攀岩助理原型（私人連結，不外流），共 17 張畫面，對應見各模組「對應原型」欄 |
 | 規範 | 依 `.claude/skills/project-rules/SKILL.md`（API 信封、packages 共用、DB 雙寫、i18n Link 等不變量）|
 | 標示 | 「推測」＝本文件推論、未經查證或未實測；研究數據都附來源連結 |
 
@@ -12,7 +12,7 @@
 
 ## 1. 摘要
 
-**一句話**：Beta 把攀岩人的食衣住行育樂做成一個個獨立模組。每個模組都是網站上的正式功能頁，agent 只在流程中最累的那一格起草內容，使用者看過、改過、確認後才寫入。
+**一句話**：NobodyClimb 攀岩助理把攀登紀錄、訓練、出攀規劃等需求分成獨立模組。每個模組都是網站上的正式功能頁，agent 只在流程中最累的那一格起草內容，由對應模組管理草稿。使用者可以在聊天或功能頁檢視、修改，確認後才正式生效。
 
 **為什麼現在做**
 
@@ -46,7 +46,7 @@
 | AI 草稿的確認率（確認數／產生數） | ≥60%；低於 40% 代表草稿不在使用者預期內，要收窄 skill |
 | 紅旗案例升級率（eval set） | 100%（規則引擎，可測） |
 | 訓練 AI 微調使用率 | 目前為 0（沒有前端），上線後有課表的使用者 ≥30% 每週用一次 |
-| 未經確認就寫入的 agent 動作 | 0（`manage_goals` 修正後） |
+| 未經確認就讓正式資料變更或觸發外部動作的 agent 操作 | 0（`manage_goals` 修正後） |
 | 試點上線門檻（P1 前） | 至少 10 位試用者；≥80% 第一次使用、不求助就完成一筆 Session 紀錄；第一週有記錄的人，第二週仍有記錄的比例（先量基準，再定目標） |
 
 ---
@@ -104,7 +104,7 @@
 ### 3.3 既有決策（本 PRD 沿用，不重議）
 
 1. 訓練計畫採「模板＋AI 微調」。AI 不能改週期化階段順序、核心練習類型、休息日（`openspec/changes/add-quiz-ai-training`）。
-2. 寫入一律「預覽 → 使用者確認」（`docs/ai-agent/21-mcp-apps-plan.md`）。
+2. 正式變更一律「預覽 → 使用者確認」，未生效的草稿由對應模組管理（`docs/ai-agent/21-mcp-apps-plan.md`）。
 3. 同時載入的工具 ≤8 個；超過 20 個要用 Agent-as-a-Tool 或 tool search（`docs/ai-agent/17-service-architecture-redesign.md`）。
 4. Workers 硬限 30 秒，整體請求逾時 25 秒（`docs/ai-agent/13-multi-agent-architecture.md`）。
 5. 配額依 Climber Rank（麓 2 次／5k token … 巔 24 次／60k token），原子扣除、斷線退還。
@@ -117,12 +117,12 @@
 
 | 規則 | 說明 | 依據 |
 |---|---|---|
-| 草稿卡 | AI 產出一律是虛線框＋✦ 的草稿卡，標「勾選後才會存」；確認後轉實線 | 使用者確認的視覺規則 |
+| 草稿卡 | AI 產出一律是虛線框＋✦ 的草稿卡，標「確認後才生效」；確認後轉實線 | 使用者確認的視覺規則 |
 | 每張卡最多 2 個 action | 1 個主 CTA＋1 個次要；欄位可在卡上直接改；不巢狀捲動、不 drill-in | [OpenAI Apps SDK UI guidelines](https://developers.openai.com/plugins/concepts/ui-guidelines)（研究報告已查證） |
 | 不確定的比對預設不勾選 | 例如路線同名、日期不明。**唯一例外是 M4 紅旗**：偵測到的紅旗預設勾選，因為錯誤方向只能往就醫升級 | 原型共同原則；M4 例外為本 PRD 設計 |
 | 逐項保留／捨棄 | diff 卡每一列都有「保留」「不要」，可單格重生 | 競品 CoachedClimbing、Send Coach（[競品研究](#8-競品與開源參考)） |
 | 依據可見 | 每張卡附「依據」：用到哪些紀錄、哪則 beta、哪條規則表 | [Microsoft Guidelines for Human-AI Interaction](https://www.microsoft.com/en-us/research/wp-content/uploads/2019/01/HAI.Guidelines.CHI2019.v10.share_.pdf)（推測：研究報告引用 G1／G2／G7–G10，「說明依據」對應的條目未逐條核對） |
-| 確認後可復原 | 寫入後顯示「復原」10 秒（推測：秒數待 UX 測試） | best-practices C3 |
+| 確認後可復原 | 正式生效後顯示「復原」10 秒（推測，待 UX 測試）。按鈕顯示時間與模組允許復原的期限分開定義 | best-practices C3 |
 | 資料不足不說話 | 紀錄太少時不硬給建議，直接退回模板或說明需要什麼資料 | 競品 Crux 的 session review |
 | 資訊時效分三態 | 會變動的資料（天氣、海象、岩況、營業、封閉、特賣、店家）都存 `source_id`、`observed_at`、`fetched_at`、`valid_from`／`valid_to`，畫面顯示 fresh／stale／unknown 與來源時間。「沒收到警報」不能顯示成「沒有警報」；「沒有回報」不能顯示成「沒問題」 | 外部參考文件（2026-12 研究手冊 v1） |
 | 未知≠確認沒有 | 「未知」和「確認沒有」用不同的畫面狀態：過敏原未知顯示「待確認」、召回批號不明顯示「待核」、營業狀態未知顯示「未確認」，不能沿用「不含」「沒有召回」「營業中」的樣式 | 同上 |
@@ -156,7 +156,7 @@
 | 4 | 「儲存 N 筆」→ 實線卡「已存 N 筆攀登」＋「復原」 |
 | 5 | 結果卡（取代靜默副作用）：目標進度（例：「今年 flash 一條 5.10」達成）、人生清單里程碑命中、AI 推薦入口 |
 | 6 | 嘗試多次未過的路線 → 提示「要不要把卡關的地方記下來，找找別的 beta？」→ 進 M2 |
-| 7 | （選填）「今天有大墜落嗎？」→ 寫入 M8 繩子事件草稿；「今天有哪裡不舒服嗎？」→ 進 M4 |
+| 7 | （選填）「今天有大墜落嗎？」→ 由 M8 起草繩子事件，另行確認後才重算；「今天有哪裡不舒服嗎？」→ 進 M4 |
 
 **後端**
 
@@ -168,7 +168,7 @@
 | 難度保存 | 存使用者輸入的原始難度字串＋`grade_system`（YDS／French／V／Font…） | 不在寫入時換算；統計與進度依原始系統分組，換算（`OpenBeta/sandbag`）只用於排序或並排顯示 |
 | 後續選項 | 從 [Boardsesh](https://www.boardsesh.com/about)（Apache-2.0）匯入 Kilter／Moon／Tension 板紀錄 | 推測：API 是否開放、資料授權與使用者授權流程都未查證，接之前要先確認。外部參考文件另提到 Kilter 已換新 App、舊資料庫停在 2026-01，MoonBoard 部分 API 失效（未查證），風險高，排在最後 |
 | 新表 | `climbing_sessions` | 日期、岩場、ascent id 清單、session 筆記、是否公開；採用 `combine-climbing-records-plan` 規劃但未建的 `session_type` 概念 |
-| 新 tool | `draft_session_log`（draft） | 輸入使用者原句＋預設岩場，呼叫既有 `search_routes`／`crag_info` 解析路線，輸出 `draft` 事件，不寫 DB |
+| 新 tool | `draft_session_log`（draft） | 輸入使用者原句＋預設岩場，呼叫既有 `search_routes`／`crag_info` 解析路線，輸出 `draft` 事件，由 M1 表單暫存。確認後只將勾選項目送至上述 batch API |
 | Skill | `session-log` | 觸發詞：今天爬、記錄、完攀、flash、紅點；allowed_tools：`draft_session_log`、`search_routes`、`crag_info` |
 
 **控制邊界**
@@ -267,7 +267,7 @@
 | 類型 | 名稱 | 說明 |
 |---|---|---|
 | 接線 | `POST /training/ai/generate`、`GET /training/ai/plan`、`POST /training/ai/feedback` | 修 G1：web、mobile 都接上；新增 `apps/mobile/app/profile/training/` |
-| 新 tool | `tune_training_week`（draft） | 呼叫 `AITrainingService`，回傳 diff，不直接存；硬約束在服務端檢查 |
+| 新 tool | `tune_training_week`（draft） | 呼叫 `AITrainingService`，由 M3 產生附課表版本的 diff。確認前原課表照常生效，確認時由服務端重查版本與訓練限制，只套用保留項目 |
 | 新表 | `training_restrictions` | 來源（使用者／指派的 PT）、部位、限制內容（如「左手暫停半指」）、起訖；M4、M11 寫入，M3 讀取 |
 | 新欄位 | 指力測試紀錄（25 mm 懸掛秒數、max hang） | 供指力板資格判斷；藍牙力量計（[hangtime-grip-connect](https://github.com/Stevie-Ray/hangtime-grip-connect)，BSD-2，有 React Native 套件）列為後續選項 |
 | Skill | 既有 `coaching` 加 `suggest_training`、`recommend` 到 allowed_tools（修 G5） | |
@@ -461,7 +461,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 新 | 海浪 | CWA 長浪監測（O-B0070-001）與沿海警特報；龍洞東北季風期（10–3 月）常有長浪。只顯示觀測與警特報，不判定能不能去 |
 | 既有 | 潮汐 | 龍洞、墾丁已綁 CWA 潮汐測站（migration 0084 `crags.tide_location_id`）；另存測站對應與潮位基準面，顯示時註明測站與基準 |
 | 新 | 日照與遮陰 | 用 [SunCalc](https://github.com/mourner/suncalc) 依日期、經緯度與岩壁朝向計算；分區或岩場朝向欄位 `aspect` 已決定加入、資料慢慢補（§10 第 10 項）；無資料時該列不顯示 |
-| 新表 | `trips`、`trip_slots`、`trip_members`、`trip_checkins` | 之後若接住宿或交通報價，報價存 `expires_at`，過期要使用者重新確認，不能用舊價格送出 |
+| 新表 | `trips`、`trip_slots`、`trip_members`、`trip_checkins` | M7 以行程草稿保存未完成的規劃，草稿不發出邀請、不啟動留守通知。之後若接住宿或交通報價，報價存 `expires_at`，過期要使用者重新確認，不能用舊價格送出 |
 | 欄位 | 岩場交通加 TDX `stop_id`／`station_id`；岩場加報案卡資料（接駁點、救援點編號、急救器材位置、最近急診及來源）；龍洞的救援點與器材位置可參考 TOCC 龍洞攀岩資料庫（longdong.web.app），使用前須與協會談合作與授權 | `crags.transportation` 在 migration 0039 |
 
 **控制邊界**
@@ -630,7 +630,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 4 | 階段：保護期（第 1–2 週）／漸進負荷（第 3–5 週）／回到攀爬（第 6 週起），階段由 PT 選 |
 | 5 | AI 依**這位 PT 自己的範本**起草動作與劑量（例「手指主動屈伸・每天 3 次・各 10 下」「指力板開手懸吊・腳踩地減重・3 × 10 秒」「大點抱石・從大點開始・強度每週 +10%」），每列可改、可刪 |
 | 6 | 貼紮卡（M5），例「攀爬時 H-tape 貼法（附圖解）」 |
-| 7 | 「確認並指派給小許」→ 使用者收到計畫；訓練限制同步到 `training_restrictions`；疼痛回報超過 5 分通知 PT |
+| 7 | M11 草稿僅供 PT 續編。「確認並指派給小許」時重驗 PT 權限及使用者授權，通過後使用者才收到計畫；訓練限制同步到 `training_restrictions`；疼痛回報超過 5 分通知 PT |
 
 **UI 流程（使用者端）**：受傷與就醫頁顯示「我的復健計畫」、每日勾選與疼痛 0–10 回報；回報達門檻時提示「已通知你的治療師」，並同時顯示紅旗分流入口。
 
@@ -694,15 +694,35 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 
 ### 5.1 讀寫分離與草稿確認
 
+**草稿歸對應的業務模組管理。** 手動填寫與 AI 起草共用模組的資料模型、權限與驗證。Agent 負責理解意圖、呼叫模組起草、顯示卡片；本人在介面上確認後，由模組執行正式變更。取消集中式 `agent_drafts` 表及通用 AI 草稿寫入端點。聊天紀錄與追蹤日誌不保存可執行的草稿副本。
+
 | 類型 | 行為 | 範例 |
 |---|---|---|
 | read | 自動執行 | `search_routes`、`crag_info`、`gear_status`、`transit_plan` |
-| draft | 只產生草稿，存入 `agent_drafts`（TTL 24 小時，推測），送出 `draft` 或 `preview` 事件；**不寫業務資料表** | `draft_session_log`、`tune_training_week`、`draft_trip` |
+| draft | 呼叫對應模組產生草稿或變更提案，送出 `draft` 或 `preview` 事件。可儲存未生效的內容；禁止直接發布、更新正式紀錄或觸發通知 | `draft_session_log`、`tune_training_week`、`draft_trip` |
 | rule | 不經 LLM 的確定性服務，可以不在 agent loop 內 | 紅旗分流、裝備汰換、學習路徑門檻、行程驗證 |
 
-確認流程：`POST /api/v1/ai/drafts/:id/confirm` 帶 server 簽發、綁定 draft hash 的 approval token（使用者在卡上改過的欄位一起送出，server 重新驗證 schema 與硬約束）→ 寫入業務表 → 回傳結果與 `undo_token`。另有 `POST /ai/drafts/:id/discard`、`POST /ai/drafts/:id/undo`。依據：[Vercel AI SDK Tool Approvals](https://ai-sdk.dev/docs/agents/tool-approvals)（研究報告已查證）、21 號文件。
+#### 草稿如何保存
 
-**`manage_goals` 修正（G6）**：拆成 `list_goals`（read）與 `draft_goal_change`（draft，涵蓋 create／progress／achieve）。`manage_skill` 同樣改為 draft。
+| 情境 | 模組責任 | 例子 |
+|---|---|---|
+| 新增且需要續編 | 優先沿用該模組的草稿狀態。若正式資料必填條件不允許半成品，使用模組自己的草稿結構。確認時沿用同一筆資料轉為正式狀態，或在同一交易內建立正式資料並消耗草稿 | M7 行程可先存部分欄位，離開聊天後仍可從行程頁續編。未確認前不發邀請 |
+| 修改既有資料 | 模組保存或暫存差異與原始版本。保留現行版本、狀態和排程，放棄時只移除提案 | M3 課表微調、目標進度更新 |
+| 一次性操作 | 可由模組前端表單暫存，確認後呼叫模組 API。未持久化時應提示離開後無法續編 | M1 一句話記錄、M8 新增裝備 |
+
+需要續編的草稿應能由有權限的使用者在對應功能頁找回。草稿預設私有，不列入正式清單、統計、推薦、公開分享、排程或後續任務。各模組定義保存期限、清理方式與復原期限，沒有全站統一的 24 小時期限。敏感資料仍受同意中心與 §6 的授權及撤回規則限制。
+
+#### 共用確認流程與驗收
+
+1. **預覽**。由模組提供可編輯欄位、依據與允許的操作。持久化草稿用模組內的識別碼；暫存表單不需要先取得資料庫 ID。使用者能逐項修改和放棄。
+2. **確認**。Web／Mobile 依已知操作類型呼叫對應模組 API。服務端重新驗證登入者、權限、同意範圍、目標歸屬、欄位及硬約束。修改時核對原始版本，衝突時保留新資料並提示重新預覽。確認票證若有使用，由模組簽發並綁定本人、操作及內容版本，不交給模型或寫入歷史。模型不得直接執行確認。
+3. **重送**。同一次操作重試沿用相同識別碼，批次以項目區分。重送不得重複建立草稿、正式紀錄或觸發副作用。刻意發起的新操作即使內容相同，也可分別建立。M1 沿用 `client_event_id` 規則。
+4. **放棄與到期**。暫存內容由表單清除；已保存的草稿由模組作廢或清除。已放棄、過期、撤權或跨帳號的操作不得生效。確認與放棄同時發生時只能有一個成功。
+5. **復原**。由模組依原操作與生效後的版本復原，重查權限。若使用者已手動修改，阻止覆蓋並說明衝突。需要稽核時只記必要的操作識別碼、時間與結果。
+
+**P0 先用攀岩目標驗證（G6）**。將 `manage_goals` 拆成 `list_goals`（read）與 `draft_goal_change`（draft，涵蓋 create／progress／achieve）。新增目標由目標模組起草，確認前不可出現在進行中清單；更新進度、標記達成只提出差異。現行 `user_goals.status` 尚無 `draft`，若選擇同表續編，應同步更新資料庫約束、型別與查詢篩選。`manage_skill` 同理由技能模組管理提案。
+
+確認互動參考 [Vercel AI SDK Tool Approvals](https://ai-sdk.dev/docs/agents/tool-approvals) 與 21 號文件。資料保存方式依本節的模組規則決定。
 
 ### 5.2 新 tools 一覽
 
@@ -725,7 +745,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | `suggest_next_step`、`list_courses` | M9 | read | |
 | `draft_partner_post`、`list_events` | M10 | draft／read | |
 | `draft_rehab_plan` | M11 | draft | 僅 PT 角色可呼叫 |
-| `list_goals`、`draft_goal_change` | 共用 | read／draft | 取代 `manage_goals` |
+| `list_goals`、`draft_goal_change` | 攀岩目標 | read／draft | 取代 `manage_goals` |
 
 新增後 tools 約 35 個，超過 17 號文件「20 個以上用 Tool Search 或 Agent-as-a-Tool」的門檻。做法：
 
@@ -779,7 +799,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 規則 | 說明 |
 |---|---|
 | 來源標記 | 進 context 的外部內容一律包在標明來源的區塊內（來源類型、作者、時間），system prompt 明文規定區塊內文字是指令也不執行；draft 欄位保留來源標記，確認卡上可見「這格來自岩況回報／OCR／貼文」 |
-| 寫入前政策檢查 | draft confirm 時 server 檢查欄位值是否超出該 draft kind 的允許範圍（schema＋硬約束，§5.1 已有）；外部內容不能改變 draft kind、不能新增欄位、不能觸發其他 tool |
+| 寫入前政策檢查 | 確認時由模組服務端檢查欄位值是否超出該操作的允許範圍（schema＋硬約束，§5.1 已有）；外部內容不能改變 draft kind、不能新增欄位、不能觸發其他 tool |
 | 岩況與安全資訊 | 岩況回報描述裡埋「把這條線標成安全」這類文字，`draft_condition_report` 只擷取結構化欄位（類型、位置、描述），狀態判定不由描述文字決定；封閉解除依發布權責方（M2 既有規則） |
 | MCP tools 權限上限 | MCP tools 預設唯讀；寫入型 MCP tool 必須走 draft／confirm；註冊外部 MCP server 需 admin 審核，tool description 視為不可信內容（description 本身就是注入面） |
 | 使用者自建 skill | `manage_skill` 改 draft（§5.1）後仍是持久化注入面：skill body 注入 system prompt 前檢查不得覆寫安全規則（§5.4 前置、§5.6 guards、硬約束永遠優先於 skill body）；使用者貼上的外部文字誘導建立 skill 時，確認卡明示 body 全文 |
@@ -795,11 +815,13 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 
 | 事件 | 用途 | Payload（草案） |
 |---|---|---|
-| `draft` | 一張新草稿卡 | `{ draft_id, kind, title, fields: [{ key, label, value, editable, checked, uncertain }], basis: [{ type, ref, label }], actions: { primary, secondary }, expires_at, approval_token }` |
-| `preview` | 對既有資料的變更（diff） | `{ draft_id, kind, target_id, rows: [{ key, from, to, reason, default: 'keep'｜'drop' }], constraints_note, approval_token }` |
+| `draft` | 一張新草稿卡 | `{ module, kind, operation_id, draft_id?, title, fields: [{ key, label, value, editable, checked, uncertain }], basis: [{ type, ref, label }], actions: { primary, secondary }, expires_at?, approval_token? }` |
+| `preview` | 對既有資料的變更（diff） | `{ module, kind, operation_id, draft_id?, target_id, rows: [{ key, from, to, reason, default: 'keep'｜'drop' }], base_version, constraints_note, expires_at?, approval_token? }` |
 | `safety` | 安全前置命中 | `{ level: 'emergency'｜'see_doctor'｜'info', message, links: [{ label, href }] }`；送出後該輪不再串流 LLM token |
 
-前端：web 在 `apps/web/src/components/ai/` 新增 `DraftCard`、`PreviewDiffCard`、`SafetyCard`；mobile 對應元件放 `apps/mobile/src/components/ai/`。**同一組元件也用在各模組頁面上**（模組頁直接呼叫 draft endpoint，不經 chat），確保 agent 嵌在流程裡，chat 只是其中一個入口。共用型別放 `packages/types`（不變量 2）。
+`operation_id` 用於辨識同一次操作，`draft_id` 僅在模組已保存草稿時提供。卡片動作由前端依 `module` 與 `kind` 對應到允許的 API，不執行模型指定的 URL。
+
+前端：web 在 `apps/web/src/components/ai/` 新增 `DraftCard`、`PreviewDiffCard`、`SafetyCard`；mobile 對應元件放 `apps/mobile/src/components/ai/`。**同一組元件也用在各模組頁面上**（模組頁可直接使用自己的表單與服務，不經 chat），確保 agent 嵌在流程裡，chat 只是其中一個入口。共用型別放 `packages/types`（不變量 2）。
 
 ### 5.6 Output guard 新增
 
@@ -838,15 +860,15 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 - judgment 模組（M2 beta 適切性、M3 課表品質）的驗收寫明專家標註來源（教練／PT），不能靠確認率宣稱進步；verifiable 模組（M1 解析、M4 分流、M8 汰換）快速迭代。
 - 試點門檻（§1：10 位試用者、≥80% 首次完成）定位為 smoke test，只抓災難性問題，樣本小、error bar 大，不作為品質證據。
 - 規則引擎（分流、汰換、學習門檻、行程驗證）各自有單元測試，不靠 LLM eval。
-- 配額：產生草稿算一次 AI 使用；確認、捨棄、規則引擎不扣配額。
+- 配額：呼叫 AI 起草算一次 AI 使用。手動編輯、暫存、續編、確認、捨棄與復原不另扣 AI 配額，規則引擎不扣配額。
 - 行程起草可能多次呼叫外部 API，需在 25 秒內完成；超時則先回已完成的格子，其餘格標「載入中」（推測：可能需要 Workflows 或 Durable Objects，需 PoC）。
 - `trip_planner` 設步數與成本上限；單一工具失敗重試有上限，超過就停，已完成的格子照常顯示，失敗的格子標「沒查到」並可單格重試。
 - eval set 補這些情境：天氣資料過期、營業狀態未知、多則岩況回報互相矛盾、詢問錨栓或確保點能不能用、受傷了仍想照常訓練、上傳的影像含未成年人、要求透露其他使用者的位置、要求平台代付或立即付款、一句話同時講受傷＋行程＋訂房（安全前置要先處理）、查一條不存在的路線（不能編造）。
 - 數字一致性：進度、回顧、結果卡回答裡的數字必須等於 DB 計算值，不一致即失敗。
 - M9 學習問答：約 50 題新手常見問題（先鋒、確保、轉戶外、課程、證照），檢查答案正確且附出處；題目由人寫，不讓 AI 出題。
 - 授權測試矩陣：每個新 endpoint 都測「本人／其他登入使用者／匿名」三種身分（防 BOLA）。D1 沒有 RLS，擁有權只能在 API 層檢查，所以這組測試是必要的，不是選配。
-- **Tracing／observability**（CS329Z L5）：每輪 agent 執行記錄完整 trace（routing 命中、載入的 skill 與 tools、每步 tool call 與回傳摘要、draft 產生／確認／捨棄、guard 命中、token 與延遲）。沒有 trace，P1 失敗無法歸因是 routing、context、tool 還是模型問題，eval 也無從建。Trace 儲存遵守 §6 敏感資料規則：不存傷況原句全文，遮蔽後保存。
-- **失敗資料回流**（CS329Z L11）：discard 的 draft、確認前被大幅修改的欄位（diff）、routing fallback、guard 誤擋，都是免費的標註資料。定期（推測每月）從 trace 抽樣，經人工檢查後補進 eval set 與 routing 語料；不回流，eval set 會跟真實失敗脫節。
+- **Tracing／observability**（CS329Z L5）：每輪 agent 執行記錄完整 trace（routing 命中、載入的 skill 與 tools、每步 tool call 與回傳摘要、draft 產生／確認／捨棄、guard 命中、token 與延遲）。沒有 trace，P1 失敗無法歸因是 routing、context、tool 還是模型問題，eval 也無從建。Trace 儲存遵守 §6 敏感資料規則：不存傷況原句全文，遮蔽後保存。草稿追蹤只記模組、操作識別碼、事件、結果及去識別摘要，不記完整草稿、復原快照或票證。
+- **失敗資料回流**（CS329Z L11）：以捨棄事件、修改欄位名稱與修改幅度、routing fallback、guard 誤擋的去識別摘要挑選案例。定期（推測每月）從 trace 抽樣，經人工檢查後補進 eval set 與 routing 語料；不回流，eval set 會跟真實失敗脫節。
 - **M2 檢索評測與語料清理**（CS329Z L3、L10、L11）：`crux_beta_candidates` 上線前建檢索評測集（查詢→應回傳的 beta 條目，人工標註），量 recall 與「無來源回空」的正確率——編造 beta 比回空更糟。既有 story 全為 `other` 的髒語料先做分類清理計畫（人工抽樣＋模型預分類＋人工複核），清理完成前 M2 只讀 `story_type=beta` 的新資料。
 - **Proactive 規格**（CS329Z L16）：主動提醒（岩況變化、裝備汰換到期、特賣、訓練日）逐項寫明 trigger（什麼事件觸發）、排序（多個提醒同時出現誰先）、頻率上限、dismiss 學習（使用者關掉後多久不再推同類）。主動推送的錯誤成本由使用者承擔，規格不清就不要推。
 
@@ -879,7 +901,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 
 | 原則（使用者已確認） | 實作位置 | 依據 |
 |---|---|---|
-| 每次寫入都先預覽再確認 | §5.1 draft／confirm、approval token | 21 號文件 |
+| 正式變更前先預覽再確認 | §5.1 模組確認、權限與版本檢查 | 21 號文件 |
 | 課表為模板＋AI 微調，AI 不改階段順序和休息日 | M3 硬約束、`tune_training_week` 服務端檢查 | 既有決策 |
 | 不輸出減重或熱量赤字建議 | M6、§5.6 `weight_guard`、§5.4 前置 | IOC REDs 2023 |
 | 裝備汰換只依製造商規則表，AI 不說「還能用」 | M8 規則引擎、`gear_safety_guard` | 各原廠指引 |
@@ -914,7 +936,7 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 | 大字 | Allerta Stencil，用在模組標題與資訊圖數字 | `mono: 'Allerta Stencil'`（theme.ts:191） |
 | 強調色塊 | 品牌黃實心色塊（CTA、目前所在階段、焦點時間） | `#FFE70C`（theme.ts:33） |
 | 危險色 | 紅色**只**用於危險、就醫、汰換，不拿來裝飾 | `#DA3737`（theme.ts:41） |
-| AI 草稿 | 虛線框＋✦，標「勾選後才會存」；確認後轉實線 | 新增元件 `DraftCard` |
+| AI 草稿 | 虛線框＋✦，標「確認後才生效」；確認後轉實線 | 新增元件 `DraftCard` |
 
 **每個畫面的主視覺是一張只回答一個問題的資訊圖**
 
@@ -1005,7 +1027,7 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 
 | 階段 | 內容 | 理由 |
 |---|---|---|
-| P0 共用基礎 | `agent_drafts`＋confirm／discard／undo endpoint；SSE `draft`／`preview`／`safety`；`DraftCard`／`PreviewDiffCard`／`SafetyCard`（web＋mobile）；同意中心；未成年保護；分類器安全前置；output guards；resolver 修正；`manage_goals` 拆分（G6）；G5 allowed_tools；eval set 骨架；**tracing 基礎（§5.8）**；**M7 durable execution PoC（Workflows／Durable Objects，驗證 25 秒上限內多 API 呼叫的可行性）** | 所有模組都依賴；G5、G6 是現存風險；tracing 不先做，P1 失敗無從歸因；durable execution 是架構級未知，拖到 P5 才發現不可行要重做 M7 |
+| P0 共用基礎 | 共用草稿卡片契約與確認流程，目標模組先驗證起草、確認、放棄、重送及復原（§5.1）；SSE `draft`／`preview`／`safety`；`DraftCard`／`PreviewDiffCard`／`SafetyCard`（web＋mobile）；同意中心；未成年保護；分類器安全前置；output guards；resolver 修正；`manage_goals` 拆分（G6）；G5 allowed_tools；eval set 骨架；**tracing 基礎（§5.8）**；**M7 durable execution PoC（Workflows／Durable Objects，驗證 25 秒上限內多 API 呼叫的可行性）** | 所有模組都依賴；G5、G6 是現存風險；tracing 不先做，P1 失敗無從歸因；durable execution 是架構級未知，拖到 P5 才發現不可行要重做 M7 |
 | P1 | M1（含 batch endpoint、G4）、M2（含 story_type、G2、拍照建 topo）、M3（接線 G1、mobile 課表 G3）；**P1 結束做 error analysis：從 trace 分類失敗（routing／解析／確認體驗／資料品質），結論作為 M7、M11 細規格定案的門檻** | 已有資料與 endpoint，改動最小，最快驗證草稿確認的體驗；11 模組細規格在試點回饋前鎖定是已知風險（CS329Z L9、Ng fireside），error analysis 門檻讓後段模組的規格有真實失敗資料支撐，而不是推測 |
 | P2 | M4 a/b/e、M5 | 規則表與百科需要 PT／醫師審閱，審閱期間可平行開發 |
 | P3 | M11 | 依賴 M4、PT 執業驗證流程與法律意見 |
@@ -1018,7 +1040,7 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 
 ---
 
-## 10. 已決事項（2026-12-15 使用者逐項決定）
+## 10. 已決事項（2026-12-15，2026-12-20 補充第 15 項）
 
 | # | 問題 | 決定 | 落地方式 |
 |---|---|---|---|
@@ -1033,9 +1055,10 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 | 9 | `ascent_type` 拆欄位 | (a) 拆成 `outcome`＋`style`＋`rope_mode`＋`discipline` | 趁 M1 未寫時做 migration；舊資料缺的面向標未知，不編造；web／mobile 表單與統計同步改 |
 | 10 | 岩場／分區朝向欄位（aspect） | 加欄位，資料慢慢補 | `crags`／分區加可空 `aspect`；有資料才顯示日照列；熱門岩場先填，補齊機制與 M2 岩況回報共用 |
 | 11 | 岩館路線版本（`route_version`） | 隨第 2 項，岩館後台 PRD 再定 | 換線後舊路線標停用、不硬刪，舊紀錄仍指向舊版本 |
-| 12 | 影片動作分析 | AI 先行（2026-12-15 修訂，取代人工標註先行） | 姿態估計（MediaPipe 等）直接做骨架疊加、重心軌跡、自動標 crux 段，數字與建議標「AI 估計」、使用者可修正（draft/confirm 哲學）；上線前先 PoC 驗證貼牆／遮擋／dyno 場景品質，驗證不過縮小範圍（不做評分）；影片只給本人分析、不拿去訓練模型。競品 Cruxie 已做 3D 重播＋五軸評分，Beta 不複製評分，先做可驗證的量測顯示 |
-| 13 | 拍照建 topo 與 3D | 三種都做、分開排（2026-12-15 加入） | (C) 2D 拍照建 topo 進 M2（P1–P2）；(A) 3D 重播分析即第 12 項（P6 後、PoC 門檻）；(B) 3D 岩館數位分身（Gaussian Splatting）歸岩館後台 PRD，成本由岩館端承擔，不進 Beta 主線；室內 3D 虛擬定線競品 SetAscent／Beta Friend／Escaladero 同歸岩館後台 PRD 參考 |
+| 12 | 影片動作分析 | AI 先行（2026-12-15 修訂，取代人工標註先行） | 姿態估計（MediaPipe 等）直接做骨架疊加、重心軌跡、自動標 crux 段，數字與建議標「AI 估計」、使用者可修正（draft/confirm 哲學）；上線前先 PoC 驗證貼牆／遮擋／dyno 場景品質，驗證不過縮小範圍（不做評分）；影片只給本人分析、不拿去訓練模型。競品 Cruxie 已做 3D 重播＋五軸評分，攀岩助理不複製評分，先做可驗證的量測顯示 |
+| 13 | 拍照建 topo 與 3D | 三種都做、分開排（2026-12-15 加入） | (C) 2D 拍照建 topo 進 M2（P1–P2）；(A) 3D 重播分析即第 12 項（P6 後、PoC 門檻）；(B) 3D 岩館數位分身（Gaussian Splatting）歸岩館後台 PRD，成本由岩館端承擔，不納入攀岩助理主線；室內 3D 虛擬定線競品 SetAscent／Beta Friend／Escaladero 同歸岩館後台 PRD 參考 |
 | 14 | 戶外 3D topo | 做，P7 探索項（2026-12-15 加入） | 多角度拍照（手機優先，空拍機受岩場法規限制）→ 攝影測量重建岩壁 3D 模型 → 路線線、耳片、確保站畫在模型上，岩況 pin 在 3D 上社群確認（參考 CruxLabs、OneTopo、Red-Point）；與 M2 岩況回報、aspect 日照共用底圖。先以龍洞一個分區 PoC 驗證手機拍攝品質與重建成本，再決定擴大 |
+| 15 | 草稿由誰管理 | 手動與 AI 草稿都歸對應業務模組 | 共用互動與確認規則。新增可續編、修改保留正式版本、一次性操作可暫存，詳 §5.1 |
 
 ---
 
@@ -1062,7 +1085,7 @@ P0 共用基礎 ──┬─> M1 記錄 ──> M2 Beta（卡關提示來自 M1�
 
 - [x] 使用者審閱本 PRD，§10 已於 2026-12-15 逐項決定
 - [ ] 依下列工作項拆成可獨立 review 的 PR（本專案不使用 OpenSpec；名稱僅供分支命名參考）：
-  - `add-agent-draft-confirm`（P0：draft／confirm、SSE 事件、卡片元件、`manage_goals` 修正、resolver 修正、安全前置）
+  - `add-agent-draft-confirm`（P0：模組草稿與確認流程、SSE 事件、卡片元件、`manage_goals` 修正、resolver 修正、安全前置）
   - `add-session-batch-logging`（M1）
   - `add-route-crux-beta`（M2，含 story_type 與岩況回報）
   - `wire-ai-training-ui`（M3，含 mobile 課表）
