@@ -1,6 +1,7 @@
 import { ANTI_STYLE_KEYWORDS } from '@nobodyclimb/constants'
 import { getDocuments } from '../../../core/documents'
 import { mergeResults, searchBM25 } from '../../../core/retrieval'
+import { filterRouteDocuments } from '../../../core/route-filter'
 import { hybridSearch } from '../../../tools/hybrid-search'
 import {
   AgenticStepTrace,
@@ -60,9 +61,10 @@ export const hybridSearchStep: PipelineStep = {
           if (doc.source_id === ctx.excludeRouteId) documents.delete(embeddingId)
         }
       }
-      ctx.candidateMatches = candidateMatches
+      filterRouteDocuments(documents, vectorFilter)
+      ctx.candidateMatches = candidateMatches.filter((m) => documents.has(m.id))
       ctx.documents = documents
-      ctx.retrievalScore = retrievalScore
+      ctx.retrievalScore = ctx.candidateMatches.length ? retrievalScore : 0
       return ctx
     }
 
@@ -161,17 +163,9 @@ export const hybridSearchStep: PipelineStep = {
 
     const qs = queryService
 
-    const cragFilter = vectorFilter['crag_id'] as { $in?: string[] } | undefined
-    const isMultiCrag = Array.isArray(cragFilter?.$in) && cragFilter.$in.length > 1
-    const MERGE_TOP_K = isMultiCrag
-      ? Math.max(20, pipelineConfig.merge_top_k * 2)
-      : pipelineConfig.merge_top_k
     const hasFilter = Object.keys(vectorFilter).some((k) =>
       ['grade_numeric', 'crag_id', 'area_id', 'region', 'route_type'].includes(k)
     )
-    const minScore = hasFilter
-      ? pipelineConfig.min_rrf_score_filtered
-      : pipelineConfig.min_rrf_score
 
     let candidateMatches: SearchResult[]
     let retrievalScore = 0
@@ -426,11 +420,14 @@ export const hybridSearchStep: PipelineStep = {
       }
     }
 
-    if (!ctx.candidateMatches) ctx.candidateMatches = candidateMatches
+    filterRouteDocuments(ctx.documents, vectorFilter)
+    candidateMatches = candidateMatches.filter((m) => ctx.documents?.has(m.id))
+    ctx.candidateMatches = candidateMatches
+    if (!candidateMatches.length) retrievalScore = ctx.retrievalScore = 0
     if (!ctx.retrievalScore) ctx.retrievalScore = retrievalScore
 
     // Tool Fallback：中等信心 + 空結果 → 切換到備選工具並重新執行
-    if (ctx.fallbackEnabled && candidateMatches.length === 0 && ctx.alternativeTool) {
+    if (!hasFilter && ctx.fallbackEnabled && candidateMatches.length === 0 && ctx.alternativeTool) {
       const fromTool = ctx.parsedQuery?.tool
       const toTool = ctx.alternativeTool
 

@@ -29,7 +29,7 @@ function makeD1() {
     CREATE TABLE routes (
       id TEXT PRIMARY KEY, crag_id TEXT, name TEXT, grade TEXT, route_type TEXT,
       description TEXT, tips TEXT, bolt_count INTEGER, height INTEGER, area_id TEXT,
-      first_ascent TEXT
+      first_ascent TEXT, status TEXT DEFAULT 'published'
     );
     CREATE TABLE route_videos (id TEXT PRIMARY KEY, route_id TEXT, video_id TEXT, sort_order INTEGER);
   `)

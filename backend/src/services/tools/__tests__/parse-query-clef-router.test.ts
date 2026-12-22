@@ -293,6 +293,22 @@ describe('router_model=clef：Clef 一次問工具 + 複雜度 + 模板', () => 
     expect(out.parsedQuery?.params).toEqual({ crag_name: '壽山' })
   })
 
+  it.each([
+    ['推薦我墾丁可以爬什麼12的路線', { grade: '5.12' }],
+    ['墾丁 12A 路線推薦', { grade: '5.12a' }],
+    ['推薦墾丁 11 到 12 的路線', { grade_min: '5.11', grade_max: '5.12' }],
+    ['墾丁 12 以上的路線', { grade_min: '5.12' }],
+    ['推薦墾丁 12 條路線', {}],
+    ['推薦墾丁 12 米的路線', {}],
+    ['推薦墾丁 V12 的路線', {}],
+    ['推薦墾丁 12/12 的路線', {}],
+    ['推薦墾丁 12 條 5.10 的路線', { grade: '5.10' }],
+  ])('hybrid：%s', async (query, filters) => {
+    const { exec } = setup(async () => answers('hybrid'), { routerModel: 'clef' })
+    const out = await exec(query)
+    expect(out.sqlParams).toEqual({ crag_name: '墾丁', ...filters })
+  })
+
   it('hybrid：query_type hybrid，params 帶岩場與難度', async () => {
     const { exec } = setup(async () => answers('hybrid'), { routerModel: 'clef' })
     const out = await exec('推薦我幾條龍洞 5.9 的路線')
@@ -380,5 +396,21 @@ describe('router_model=clef：退回 LLM', () => {
     const out = await exec('有什麼好玩的')
     expect(out.queryType).toBe('general-knowledge')
     expect(out.trace.query_parsing.confidence_fallback).toBe(true)
+  })
+})
+
+describe('LLM hybrid 保留明確條件', () => {
+  it('補回遺漏的簡寫難度及運攀類型', async () => {
+    const { exec } = setup(async () => answers('hybrid'), {
+      llm: { tool: 'hybrid', params: { crag_name: '墾丁' } },
+    })
+    const out = await exec('墾丁12的運攀路線')
+    expect(out.sqlParams).toEqual({ crag_name: '墾丁', grade: '5.12', route_type: 'sport' })
+  })
+  it('不覆蓋個人化區間', async () => {
+    const params = { grade_min: '5.12a', grade_max: '5.12b' }
+    const { exec } = setup(async () => answers('hybrid'), { llm: { tool: 'hybrid', params } })
+    const out = await exec('我爬過5.11，推薦12的路線')
+    expect(out.sqlParams).toEqual(params)
   })
 })

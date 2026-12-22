@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hybridSearch } from '../../tools/hybrid-search'
+import { recommendTool } from '../tools/recommend'
 import { searchRoutesTool } from '../tools/search-routes'
 import type { ToolContext } from '../types'
 
@@ -30,10 +31,11 @@ vi.mock('../tools/route-sources', () => ({
 
 const mockedHybridSearch = vi.mocked(hybridSearch)
 
-function makeCtx(): ToolContext {
-  const first = vi.fn().mockResolvedValue({ id: 'crag-longdong' })
-  const db = { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first })) })) }
-  return { env: { DB: db } } as unknown as ToolContext
+function makeCtx(cragId: string | null = 'crag-longdong'): ToolContext {
+  const first = vi.fn().mockResolvedValue(cragId ? { id: cragId } : null)
+  const all = vi.fn().mockResolvedValue({ results: [] })
+  const db = { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first, all })) })) }
+  return { userId: 'u', env: { DB: db } } as unknown as ToolContext
 }
 
 describe('searchRoutesTool vector filter', () => {
@@ -53,9 +55,75 @@ describe('searchRoutesTool vector filter', () => {
   })
 
   it('沒有難度字樣時不加 grade filter', async () => {
-    await searchRoutesTool.execute({ query: '適合新手' }, makeCtx())
+    await searchRoutesTool.execute({ query: '適合新手' }, makeCtx(null))
 
     const filter = mockedHybridSearch.mock.calls[0][1].vectorFilter as Record<string, unknown>
     expect(filter).toEqual({ type: { $eq: 'route' } })
   })
+})
+
+function mockCandidates(metadata: Record<string, unknown>[]) {
+  const documents = new Map(
+    metadata.map((meta, i) => [
+      String(i),
+      {
+        id: String(i),
+        source_id: String(i),
+        type: 'route' as const,
+        text: '路線名稱：測試\n描述：旁邊有條 5.12a',
+        metadata: JSON.stringify(meta),
+        embedding_id: String(i),
+        created_at: '',
+        updated_at: '',
+      },
+    ])
+  )
+  mockedHybridSearch.mockResolvedValueOnce({
+    documents,
+    candidateMatches: [...documents.keys()].map((id) => ({ id, score: 1 })),
+    retrievalScore: 1,
+    trace: {} as Awaited<ReturnType<typeof hybridSearch>>['trace'],
+  })
+}
+
+describe.each([
+  { tool: searchRoutesTool, field: 'results', input: { query: '推薦 5.12a 的路線' } },
+  { tool: recommendTool, field: 'recommendations', input: { grade: '5.12a' } },
+])('$tool.name 必要條件', ({ tool, field, input }) => {
+  it('無法解析岩場時不可搜尋其他岩場', async () => {
+    expect(await tool.execute({ ...input, crag: '未知' }, makeCtx(null))).toMatchObject({
+      count: 0,
+      [field]: [],
+    })
+  })
+  it('放寬搜尋後仍須保留岩場及精確難度，且不可從描述猜測', async () => {
+    const crag_id = 'crag-longdong'
+    mockCandidates([
+      { crag_id, grade: '5.12b' },
+      { crag_id, grade: '5.12' },
+      { crag_id },
+      { crag_id: 'other', grade: '5.12a' },
+      { crag_id, grade: '5.12a' },
+    ])
+    expect(await tool.execute({ ...input, crag: '龍洞' }, makeCtx())).toMatchObject({
+      count: 1,
+      [field]: [{ id: '4' }],
+    })
+  })
+  it('全部不符時回傳空集合', async () => {
+    mockCandidates([{ grade: '5.10a' }, {}])
+    expect(await tool.execute(input, makeCtx())).toMatchObject({ count: 0, [field]: [] })
+  })
+})
+
+it('只有查詢文字時也保留岩場與類型，先篩選再限制筆數', async () => {
+  const valid = { crag_id: 'kenting', grade: '5.12c', route_type: 'sport' }
+  mockCandidates([
+    ...Array(10).fill({ ...valid, route_type: 'trad' }),
+    { ...valid, crag_id: 'longdong' },
+    valid,
+  ])
+  expect(
+    await searchRoutesTool.execute({ query: '墾丁 5.12 運動攀' }, makeCtx('kenting'))
+  ).toMatchObject({ count: 1, results: [{ id: '11' }] })
 })

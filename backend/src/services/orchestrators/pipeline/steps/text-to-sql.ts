@@ -5,7 +5,6 @@ import { TimeoutError, withTimeout } from '../../../../utils/timeout'
 import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
 import {
   buildSqlResultHeader,
-  formatRouteLength,
   formatSqlFallback,
   formatSqlRowForLLM,
 } from '../../../core/documents'
@@ -29,6 +28,7 @@ import {
 } from '../../../domain/claimed-ascents'
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
+import { recommendationCandidates } from '../../recommendation-candidates'
 import { PipelineContext, PipelineStep } from '../types'
 import { parseSuggestedQuestions } from '../utils'
 
@@ -402,97 +402,15 @@ async function handleHybridPath(
     return fallbackToRag(ctx, 'personal_template_not_supported_in_hybrid')
   }
 
-  const { trace, queryService } = ctx
-  const params = { ...(ctx.sqlParams || {}) } as Record<string, unknown>
-
-  try {
-    // 解析 crag_name → crag_id
-    if (params.crag_name && !params.crag_id) {
-      const crags = ctx.preloadedCrags ?? []
-      const areas = ctx.preloadedAreas ?? []
-      const locationFilter = queryService.extractLocationFilter(ctx.request.query, crags, areas)
-      if (locationFilter?.cragIds?.length) {
-        params.crag_id = locationFilter.cragIds[0]
-      } else {
-        const crag = crags.find(
-          (c) => c.name === params.crag_name || c.name.includes(params.crag_name as string)
-        )
-        if (crag) params.crag_id = crag.id
-      }
-    }
-
-    const excludedIds =
-      ctx.climbed_route_ids && ctx.climbed_route_ids.length > 0 ? ctx.climbed_route_ids : undefined
-    const candidates = await sqlService.queryCandidates(params, excludedIds)
-
-    if (candidates.length === 0) {
-      return fallbackToRag(ctx, 'empty_candidates')
-    }
-
-    // 格式化為 context 文字
-    const sqlContext = candidates
-      .map((r) => {
-        const routeType =
-          r.route_type === 'sport'
-            ? '運攀'
-            : r.route_type === 'trad'
-              ? '傳攀'
-              : r.route_type === 'boulder'
-                ? '抱石'
-                : r.route_type === 'mixed'
-                  ? '混合攀登'
-                  : (r.route_type ?? '')
-        const parts = [`路線名稱：${r.name}`, `難度：${r.grade ?? '未知'}`]
-        if (routeType) parts.push(`類型：${routeType}`)
-        if (r.crag_name) parts.push(`岩場：${r.crag_name}`)
-        if (r.bolt_count) parts.push(`bolt 數：${r.bolt_count}`)
-        const length = formatRouteLength(r.height)
-        if (length) parts.push(`路線長度：${length}`)
-        if (r.description) parts.push(`描述：${(r.description as string).slice(0, 100)}`)
-        return parts.join('，')
-      })
-      .join('\n')
-
-    ctx.sqlCandidates = candidates
-    // 候選集最多 20 條，模型不加限制時會逐條列出全部（deepseek 約 1,400 output tokens），
-    // production max_tokens_generation=800 會截斷在清單中間，生成時間也拉長到接近 generation_timeout_ms
-    ctx.sqlContext = `${buildHybridContextHeader(candidates.length)}\n${sqlContext}`
-
-    const candidateDetails = candidates.map((r) => ({
-      name: r.name,
-      grade: r.grade ?? null,
-      route_type: r.route_type ?? null,
-      crag_name: r.crag_name ?? null,
-      bolt_count: typeof r.bolt_count === 'number' ? r.bolt_count : null,
-      height: formatRouteLength(r.height) || null,
-      description:
-        typeof r.description === 'string' && r.description.trim().length > 0
-          ? r.description.trim().slice(0, 200)
-          : null,
-    }))
-    const contextPreview = sqlContext.length > 1200 ? `${sqlContext.slice(0, 1200)}…` : sqlContext
-
-    trace.text_to_sql = {
-      path: 'hybrid',
-      candidate_count: candidates.length,
-      context_preview: contextPreview,
-      candidates: candidateDetails,
-    }
-
-    return ctx
-  } catch (err) {
-    ctx.trace.hybrid_error = err instanceof Error ? err.message : String(err)
-    return fallbackToRag(ctx, 'hybrid_error')
-  }
+  const { trace, ...result } = await recommendationCandidates(ctx, sqlService)
+  Object.assign(ctx.trace, trace)
+  return Object.assign(ctx, result)
 }
 
-/** Hybrid 候選集最多推薦幾條（模型從候選中挑選並比較，不逐條列出全部） */
-export const HYBRID_MAX_RECOMMENDATIONS = 6
-
-/** Hybrid 候選集的 context 開頭：說明這是候選池，請模型挑選而非全部列出 */
-export function buildHybridContextHeader(count: number): string {
-  return `【符合條件的候選路線，共 ${count} 條，依難度由低到高】請從中挑出最符合問題的路線（最多 ${HYBRID_MAX_RECOMMENDATIONS} 條）比較特色與差異，不必逐條列出全部候選。`
-}
+export {
+  buildHybridContextHeader,
+  HYBRID_MAX_RECOMMENDATIONS,
+} from '../../recommendation-candidates'
 
 // Clarification 路徑：組裝回問
 async function handleClarificationPath(ctx: PipelineContext): Promise<PipelineContext> {

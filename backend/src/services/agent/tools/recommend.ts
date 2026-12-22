@@ -3,9 +3,11 @@ import { loadPipelineConfig } from '../../core/config'
 import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
 import { detectRouteClosure } from '../../core/route-closure'
+import { routeGrade, routeMetadata } from '../../core/route-filter'
 import { hybridSearch } from '../../tools/hybrid-search'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { type AgentRouteSource, fetchLatestVideoMap } from './route-sources'
+import { routeConstraints } from './search-routes'
 
 // 复用 formatRouteForLLM 的參數型別，避免跨目錄模組解析問題
 type RouteDoc = Parameters<typeof formatRouteForLLM>[0]
@@ -47,6 +49,12 @@ export const recommendTool: Tool = {
     const { crag, grade } = input as { crag?: string; grade?: string }
     const db = ctx.env.DB
 
+    const constraints = await routeConstraints(db, crag, grade ?? '')
+    if (!constraints || (grade && !constraints.vectorFilter.grade_numeric)) {
+      return { recommendations: [], count: 0 }
+    }
+    const { vectorFilter, matches } = constraints
+
     // 取得用戶近期攀登記錄
     const ascents = await db
       .prepare(
@@ -72,15 +80,6 @@ export const recommendTool: Tool = {
     const query = crag
       ? `推薦適合我的 ${crag}${grade ? ` ${grade}` : ''} 攀岩路線`
       : `推薦適合我的${grade ? ` ${grade}` : ''} 攀岩路線`
-
-    const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
-    if (crag) {
-      const cragRow = await db
-        .prepare('SELECT id FROM crags WHERE name LIKE ? LIMIT 1')
-        .bind(`%${crag}%`)
-        .first<{ id: string }>()
-      if (cragRow) vectorFilter['crag_id'] = { $eq: cragRow.id }
-    }
 
     // Embed + hybrid search
     const embeddingService = new EmbeddingService(ctx.env)
@@ -110,7 +109,7 @@ export const recommendTool: Tool = {
     let filtered = searchResult.candidateMatches
       .map((match) => {
         const doc = searchResult.documents.get(match.id)
-        if (!doc) return null
+        if (!doc || !matches(doc)) return null
         if (climbedRouteIds.has(doc.source_id)) return null
         // 封閉 / 資料註明不建議攀登的路線不推薦（GT-085）
         if (detectRouteClosure(doc.text)) return null
@@ -134,23 +133,12 @@ export const recommendTool: Tool = {
       _doc: RouteDoc
     }>
 
-    // 難度過濾
-    if (grade) {
-      const requestedGrade = gradeToNumeric(grade)
-      if (requestedGrade > 0) {
-        const majorBase = Math.floor(requestedGrade / 10) * 10
-        const gradeFiltered = filtered.filter((r) => {
-          const gradeNum = gradeToNumeric(r.excerpt?.match(/5\.\d+[a-d]?/)?.[0])
-          if (gradeNum === 0) return true
-          return Math.floor(gradeNum / 10) * 10 === majorBase
-        })
-        if (gradeFiltered.length >= 1) filtered = gradeFiltered
-      }
-    } else if (userMaxGrade !== null) {
+    // 明確難度已由 matches 強制驗證，個人能力僅在未指定時當作偏好。
+    if (!grade && userMaxGrade !== null) {
       const minGrade = userMaxGrade
       const maxGrade = userMaxGrade + 10
       const gradeFiltered = filtered.filter((r) => {
-        const gradeNum = gradeToNumeric(r.excerpt?.match(/5\.\d+[a-d]?/)?.[0])
+        const gradeNum = routeGrade(routeMetadata(r._doc))
         if (gradeNum === 0) return true
         return gradeNum >= minGrade && gradeNum <= maxGrade
       })
