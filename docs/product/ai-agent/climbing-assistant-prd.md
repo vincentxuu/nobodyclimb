@@ -872,6 +872,36 @@ M4 有三個使用者端子模組：a 傷害百科、b 紅旗分流、e 就醫�
 - **M2 檢索評測與語料清理**（CS329Z L3、L10、L11）：`crux_beta_candidates` 上線前建檢索評測集（查詢→應回傳的 beta 條目，人工標註），量 recall 與「無來源回空」的正確率——編造 beta 比回空更糟。既有 story 全為 `other` 的髒語料先做分類清理計畫（人工抽樣＋模型預分類＋人工複核），清理完成前 M2 只讀 `story_type=beta` 的新資料。
 - **Proactive 規格**（CS329Z L16）：主動提醒（岩況變化、裝備汰換到期、特賣、訓練日）逐項寫明 trigger（什麼事件觸發）、排序（多個提醒同時出現誰先）、頻率上限、dismiss 學習（使用者關掉後多久不再推同類）。主動推送的錯誤成本由使用者承擔，規格不清就不要推。
 
+### 5.9 Decision model 分工（Cloudflare Clef／OpenCode Go）
+
+判斷標準只有一條：**這個決策的答案空間是否封閉、證據是否在輸入裡、做錯代價多高**。封閉選項才用 decision model（給 state＋typed questions，回傳機率、不生成文字）；算術、計數、日期與需逐條 justification 的法規留給 deterministic code／規則表。模型只給機率，允許清單、權限與低信心 fail-closed 由程式 policy 決定。
+
+| 環節 | 用什麼 | 為什麼 |
+|---|---|---|
+| Injection／安全前置（§5.4） | regex 紅旗 + Clef-flash guardrail（已上線，門檻 0.9） | 網內、便宜、延遲低；硬規則不經模型 |
+| 意圖分類／skill routing（§5.3） | Clef-router（已驗證路由正確 83/96、holdout 20/20） | 封閉選項、證據在句子裡；低信心 fail-closed 退安全預設集合 |
+| 傷痛／醫療風險分級（M4） | Decision model 只給機率，動作由 code policy 決定 | 做錯代價高，閾值比路由嚴；固定回覆不經 LLM |
+| 追問偵測 | Clef-followup（可切 regex／clef／clef-flash） | 封閉判斷，取代指代詞規則前先量誤觸發率 |
+| 品質評分（§5.8） | Clef shadow judge（87 筆盲評 Spearman 0.79）+ OpenCode Go Jev／Liquid d1.3 同題對照 | shadow 不影響生產，正好量校準差異 |
+| 草稿生成（M1 拆解、M3 diff、M7 行程） | OpenCode Go chat model，Workers AI 備援 | 答案是新文字，不是封閉選項，decision model 做不了 |
+| 裝備退役、營地合法性、日期計算 | Rule engine／code | 算術與逐條規則是 decision model 的已知弱點 |
+| topo／吊牌照片判斷（M2、M8） | Clef 2 試驗（`@cf/cloudflare/clef-2`，32 圖、同 API 同價） | 多圖同請求；舊 Clef 只有 4 張。benchmark 為廠商自測，需同題實測 |
+
+**閾值與校準**
+
+- 每個 action 各自設閾值，不共用全域數字：高信心自動、中段確認或補資訊、低信心不行動並升級人工／LLM。閾值由做錯代價決定，路由與不可逆動作不能同值。
+- confidence 是機率集中度，不是正確率保證；定閾值要用自己的標籤資料量校準（ECE），每類至少 50 筆。20 句量級的測試集只能 smoke test，不能定閾值。
+- 問題要 atomic（一題一個屬性），多題同呼叫平行評、在 code 組合；題目文字版本化凍結——judge 問法方向改變曾使 62% 判斷翻轉，換題等於換量尺。
+- 新模型（Clef 2、Jev、d1.3）一律 shadow 先行、同題對照、pin 版本、保留 config rollback，不直接換生產路徑。判讀看各 action 在目標錯誤率下的自動化率、ECE 與邊界題機率形狀，不看總準確率。
+
+**成本與邊界**
+
+- 生產分類量走 Cloudflare 網內 Clef／Clef-flash（免 key、低延遲）；OpenCode Go 的 decision model 原價計量且月額度等於方案價，適合評測與低量對照，不當生產主力。Jev 1.16 於 Go 半價至 2026-12-31（US$0.021／百萬 input tokens），對照評測宜在此窗內跑。
+- Liquid d1.3 為託管 API 家族，與開源權重版 d1-3B（已 deprecated）不同，選型文件不得混稱；託管定價與資料保留政策導入前需查官方頁面。
+- M4 傷況屬敏感資料：分類與分流留在 Cloudflare 網內，送外部生成模型前先遮蔽（§6）。
+
+來源：Cloudflare Clef 2 changelog（2026-12-11）https://developers.cloudflare.com/changelog/post/2026-12-11-clef-2-workers-ai/ ；Cloudflare decision models 文件 https://developers.cloudflare.com/workers-ai/concepts/decision-models ；OpenCode Go 文件 https://opencode.ai/docs/console/go ；Liquid d1 https://www.liquid.ai/blog/d1-open 。廠商 benchmark 為 vendor evidence，未在本站資料實測前不作選型依據。
+
 ---
 
 ## 6. 安全與法規邊界
