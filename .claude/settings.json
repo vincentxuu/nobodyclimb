@@ -1,4 +1,32 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Bash(git push origin main)",
+      "Bash(git push origin main:*)",
+      "Bash(git push origin develop)",
+      "Bash(git push origin develop:*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(wrangler deploy --env production*)",
+      "Bash(npx wrangler deploy --env production*)",
+      "Bash(pnpm wrangler deploy --env production*)",
+      "Bash(wrangler d1 execute --remote*)",
+      "Bash(npx wrangler d1 execute --remote*)",
+      "Bash(scripts/restore-*)",
+      "Bash(./scripts/restore-*)",
+      "Bash(bash scripts/restore-*)"
+    ],
+    "ask": [
+      "Bash(wrangler deploy*)",
+      "Bash(npx wrangler deploy*)",
+      "Bash(wrangler d1*)",
+      "Bash(npx wrangler d1*)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
