@@ -273,6 +273,20 @@
 | Skill | 既有 `coaching` 加 `suggest_training`、`recommend` 到 allowed_tools（修 G5） | |
 | 合併 | `/profile/training` 分析與 `/quiz/training/[type]` 課表合成「訓練與恢復」頁 | |
 
+**ARC／CARC 低強度有氧耐力（2026-12-22 新增）**
+
+ARC（Aerobic Restoration and Capillarity，Anderson brothers 提出）：在牆上連續低強度攀爬 5–60 分鐘不休息，前臂微熱微痠但不 pump，結束時感覺還能繼續。CARC 是不上牆版（軟球／握力器長時間輕捏，可在家或通勤時做）。定位是課表模板中的「低強度量」項目，AI 只能在模板允許的週次與時長範圍內微調，不能取代指力／力量耐力等核心練習類型。
+
+| 項目 | 內容 |
+|---|---|
+| 強度校準 | 以「不 pump」為準，不以 %MVC 數字為準。指屈肌 critical force 平均約 41% MVC（Giles et al. 2019，間歇 7:3 protocol），但連續抓握約 40–50% MVC 即血流阻斷，ARC 實際強度須遠低於此；文案不得寫「用 40% 最大指力爬」 |
+| 機制與證據強度 | 目標適應：微血管增生、粒線體增加、代謝廢物清除，進而加快前臂再氧合。直接 biopsy 證據多來自腿部肌肉；攀岩者證據為 NIRS 再氧合速率等代理指標（Fryer et al. 2012）。2025 meta-regression（Mølmen et al.）顯示微血管增生主要在前 4 週、且多見於未受訓／中度受訓者，強度影響不大；粒線體則高強度長得快。**因此文案定位：ARC 的價值是能在不消耗恢復預算下堆訓練量，不是適應效率最高**；不得宣稱「長出微血管」為已證實的個人效果 |
+| 排程原則 | 基礎期使用；巔峰期（project 衝刺）前移除，避免低強度神經肌肉適應干擾。ARC 可作高強度課的暖身／收操（5–10 分鐘暖身＋課後 10–40 分鐘）；CARC 排休息日或與攀爬課間隔最遠的時段。起步劑量：每週 2 次、每次 10–20 分鐘，逐週加量；選手級劑量（每週 3–6 小時）不作預設推薦 |
+| 與 M4 的關係 | ARC/CARC 強度低但仍是前臂負荷；使用者有 `training_restrictions`（如肘部疼痛限制）時，AI 不得自動加入或加量，須經使用者確認；出現疼痛回報走 M4 分流，不以「低強度所以安全」略過 |
+| 紀錄欄位 | 類型（ARC／CARC）、分鐘數、主觀 pump 程度（無／微痠／pump）、隔日疼痛分數（接 M4 疼痛紀錄）；pump 回報為「pump」時下次自動建議降強度或縮短 |
+
+來源：[Lattice Training《ARCing and CARCing》](https://latticetraining.com/blog/arcing-and-carcing-can-something-so-simple-actually-help-you-improve-at-climbing)（2026-10-14，含 Mølmen et al. 2025 meta-regression 與選手案例；案例為軼事證據）、[Giles et al. 2019](https://doi.org/10.1123/ijspp.2018-0809)（critical force 41.0±6.2% MVC）。
+
 **控制邊界（硬約束，使用者與 AI 都不能突破）**
 
 | 規則 | 依據 |
