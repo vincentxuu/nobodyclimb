@@ -63,6 +63,9 @@ routes = [
 # Langfuse/gatelane 的 environment 欄位，用來在同一個專案裡區分正式與測試資料
 LANGFUSE_TRACING_ENVIRONMENT = "preview"
 
+# 私有 Service Binding 另需透過 Preview secret 指定 PREVIEW_EVAL_USER_ID。
+PREVIEW_GOLDEN_ENABLED = "true"
+
 CORS_ORIGIN = "https://preview.nobodyclimb.cc,http://localhost:3000"
 
 JWT_ISSUER = "nobodyclimb-api"

@@ -4,6 +4,9 @@ set -euo pipefail
 args=(--api-url "${API_URL:?}" --delay 1500)
 if [[ -n "${EVAL_EMAIL:-}" && -n "${EVAL_PASSWORD:-}" ]]; then
   echo "使用評測帳號動態登入"
+elif [[ "${PREVIEW_BINDINGS:-}" == 1 ]]; then
+  echo "::error::Preview 評測缺少專用帳密，未送出任何問題"
+  exit 2
 else
   echo "::warning::固定 JWT 有效期短，建議設定 EVAL_EMAIL 和 EVAL_PASSWORD"
   args+=(--token "${EVAL_JWT_TOKEN:?缺少評測帳密或 JWT}")
