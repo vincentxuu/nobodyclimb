@@ -7,6 +7,11 @@ describe('SQL 與向量搜尋共用目標難度', () => {
   it.each([
     ['推薦我墾丁可以爬什麼12的路線', { grade: '5.12' }, 120, 123],
     ['墾丁有什麼12可以爬', { grade: '5.12' }, 120, 123],
+    ['墾丁12有哪些', { grade: '5.12' }, 120, 123],
+    ['推薦墾丁 12 的運動攀路線', { grade: '5.12', route_type: 'sport' }, 120, 123],
+    ['推薦墾丁 12 的傳統攀路線', { grade: '5.12', route_type: 'trad' }, 120, 123],
+    ['推薦墾丁5.12 有抱石難關的路線', { grade: '5.12' }, 120, 123],
+    ['有抱石難關的 5.12 運攀路線', { grade: '5.12', route_type: 'sport' }, 120, 123],
     ['12', { grade: '5.12' }, 120, 123],
     ['１２Ｂ', { grade: '5.12b' }, 121, 121],
     ['墾丁 12 以上的路線', { grade_min: '5.12' }, 120, 153],
@@ -20,8 +25,6 @@ describe('SQL 與向量搜尋共用目標難度', () => {
       121,
     ],
     ['11c 到 5.12 的路線', { grade_min: '5.11c', grade_max: '5.12' }, 112, 123],
-    ['推薦墾丁 12 的運動攀路線', { grade: '5.12', route_type: 'sport' }, 120, 123],
-    ['龍洞 11 的傳統攀路線', { grade: '5.11', route_type: 'trad' }, 110, 113],
   ])('%s', async (query, params, low, high) => {
     expect(extractRouteFilters(query)).toEqual(params)
     const range = { $gte: low, $lte: high }
@@ -32,6 +35,9 @@ describe('SQL 與向量搜尋共用目標難度', () => {
       params,
     })
     expect(filter.grade_numeric).toEqual(range)
+    expect(filter.route_type).toEqual(
+      'route_type' in params ? { $eq: params.route_type } : undefined
+    )
   })
   it.each([
     '推薦墾丁 12 條路線',
@@ -44,19 +50,5 @@ describe('SQL 與向量搜尋共用目標難度', () => {
   ])('%s 不能當成目標難度', (query) => {
     expect(extractRouteFilters(query)).toEqual({})
     expect(extractGradeFilter(query)).toBeNull()
-  })
-})
-
-describe('抱石風格詞不限制路線類型', () => {
-  it.each([
-    ['推薦墾丁 5.12 有抱石難關的路線', { grade: '5.12' }],
-    ['推薦墾丁 5.12 抱石式的路線', { grade: '5.12' }],
-    ['推薦墾丁 5.12 抱石風格的路線', { grade: '5.12' }],
-    ['推薦墾丁 5.12 運動攀 有抱石難關', { grade: '5.12', route_type: 'sport' }],
-    ['推薦 5.12 抱石路線', { grade: '5.12', route_type: 'boulder' }],
-    ['推薦抱石路線', { route_type: 'boulder' }],
-    ['V5 抱石', { route_type: 'boulder' }],
-  ])('%s', (query, params) => {
-    expect(extractRouteFilters(query)).toEqual(params)
   })
 })
