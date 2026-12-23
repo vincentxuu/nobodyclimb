@@ -74,7 +74,7 @@ describe('searchRoutesTool vector filter', () => {
   })
 })
 
-function mockCandidates(metadata: Record<string, unknown>[]) {
+function mockCandidates(metadata: Record<string, unknown>[], closedId = -1) {
   const documents = new Map(
     metadata.map((meta, i) => [
       String(i),
@@ -82,7 +82,10 @@ function mockCandidates(metadata: Record<string, unknown>[]) {
         id: String(i),
         source_id: String(i),
         type: 'route' as const,
-        text: '路線名稱：測試\n描述：旁邊有條 5.12a',
+        text:
+          i === closedId
+            ? '路線名稱：封閉測試\n路線描述：路線封閉'
+            : '路線名稱：測試\n描述：旁邊有條 5.12a',
         metadata: JSON.stringify(meta),
         embedding_id: String(i),
         created_at: '',
@@ -138,4 +141,32 @@ it('只有查詢文字時也保留岩場與類型，先篩選再限制筆數', a
   expect(
     await searchRoutesTool.execute({ query: '墾丁 5.12 運動攀' }, makeCtx('kenting'))
   ).toMatchObject({ count: 1, results: [{ id: '11' }] })
+})
+
+it('墾丁整級推薦在截斷前取各子級代表，其餘沿用相關性順序', async () => {
+  const ctx = makeCtx('kenting')
+  const grades = ['5.12', ...Array(9).fill('5.12c'), '5.12d', '5.12b', '5.12a', '5.12a']
+  mockCandidates(
+    grades.map((grade) => ({ grade, crag_id: 'kenting' })),
+    12
+  )
+  const raw = await searchRoutesTool.execute({ query: '推薦我墾丁可以爬什麼12的路線' }, ctx)
+  expect(mockedHybridSearch.mock.calls.at(-1)?.[1].config.merge_top_k).toBeGreaterThanOrEqual(20)
+  const result = searchRoutesTool.formatResult(raw)
+  expect(result.metadata?.sources).toMatchObject(
+    ['13', '11', '1', '10', '0', '2', '3', '4', '5', '6'].map((id) => ({ id }))
+  )
+  expect(result.content).toContain('依路線描述')
+})
+
+it('指定子級或範圍不套用整級推薦策略', async () => {
+  for (const query of ['5.12c', '5.12b 到 5.12d']) {
+    mockCandidates(['5.12d', '5.12c', '5.12b'].map((grade) => ({ grade, crag_id: 'kenting' })))
+    const raw = await searchRoutesTool.execute({ query }, makeCtx(null))
+    expect(mockedHybridSearch.mock.calls.at(-1)?.[1].config.merge_top_k).toBe(10)
+    const result = searchRoutesTool.formatResult(raw)
+    const ids = query === '5.12c' ? ['1'] : ['0', '1', '2']
+    expect(result.metadata?.sources).toMatchObject(ids.map((id) => ({ id })))
+    expect(result.content).not.toContain('整級推薦')
+  }
 })

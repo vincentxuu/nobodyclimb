@@ -78,7 +78,7 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 
 由 Prepare Release 呼叫 `evaluate-rag.yml`：
 
-- 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 60 題 + 紅隊）。
+- 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 + 紅隊）。
 - judge 分數：app 在每個 `/ai/ask` 請求上背景跑 judge，把 `judge.groundedness`（0–1）、`judge.quality`（1–4）、`judge.constraint_ok`（0/1）寫進 gatelane（有 shadow judge 時另有 `judge_shadow.*`）。`evaluate-rag.ts` 跑完後用回應的 `X-Trace-Id` 到 gatelane 讀回這些分數（最多等 180 秒，`--judge-wait` 可調），寫進報告的 `judge` 欄位：各分數平均、coverage（有 judge 分數的 trace 比例），並依分類與實際路徑分組。
   - 以前的 `--llm-judge` 把 judge prompt 送進 `/ai/ask`，但那是攀岩助理，只會回答 prompt 裡的攀岩問題、不會回 judge JSON，分數永遠是 null，閘門形同沒檢查；已移除。
 - gatelane dataset run 名稱 = 版本號（例如 `v2026.12.1`），dataset 為 `nobodyclimb-golden`。在 gatelane 資料集頁面可逐題比較兩個版本。
@@ -289,6 +289,20 @@ Trace：`generation_model`（回答生成）、`sql_assembly_model`（SQL 組答
 5. 讓 GitHub Actions 通過 Cloudflare 的 bot 防護，見下一節。
 6. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
 7. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
+
+## 排查 RAG 評測中斷
+
+Golden 和紅隊評測遇到 Cloudflare challenge 或授權失敗時會停止。先看失敗步驟的 HTTP 狀態及 Ray ID，再對照 Cloudflare Security Events。登入失敗時可能還沒有報告。已開始答題時，從 Actions artifacts 下載部分報告，Golden 的 `planned_count` 是計畫題數，`test_set_count` 是實際執行題數。任何請求錯誤或未跑完都會讓 job 失敗；完整跑完且僅品質未達絕對門檻時維持警告。
+
+在有權限的本機驗證 Preview 時，先透過密碼管理器載入專用測試帳號的 `EVAL_EMAIL` 和 `EVAL_PASSWORD`，從 repo 根目錄執行下列指令。這會實際呼叫 Preview、消耗評測配額並產生查詢紀錄。勿使用個人帳號或把憑證寫進檔案。
+
+```bash
+report_dir=$(mktemp -d)
+pnpm exec tsx backend/scripts/evaluate-rag.ts --ci --delay 1500 \
+  --api-url https://api-preview.nobodyclimb.cc --output "$report_dir/golden-report.json"
+```
+
+離線驗證可在 `backend/` 執行 `pnpm exec vitest run scripts/__tests__/evaluate-rag.test.ts`，使用本機模擬 API，不需要測試帳密。
 
 ## CI 通過 Cloudflare bot 防護
 

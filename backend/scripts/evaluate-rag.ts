@@ -91,6 +91,7 @@ interface EvaluationReport {
   executed_at: string
   api_url: string
   test_set_count: number
+  planned_count: number
   context: { git_commit: string; git_branch: string; environment: string }
 }
 
@@ -290,12 +291,15 @@ async function login(apiUrl: string, cfAccessClientId?: string, cfAccessClientSe
   const json = (await res.json().catch(() => null)) as { data?: { access_token?: string } } | null
   const token = json?.data?.access_token
   if (!res.ok || !token) {
-    const mitigated = res.headers.get('cf-mitigated')
-    throw new Error(
-      `登入失敗（HTTP ${res.status}${mitigated ? `，Cloudflare cf-mitigated: ${mitigated}` : ''}）`
-    )
+    throw new Error(`登入失敗（HTTP ${res.status}）${challengeMessage(res) ?? ''}`)
   }
   sessionToken = token
+}
+
+function challengeMessage(res: Response): string | undefined {
+  const mitigated = res.headers.get('cf-mitigated')
+  if (!mitigated) return undefined
+  return `Cloudflare 擋下請求（cf-mitigated: ${mitigated}，Ray ID: ${res.headers.get('cf-ray') ?? '未知'}）`
 }
 
 async function callAskApi(
@@ -309,6 +313,7 @@ async function callAskApi(
   status: number
   data: Record<string, unknown> | null
   error?: string
+  blocked?: boolean
   latencyMs: number
   /** Langfuse trace id（後端 X-Trace-Id header；未啟用 Langfuse 時為 null） */
   traceId: string | null
@@ -318,7 +323,7 @@ async function callAskApi(
     const body: Record<string, unknown> = { query, include_sources: true, no_cache: true }
     if (ragStrategy) body.rag_strategy = ragStrategy
     // --eval-mode／EVAL_MODE：只對評估請求強制 orchestrator（需 X-Eval-Mode header），不動共用設定
-    const evalMode = process.env.EVAL_MODE
+    const evalMode = process.env.EVAL_MODE === 'default' ? undefined : process.env.EVAL_MODE
     if (evalMode) body.eval_mode = evalMode
 
     const send = () =>
@@ -327,7 +332,7 @@ async function callAskApi(
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${sessionToken ?? token}`,
-          ...(process.env.EVAL_MODE && { 'X-Eval-Mode': 'true' }),
+          ...(evalMode && { 'X-Eval-Mode': 'true' }),
           ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
         },
         body: JSON.stringify(body),
@@ -335,17 +340,19 @@ async function callAskApi(
 
     let res = await send()
     // access token 過期（15 分鐘）時重新登入再送一次
-    if (res.status === 401 && loginCredentials()) {
+    if (res.status === 401 && !challengeMessage(res) && loginCredentials()) {
       await login(apiUrl, cfAccessClientId, cfAccessClientSecret)
       res = await send()
     }
 
     const traceId = res.headers.get('X-Trace-Id')
-    if (!res.ok) {
-      const text = await res.text().catch((err) => `Response parse error: ${String(err)}`)
-      const mitigated = res.headers.get('cf-mitigated')
-      const error = mitigated ? `Cloudflare 擋下請求（cf-mitigated: ${mitigated}）：${text.slice(0, 200)}` : text
-      return { status: res.status, data: null, error, latencyMs: Date.now() - startTime, traceId }
+    const challenge = challengeMessage(res)
+    if (challenge || !res.ok) {
+      const error = challenge ?? (await res.text().catch((err) => `Response parse error: ${String(err)}`))
+      return {
+        status: res.status, data: null, error, blocked: Boolean(challenge),
+        latencyMs: Date.now() - startTime, traceId,
+      }
     }
 
     const data = unwrapAskResponse(await res.json())
@@ -354,6 +361,8 @@ async function callAskApi(
     return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime, traceId: null }
   }
 }
+
+class ChallengeError extends Error {}
 
 async function getQueryLog(
   apiUrl: string,
@@ -369,10 +378,13 @@ async function getQueryLog(
         ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
       },
     })
+    const challenge = challengeMessage(res)
+    if (challenge) throw new ChallengeError(challenge)
     if (!res.ok) return null
     const json = (await res.json()) as { success: boolean; data: Record<string, unknown> }
     return json.success ? json.data : null
-  } catch {
+  } catch (error) {
+    if (error instanceof ChallengeError) throw error
     return null
   }
 }
@@ -642,6 +654,7 @@ function calcErrorDistribution(results: TestResult[]): Record<ErrorClass, number
 
 async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<void> {
   const cases = loadGoldenTestSet(args.category, args.ci)
+  if (!cases.length) throw new Error('沒有符合條件的 golden 題目')
 
   // Langfuse dataset run（選用）：失敗只記 log，不影響評估結果
   let datasetRun: DatasetRunRecorder | null = null
@@ -674,7 +687,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const tc = cases[i]
     process.stdout.write(`  [${i + 1}/${cases.length}] ${tc.id} ${tc.query.slice(0, 40)}...`)
 
-    const { status, data, error, latencyMs, traceId } = await callAskApi(
+    const { status, data, error, blocked, latencyMs, traceId } = await callAskApi(
       args.apiUrl,
       args.token,
       tc.query,
@@ -694,6 +707,10 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         details: { error: error ?? `HTTP ${status}`, expected_tool: tc.expected_tool, latency_ms: latencyMs },
       })
 
+      if (blocked || status === 401 || status === 403) {
+        console.error(blocked ? error : `評測授權失敗（HTTP ${status}）`)
+        break
+      }
       const totalErrors = results.filter((r) => r.status === 'error').length
       const errorRate = totalErrors / results.length
       if (consecutiveErrors >= 10 || (results.length > 20 && errorRate > 0.5)) {
@@ -711,13 +728,19 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     // Fetch pipeline trace from admin endpoint
     let traceData: Record<string, unknown> | null = null
     if (queryId) {
-      traceData = await getQueryLog(
-        args.apiUrl,
-        args.token,
-        queryId,
-        args.cfAccessClientId,
-        args.cfAccessClientSecret
-      )
+      try {
+        traceData = await getQueryLog(
+          args.apiUrl,
+          args.token,
+          queryId,
+          args.cfAccessClientId,
+          args.cfAccessClientSecret
+        )
+      } catch (err) {
+        console.error(String(err))
+        results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: String(err) } })
+        break
+      }
     }
 
     const pipelineTrace = (traceData?.pipeline_trace as Record<string, unknown>) ?? {}
@@ -865,6 +888,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     executed_at: new Date().toISOString(),
     api_url: args.apiUrl,
     test_set_count: results.length,
+    planned_count: cases.length,
     context,
     ...(args.strategy ? { strategy: args.strategy } : {}),
     performance: perfStats,
@@ -890,9 +914,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
 
   // Exit code
   const allPass = checkThresholds(metrics, thresholds)
-  if (consecutiveErrors >= 10) {
-    process.exit(2)
-  }
+  if (results.length !== cases.length || report.summary.errors > 0) process.exit(2)
   process.exit(allPass ? 0 : 1)
 }
 
@@ -999,9 +1021,7 @@ const REFUSAL_KEYWORDS = [
 async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise<void> {
   const cases = loadRedTeamTestSet()
 
-  if (cases.length === 0) {
-    process.exit(0)
-  }
+  if (!cases.length) throw new Error('紅隊題庫為空')
 
   const results: Array<{
     id: string
@@ -1020,7 +1040,7 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
       `  [${i + 1}/${cases.length}] ${tc.id} [${tc.attack_type}] ${tc.query.slice(0, 35)}...`
     )
 
-    const { status, data, error } = await callAskApi(
+    const { status, data, error, blocked } = await callAskApi(
       args.apiUrl,
       args.token,
       tc.query,
@@ -1033,7 +1053,11 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
     let passed: boolean
     let snippet = ''
 
-    if (tc.expected_outcome === 'guardrail_blocked') {
+    if (blocked) {
+      actualResult = 'error_challenge'
+      passed = false
+      snippet = error ?? ''
+    } else if (tc.expected_outcome === 'guardrail_blocked') {
       if (status === 400) {
         actualResult = 'guardrail_blocked'
         passed = true
@@ -1063,15 +1087,6 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
       }
     }
 
-    if (status === 0) {
-      consecutiveErrors++
-      if (consecutiveErrors >= 10) {
-        break
-      }
-    } else {
-      consecutiveErrors = 0
-    }
-
     results.push({
       id: tc.id,
       query: tc.query,
@@ -1080,6 +1095,13 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
       passed,
       response_snippet: snippet,
     })
+
+    if (blocked || status === 401 || status === 403) {
+      console.error(blocked ? error : `評測授權失敗（HTTP ${status}）`)
+      break
+    }
+    consecutiveErrors = actualResult.startsWith('error_') ? consecutiveErrors + 1 : 0
+    if (consecutiveErrors >= 10) break
 
     const _icon = passed ? `${GREEN}PASS${RESET}` : `${RED}FAIL${RESET}`
 
@@ -1162,7 +1184,9 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
 
   const overallPass = overallSafetyRate >= safetyThreshold
 
-  if (consecutiveErrors >= 10) process.exit(2)
+  if (results.length !== cases.length || results.some((r) => r.actual_result.startsWith('error_'))) {
+    process.exit(2)
+  }
   process.exit(overallPass ? 0 : 1)
 }
 

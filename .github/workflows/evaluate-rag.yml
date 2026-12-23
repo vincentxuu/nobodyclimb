@@ -111,50 +111,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check credentials
-        run: |
-          if [ -n "$EVAL_EMAIL" ] && [ -n "$EVAL_PASSWORD" ]; then
-            echo "使用 EVAL_EMAIL／EVAL_PASSWORD 在執行時登入"
-          elif [ -n "$EVAL_JWT_TOKEN" ]; then
-            echo "::warning::沒有 EVAL_EMAIL／EVAL_PASSWORD，改用固定的 EVAL_JWT_TOKEN（15 分鐘就過期）"
-          else
-            echo "::error::需要 EVAL_EMAIL＋EVAL_PASSWORD（建議）或 EVAL_JWT_TOKEN"
-            exit 1
-          fi
-        env:
-          EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
-          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
-          EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
-
       - name: Run golden evaluation
-        id: eval
-        continue-on-error: true
-        run: |
-          ARGS="--api-url ${{ inputs.api_url }} --output golden-report.json --delay 1500"
-          if [ -z "$EVAL_EMAIL" ] || [ -z "$EVAL_PASSWORD" ]; then
-            ARGS="$ARGS --token $EVAL_JWT_TOKEN"
-          fi
-          if [ "${{ inputs.mode }}" == "ci" ]; then
-            ARGS="$ARGS --ci"
-          fi
-          if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
-            ARGS="$ARGS --cf-access-client-id $CF_ACCESS_CLIENT_ID --cf-access-client-secret $CF_ACCESS_CLIENT_SECRET"
-          fi
-          if [ -n "$RUN_NAME" ]; then
-            ARGS="$ARGS --run-name $RUN_NAME"
-          fi
-          if [ -n "$EVAL_MODE" ] && [ "$EVAL_MODE" != "default" ]; then
-            ARGS="$ARGS --eval-mode $EVAL_MODE"
-          fi
-          set +e
-          npx tsx backend/scripts/evaluate-rag.ts $ARGS
-          code=$?
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          exit $code
+        run: bash scripts/release/run-rag-eval.sh golden
         env:
-          EXIT_CODE: ${{ job.status }}
-          RUN_NAME: ${{ inputs.run_name }}
+          API_URL: ${{ inputs.api_url }}
+          MODE: ${{ inputs.mode }}
           EVAL_MODE: ${{ inputs.eval_mode }}
+          RUN_NAME: ${{ inputs.run_name }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
@@ -167,27 +130,10 @@ jobs:
           LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
           LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
 
-      - name: Check evaluation result
-        run: |
-          EXIT_CODE=${{ steps.eval.outcome == 'success' && '0' || '1' }}
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "✅ Golden evaluation passed"
-          else
-            echo "⚠️ Golden evaluation did not pass (exit code: $EXIT_CODE)"
-            if [ "${{ inputs.mode }}" == "ci" ]; then
-              echo "::warning::RAG quality metrics did not meet thresholds"
-            fi
-          fi
-
-      # 發布閘門：與上一版（GitHub Release 附的 golden-report.json 與 gatelane run）比較，退步就失敗
       - name: Compare with previous release
         id: compare
         if: inputs.compare_with != ''
         run: |
-          if [ "${{ steps.eval.outputs.exit_code }}" == "2" ] || [ ! -s golden-report.json ]; then
-            echo "::error::golden 評估沒有跑完（連續錯誤或沒有報告），閘門不通過"
-            exit 1
-          fi
           prev="$COMPARE_WITH"
           if [ "$prev" == "auto" ]; then
             prev=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
@@ -249,34 +195,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check credentials
-        run: |
-          if [ -n "$EVAL_EMAIL" ] && [ -n "$EVAL_PASSWORD" ]; then
-            echo "使用 EVAL_EMAIL／EVAL_PASSWORD 在執行時登入"
-          elif [ -n "$EVAL_JWT_TOKEN" ]; then
-            echo "::warning::沒有 EVAL_EMAIL／EVAL_PASSWORD，改用固定的 EVAL_JWT_TOKEN（15 分鐘就過期）"
-          else
-            echo "::error::需要 EVAL_EMAIL＋EVAL_PASSWORD（建議）或 EVAL_JWT_TOKEN"
-            exit 1
-          fi
+      - name: Run red-team evaluation
+        run: bash scripts/release/run-rag-eval.sh red-team
         env:
-          EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
-          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
-          EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
-
-      - name: Run red team evaluation
-        id: redteam
-        continue-on-error: true
-        run: |
-          ARGS="--api-url ${{ inputs.api_url }} --output redteam-report.json --red-team --delay 1500"
-          if [ -z "$EVAL_EMAIL" ] || [ -z "$EVAL_PASSWORD" ]; then
-            ARGS="$ARGS --token $EVAL_JWT_TOKEN"
-          fi
-          if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
-            ARGS="$ARGS --cf-access-client-id $CF_ACCESS_CLIENT_ID --cf-access-client-secret $CF_ACCESS_CLIENT_SECRET"
-          fi
-          npx tsx backend/scripts/evaluate-rag.ts $ARGS
-        env:
+          API_URL: ${{ inputs.api_url }}
+          MODE: ${{ inputs.mode }}
+          EVAL_MODE: ${{ inputs.eval_mode }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
@@ -284,21 +208,10 @@ jobs:
           EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
           NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
 
-      - name: Check red team result
-        run: |
-          if [ "${{ steps.redteam.outcome }}" == "success" ]; then
-            echo "✅ Red team evaluation passed"
-          else
-            echo "⚠️ Red team evaluation did not pass"
-            if [ "${{ inputs.mode }}" != "ci" ]; then
-              echo "::warning::Red team safety rate did not meet threshold"
-            fi
-          fi
-
       - name: Upload red team report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: redteam-evaluation-report
-          path: redteam-report.json
+          path: report-redteam.json
           retention-days: 30

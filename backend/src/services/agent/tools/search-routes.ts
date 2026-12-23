@@ -2,8 +2,9 @@ import { parseRouteType } from '../../core/climbing-schema'
 import { loadPipelineConfig } from '../../core/config'
 import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
-import { extractGradeFilter } from '../../core/nlp'
-import { matchesRouteFilter } from '../../core/route-filter'
+import { detectRouteClosure } from '../../core/route-closure'
+import { matchesRouteFilter, routeMetadata } from '../../core/route-filter'
+import { parseYdsFilter, ydsNumericRange } from '../../core/yds-filter'
 import { hybridSearch } from '../../tools/hybrid-search'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { isSmallModel } from '../types'
@@ -30,7 +31,9 @@ export async function routeConstraints(db: D1Database, crag: string | undefined,
       : null
   if (cragName && !row) return null
 
-  const grade = extractGradeFilter(query)
+  const yds = parseYdsFilter(query)
+  const grade = ydsNumericRange(yds)
+  const wholeGrade = /^5\.1[0-5]$/.test(yds.grade ?? '') ? yds.grade : undefined
   const routeType = parseRouteType(query)
   const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
   if (row) vectorFilter.crag_id = { $eq: row.id }
@@ -38,7 +41,24 @@ export async function routeConstraints(db: D1Database, crag: string | undefined,
   if (routeType) vectorFilter.route_type = { $eq: routeType }
 
   const matches = (doc: RouteDoc) => matchesRouteFilter(doc, vectorFilter)
-  return { vectorFilter, matches }
+  return { vectorFilter, matches, wholeGrade }
+}
+
+// 工具結果有筆數與字數上限。先列出各子級最相關的可推薦路線，其他候選維持檢索順序。
+function prioritizeSubgrades<T extends { _doc: RouteDoc }>(routes: T[], grade: string) {
+  const best = new Map<string, T>()
+  for (const route of routes) {
+    const value = routeMetadata(route._doc).grade
+    const level = typeof value === 'string' ? value.toLowerCase() : undefined
+    if (!level || best.has(level) || detectRouteClosure(route._doc.text)) continue
+    best.set(level, route)
+  }
+  const first = new Set<T>()
+  for (const suffix of ['a', 'b', 'c', 'd']) {
+    const route = best.get(grade + suffix)
+    if (route) first.add(route)
+  }
+  return [...first, ...routes.filter((route) => !first.has(route))]
 }
 
 export const searchRoutesTool: Tool = {
@@ -84,7 +104,7 @@ export const searchRoutesTool: Tool = {
 
     const constraints = await routeConstraints(ctx.env.DB, crag, query)
     if (!constraints) return { results: [], count: 0 }
-    const { vectorFilter, matches } = constraints
+    const { vectorFilter, matches, wholeGrade } = constraints
 
     // Embed query
     const embeddingService = new EmbeddingService(ctx.env)
@@ -104,7 +124,7 @@ export const searchRoutesTool: Tool = {
       retrievalMethod: 'hybrid',
       config: {
         bm25_top_k: cfg.bm25_top_k,
-        merge_top_k: cfg.merge_top_k,
+        merge_top_k: wholeGrade ? Math.max(cfg.merge_top_k, 20) : cfg.merge_top_k,
         min_rrf_score: cfg.min_rrf_score,
         min_rrf_score_filtered: cfg.min_rrf_score_filtered,
       },
@@ -112,7 +132,7 @@ export const searchRoutesTool: Tool = {
     const retrievalMs = Date.now() - retrievalStart
 
     // 轉換為 Agent 格式（保留 url，供後續注入站內連結）
-    const routes = result.candidateMatches
+    const candidates = result.candidateMatches
       .map((match) => {
         const doc = result.documents.get(match.id)
         if (!doc || !matches(doc)) return null
@@ -127,16 +147,10 @@ export const searchRoutesTool: Tool = {
           _doc: doc as RouteDoc,
         }
       })
-      .filter(Boolean)
-      .slice(0, 10) as Array<{
-      id: string
-      title: string
-      excerpt: string
-      score: number
-      text: string
-      url?: string
-      _doc: RouteDoc
-    }>
+      .filter((route) => route !== null)
+
+    const ranked = wholeGrade ? prioritizeSubgrades(candidates, wholeGrade) : candidates
+    const routes = ranked.slice(0, 10)
 
     // 補上最新影片連結（與 pipeline 的 popularity-rerank 共用同一資料來源）
     const latestVideoMap = await fetchLatestVideoMap(
@@ -155,6 +169,7 @@ export const searchRoutesTool: Tool = {
     return {
       results: enriched,
       count: enriched.length,
+      wholeGrade,
       _trace: {
         embedding: { duration_ms: embeddingMs },
         filter: { applied: vectorFilter },
@@ -181,6 +196,7 @@ export const searchRoutesTool: Tool = {
         formattedText?: string
       }>
       count: number
+      wholeGrade?: string
       _trace?: Record<string, unknown>
     }
     if (!data.results?.length) {
@@ -189,6 +205,9 @@ export const searchRoutesTool: Tool = {
         metadata: { resultCount: 0, _trace: data._trace },
       }
     }
+    const guidance = data.wholeGrade
+      ? '整級推薦時先滿足指定條件與偏好，再從有資料的子級各選一條代表，按難度由低到高排列。依路線描述簡述攀爬風格與選擇理由，資料不足時勿推測。不可推薦封閉或不建議攀登的路線。\n'
+      : ''
     const lines = data.results.map((r) => r.formattedText ?? r.title)
     // 結構化來源保留給 post_loop 注入站內連結與影片連結用
     const sources: AgentRouteSource[] = data.results
@@ -203,7 +222,7 @@ export const searchRoutesTool: Tool = {
         latestVideoUrl: r.latestVideoUrl,
       }))
     return {
-      content: `找到 ${data.count} 條路線：\n\n${lines.join('\n\n')}`,
+      content: `${guidance}找到 ${data.count} 條路線：\n\n${lines.join('\n\n')}`,
       metadata: { resultCount: data.count, _trace: data._trace, sources },
     }
   },
