@@ -1,8 +1,8 @@
 'use client'
 
 import { MapPin, MountainSnow, Video } from 'lucide-react'
-import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { Link } from '@/i18n/navigation'
 import type { AISource } from '@/lib/api/ai'
 import { cn } from '@/lib/utils'
 
@@ -20,14 +20,16 @@ interface SourceCardProps {
 export function SourceCard({ source, className }: SourceCardProps) {
   const t = useTranslations('Chat')
   const Icon = TYPE_ICON[source.type]
+  if (!Icon || !source.title?.trim()) return null
   const label = t(`sourceType.${source.type}`)
-  const isExternal = source.url?.startsWith('http')
+  const isExternal = /^https?:\/\//i.test(source.url ?? '')
+  const hasLink = isExternal || /^\/(?![\/\\])/.test(source.url ?? '')
 
   const content = (
     <div
       className={cn(
         'flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2',
-        'hover:bg-muted/70 transition-colors cursor-pointer',
+        hasLink && 'hover:bg-muted/70 transition-colors cursor-pointer',
         className
       )}
     >
@@ -46,7 +48,7 @@ export function SourceCard({ source, className }: SourceCardProps) {
     </div>
   )
 
-  if (!source.url) return content
+  if (!hasLink || !source.url) return content
 
   if (isExternal) {
     return (

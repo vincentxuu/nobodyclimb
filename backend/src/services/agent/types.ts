@@ -1,4 +1,4 @@
-import type { Env } from '../../types'
+import type { AISource, Env } from '../../types'
 import type { LangfuseParent } from '../../utils/langfuse'
 import type { AgentCache } from './cache'
 
@@ -231,12 +231,12 @@ export interface AgentTurnTrace {
 export interface AgentResult {
   answer: string
   sources: Array<{
-    /** route / crag 的真實 id，供下一輪追問找回文件 */
+    /** 來源的真實 id，供下一輪追問找回文件 */
     id?: string
     title: string
     url: string
     excerpt?: string
-    type?: 'route' | 'crag'
+    type?: AISource['type']
     latestVideoUrl?: string
   }>
   totalTokens: number

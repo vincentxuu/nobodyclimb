@@ -59,6 +59,14 @@
     "goodAria": "좋아요",
     "badAria": "별로예요",
     "sources": "참고 자료",
+    "routeDetails": {
+      "sport": "스포츠",
+      "trad": "트래드",
+      "boulder": "볼더링",
+      "mixed": "혼합",
+      "closed": "폐쇄 · 등반 금지",
+      "not_recommended": "등반 비권장"
+    },
     "sourceType": {
       "route": "루트",
       "crag": "암장",

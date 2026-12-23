@@ -65,6 +65,8 @@ function makeD1() {
   route.run('LD-4', 'longdong', '南天門', '5.10a', 'sport', '寬縫路線', '請別爬，落石多')
   route.run('LD-5', 'longdong', '沒有描述', '5.10d', 'sport', null, null)
 
+  sqlite.exec("INSERT INTO route_videos VALUES ('rv-1','LD-1','v1',1)")
+
   // 最小 D1 介面：prepare().bind().all() / first()
   const db = {
     prepare(sql: string) {
@@ -262,4 +264,15 @@ describe('GT-085：封閉路線不可推薦', () => {
     expect(isRecommendationQuery('適合初學者的路線')).toBe(true)
     expect(isRecommendationQuery('牛仔外角現在狀況如何')).toBe(false)
   })
+})
+
+it.each([
+  'ROUTES_WITH_VIDEOS',
+  'ROUTE_INFO_LOOKUP',
+  'ROUTE_FIRST_ASCENT',
+])('%s 回傳路線與岩場 ID，但不洩漏到模型文字', async (template) => {
+  const svc = makeD1()
+  const result = await svc.execute(template, { crag_id: 'longdong', route_id: 'LD-1' })
+  expect(result.rows[0]).toMatchObject({ id: 'LD-1', crag_id: 'longdong', name: '風平浪靜' })
+  expect(formatSqlRowForLLM(result.rows[0])).not.toMatch(/LD-1|longdong/)
 })

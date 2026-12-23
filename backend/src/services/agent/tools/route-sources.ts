@@ -1,9 +1,9 @@
 import type { AISource } from '../../../types'
 
-// Agent tool 回傳的路線／岩場來源（可轉為 AISource 供 injectRouteLinks 使用）
+// Agent tool 回傳的路線／岩場／影片來源（可轉為 AISource 供 injectRouteLinks 使用）
 export interface AgentRouteSource {
   id: string
-  type: 'route' | 'crag'
+  type: AISource['type']
   title: string
   url?: string
   excerpt?: string

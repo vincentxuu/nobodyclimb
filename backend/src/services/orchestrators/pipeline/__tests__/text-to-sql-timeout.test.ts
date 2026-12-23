@@ -81,7 +81,7 @@ describe('text-to-sql 組答案 timeout', () => {
 
     expect(hanging).toHaveBeenCalledOnce()
     expect(result.earlyReturn?.answer).toContain('共有 2 條路線')
-    expect(result.earlyReturn?.answer).toContain('磨繩子')
+    expect(result.earlyReturn?.answer).toContain('[磨繩子](/crag/c1/route/r1)')
     expect(result.earlyReturn?.query_route).toBe('sql')
     expect(result.trace.sql_assembly_timeout).toBe(true)
     expect(result.trace.sql_fallback).toBeUndefined()

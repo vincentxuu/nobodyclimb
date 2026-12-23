@@ -7,10 +7,11 @@ import {
   modelCallMetaOf,
 } from '../../../core/model-fallback'
 import { buildThinkingParams } from '../../../core/model-params'
+import { limitRouteRecommendations } from '../../../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import {
-  GRADE_SELECTION_PROMPT,
+  gradeSelectionPrompt,
   needsGradeSelection,
   renderGradeSelection,
 } from '../../recommendation-candidates'
@@ -250,7 +251,7 @@ export const llmGenerationStep: PipelineStep = {
       ctx.memorySummary ?? null,
       ctx.ascentContext ?? null,
       ctx.abilityLevel ?? null,
-      selectGrades ? GRADE_SELECTION_PROMPT : prompts['SYSTEM_PROMPT']
+      selectGrades ? gradeSelectionPrompt(query) : prompts['SYSTEM_PROMPT']
     )
     const llmMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
       {
@@ -344,7 +345,7 @@ export const llmGenerationStep: PipelineStep = {
 
     const selection =
       selectGrades && ctx.sqlCandidates
-        ? renderGradeSelection(rawLLMAnswer, ctx.sqlCandidates)
+        ? renderGradeSelection(rawLLMAnswer, ctx.sqlCandidates, query)
         : undefined
     if (selection) {
       rawLLMAnswer = selection.answer
@@ -388,10 +389,11 @@ export const llmGenerationStep: PipelineStep = {
     ctx.sources = finalSources
 
     // 注入路線連結
-    const answer =
+    const linkedAnswer =
       !cannotAnswer && finalSources.length > 0
         ? queryService.injectRouteLinks(parsedAnswer, finalSources)
         : parsedAnswer
+    const answer = limitRouteRecommendations(linkedAnswer, query, finalSources)
 
     ctx.answer = answer
     if (selection && ctx.streamingMode) await ctx.onToken?.(answer)

@@ -38,6 +38,9 @@ export const ChatMessage = memo(function ChatMessage({
   const [copied, setCopied] = useState(false)
   const { mutate: submitFeedback } = useSubmitFeedback()
 
+  const sources = message.sources?.filter(
+    (s) => s?.title?.trim() && ['route', 'crag', 'video'].includes(s.type)
+  )
   const isUser = message.role === 'user'
   const hasToolProgress = !!message.toolProgress && message.toolProgress.length > 0
   // 工具執行中由 ToolActivity 的摺疊列負責 loading；其餘等待時間顯示狀態文字：
@@ -113,7 +116,7 @@ export const ChatMessage = memo(function ChatMessage({
             {isUser ? (
               <span className="whitespace-pre-wrap">{message.content}</span>
             ) : (
-              <MarkdownContent text={message.content} />
+              <MarkdownContent text={message.content} sources={sources} />
             )}
           </div>
         )}
@@ -132,13 +135,13 @@ export const ChatMessage = memo(function ChatMessage({
         {isStopped && <p className="pl-1 text-xs text-muted-foreground">{t('stopped')}</p>}
 
         {/* 來源卡片（僅助理訊息） */}
-        {!isUser && message.sources && message.sources.length > 0 && (
+        {!isUser && sources && sources.length > 0 && (
           <details className="space-y-1.5 pl-1">
             <summary className="cursor-pointer text-xs text-muted-foreground">
-              {t('sources')} ({message.sources.length})
+              {t('sources')} ({sources.length})
             </summary>
-            {message.sources.map((source) => (
-              <SourceCard key={source.id} source={source} />
+            {sources.map((source) => (
+              <SourceCard key={source.type + source.id} source={source} />
             ))}
           </details>
         )}

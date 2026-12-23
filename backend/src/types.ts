@@ -1,4 +1,4 @@
-import type { AiLocale } from '@nobodyclimb/types'
+import type { AISource, AiLocale } from '@nobodyclimb/types'
 
 // ============================================
 // Cloudflare AI Bindings
@@ -161,15 +161,7 @@ export interface AIQueryLog {
 // AI API Source Types
 // ============================================
 
-export interface AISource {
-  id: string
-  type: 'route' | 'crag' | 'video'
-  title: string
-  excerpt: string
-  url?: string
-  score: number
-  latestVideoUrl?: string // 路線最新影片 YouTube URL（僅 route 類型）
-}
+export type { AISource }
 
 // ============================================
 // AI API Request / Response Types

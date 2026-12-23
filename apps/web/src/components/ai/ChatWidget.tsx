@@ -18,8 +18,10 @@ import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
+import { expandChatUrl } from '@/lib/chat/expand'
 import { pickRandomSuggestions } from '@/lib/chat/suggestions'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/store/authStore'
 import { ChatComposer } from './ChatComposer'
 import { ChatMessage } from './ChatMessage'
 
@@ -37,6 +39,7 @@ export function ChatWidget() {
   const t = useTranslations('Chat')
   const locale = useLocale() as AiLocale
   const router = useRouter()
+  const userId = useAuthStore((s) => s.user?.id ?? null)
   const [isOpen, setIsOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [input, setInput] = useState('')
@@ -104,6 +107,10 @@ export function ChatWidget() {
     setMounted(true)
   }, [])
 
+  useEffect(() => {
+    setInput('')
+  }, [userId])
+
   const handleSubmit = useCallback(
     (query: string) => {
       if (!query.trim() || isBusy) return
@@ -137,8 +144,9 @@ export function ChatWidget() {
   // 展開全頁：帶著目前 session，讓 /chat 接續同一段對話
   const handleExpand = useCallback(() => {
     setIsOpen(false)
-    router.push(sessionId ? `/chat?session=${encodeURIComponent(sessionId)}` : '/chat')
-  }, [router, sessionId])
+    router.push(expandChatUrl(sessionId, userId, input))
+    setInput('')
+  }, [router, sessionId, userId, input])
 
   const widget = (
     <>
@@ -335,7 +343,7 @@ export function ChatWidget() {
                         <button
                           type="button"
                           key={suggestion}
-                          onClick={() => handleSubmit(suggestion)}
+                          onClick={() => send(suggestion)}
                           className="w-full rounded-lg border border-border px-3 py-2 text-left text-sm hover:bg-muted transition-colors"
                         >
                           {suggestion}
@@ -388,7 +396,7 @@ export function ChatWidget() {
                           <button
                             key={q}
                             type="button"
-                            onClick={() => handleSubmit(q)}
+                            onClick={() => send(q)}
                             className="w-full rounded-2xl border border-border px-4 py-2 text-left text-sm [overflow-wrap:anywhere] hover:bg-muted transition-colors"
                           >
                             {q}

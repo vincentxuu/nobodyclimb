@@ -1,4 +1,5 @@
 import { injectRouteLinks, routeTypeLabel } from '../../core/documents'
+import { recommendationLimit } from '../../core/recommendation-count'
 import type { PipelineContext } from './types'
 import { buildHybridCandidateSources, candidateTitle } from './utils'
 
@@ -19,7 +20,10 @@ function applyHybridCandidateFallback(
 ): boolean {
   const candidates = ctx.queryType === 'hybrid' ? ctx.sqlCandidates : undefined
   if (!candidates || candidates.length === 0) return false
-  const limit = ctx.pipelineConfig?.list_response_limit ?? 10
+  const limit = Math.min(
+    ctx.pipelineConfig?.list_response_limit ?? 10,
+    recommendationLimit(ctx.request?.query ?? '')
+  )
   const shown = candidates.slice(0, limit)
   const lines = shown
     .filter((r) => candidateTitle(r))

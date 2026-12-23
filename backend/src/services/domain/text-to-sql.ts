@@ -493,7 +493,7 @@ export class TextToSqlService {
     const routeId = this.requireParam(params, 'route_id')
     const result = await this.db
       .prepare(
-        'SELECT r.name, r.grade, r.bolt_count, r.height, r.route_type, r.description, r.tips, r.first_ascent, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE r.id = ?'
+        'SELECT r.id, r.crag_id, r.name, r.grade, r.bolt_count, r.height, r.route_type, r.description, r.tips, r.first_ascent, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE r.id = ?'
       )
       .bind(routeId)
       .all<Record<string, unknown>>()
@@ -509,7 +509,7 @@ export class TextToSqlService {
     const [cragResult, areaResult] = await Promise.all([
       this.db
         .prepare(
-          'SELECT name, region, description, climbing_types, difficulty_range, route_count, bolt_count, rock_type, best_seasons, access_info FROM crags WHERE id = ?'
+          'SELECT id, name, region, description, climbing_types, difficulty_range, route_count, bolt_count, rock_type, best_seasons, access_info FROM crags WHERE id = ?'
         )
         .bind(cragId)
         .all<Record<string, unknown>>(),
@@ -538,7 +538,7 @@ export class TextToSqlService {
       gradeMax: params.grade_max as string | undefined,
     })
     let sql =
-      'SELECT c.name, c.region, COUNT(r.id) as route_count FROM crags c LEFT JOIN routes r ON c.id = r.crag_id'
+      'SELECT c.id, c.name, c.region, COUNT(r.id) as route_count FROM crags c LEFT JOIN routes r ON c.id = r.crag_id'
     sql += gradeFilter.sql
     const binds: unknown[] = [...gradeFilter.binds]
     if (routeType) {
@@ -597,7 +597,7 @@ export class TextToSqlService {
   ): Promise<Record<string, unknown>[]> {
     const routeId = this.requireParam(params, 'route_id')
     const result = await this.db
-      .prepare('SELECT name, grade, first_ascent FROM routes WHERE id = ?')
+      .prepare('SELECT id, crag_id, name, grade, first_ascent FROM routes WHERE id = ?')
       .bind(routeId)
       .all<Record<string, unknown>>()
     return result.results || []
@@ -613,7 +613,7 @@ export class TextToSqlService {
     const routeId = this.requireParam(params, 'route_id')
     const result = await this.db
       .prepare(
-        'SELECT v.title, v.youtube_id, v.thumbnail_url FROM videos v JOIN route_videos rv ON v.id = rv.video_id JOIN routes r ON rv.route_id = r.id WHERE r.id = ? ORDER BY rv.sort_order ASC'
+        'SELECT v.id, v.title, v.youtube_id, v.thumbnail_url FROM videos v JOIN route_videos rv ON v.id = rv.video_id JOIN routes r ON rv.route_id = r.id WHERE r.id = ? ORDER BY rv.sort_order ASC'
       )
       .bind(routeId)
       .all<Record<string, unknown>>()
@@ -627,7 +627,7 @@ export class TextToSqlService {
     const limit = this.safeLimit(params, 'limit', 50, 50)
     const result = await this.db
       .prepare(
-        `SELECT r.name, r.grade, r.route_type, r.description, r.tips, COUNT(rv.id) as video_count, COUNT(*) OVER() AS total_count FROM routes r JOIN route_videos rv ON r.id = rv.route_id WHERE r.crag_id = ? GROUP BY r.id ORDER BY ${gradeOrderSql('r.grade', normalizeGradeSort(params.sort))}, r.name ASC LIMIT ?`
+        `SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.tips, COUNT(rv.id) as video_count, COUNT(*) OVER() AS total_count FROM routes r JOIN route_videos rv ON r.id = rv.route_id WHERE r.crag_id = ? GROUP BY r.id ORDER BY ${gradeOrderSql('r.grade', normalizeGradeSort(params.sort))}, r.name ASC LIMIT ?`
       )
       .bind(cragId, limit)
       .all<Record<string, unknown>>()
