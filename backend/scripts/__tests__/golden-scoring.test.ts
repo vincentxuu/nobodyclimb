@@ -47,11 +47,18 @@ describe('validateGoldenCase', () => {
 
   it('合法題目沒有錯誤', () => {
     expect(validateGoldenCase(base)).toEqual([])
-    expect(validateGoldenCase({ ...base, forbidden_answer_keywords: ['5.15'], ci: true })).toEqual([])
+    expect(validateGoldenCase({ ...base, forbidden_answer_keywords: ['5.15'], ci: true })).toEqual(
+      []
+    )
   })
 
   it('id、category、expected_tool 格式錯誤會回報', () => {
-    const errors = validateGoldenCase({ ...base, id: 'X-1', category: 'easy', expected_tool: 'sql' })
+    const errors = validateGoldenCase({
+      ...base,
+      id: 'X-1',
+      category: 'easy',
+      expected_tool: 'sql',
+    })
     expect(errors).toHaveLength(3)
   })
 
@@ -59,6 +66,43 @@ describe('validateGoldenCase', () => {
     expect(validateGoldenCase({ ...base, forbidden_answer_keywords: [] })).toHaveLength(1)
     expect(validateGoldenCase({ ...base, forbidden_answer_keywords: 'x' })).toHaveLength(1)
     expect(validateGoldenCase({ ...base, forbidden_answer_keywords: ['61'] })[0]).toContain('衝突')
+  })
+
+  it.each([
+    { expected_min_results: 0 },
+    { expected_min_results: 1.5 },
+    { expected_source_ids: ['a', 'b', 'c', 'd', 'e', 'f'] },
+    { expected_source_ids: ['a'], must_not_source_ids: ['a'] },
+    { required_facts: ['616', '616'] },
+    { required_facts: [' '] },
+    { required_facts: ['後門'], forbidden_answer_keywords: ['後門'] },
+    { expect_unknown: 'true' },
+    { expected_filters: { location: false } },
+    { expected_filters: { grade_gte: '5.11', grade_lte: '5.10' } },
+    { expected_filters: { grade_lte: '5.12e' } },
+    { expected_filters: { typ: 'sport' } },
+    { route_rule: { min: 5 } },
+    { route_rule: { max: 1, requiredIds: ['a', 'b'] } },
+    { route_rule: { excludeIds: ['a'], requiredIds: ['a'] } },
+    { route_rule: { requiredIds: ['a'] }, must_not_source_ids: ['a'] },
+    { route_rule: { min: 1 }, expect_unknown: true },
+    { route_rule: { gradeMin: '5.11d', gradeMax: '5.11a' } },
+    { route_rule: { routeType: 'invalid' } },
+    { route_rule: { requireVideo: 1 } },
+    { route_rule: { requireVido: true } },
+    { route_rules: { min: 1 } },
+  ])('拒絕無效或互相矛盾的規則 %j', (fields) => {
+    expect(validateGoldenCase({ ...base, ...fields }).length).toBeGreaterThan(0)
+  })
+
+  it('未指定子級的上限含該級的所有子級', () => {
+    expect(
+      validateGoldenCase({
+        ...base,
+        expected_filters: { grade_gte: '5.10b', grade_lte: '5.10' },
+        route_rule: { gradeMin: '5.10d', gradeMax: '5.10', min: 1, max: 1 },
+      })
+    ).toEqual([])
   })
 
   it('tags 選填，有填就必須是非空字串陣列', () => {
@@ -90,6 +134,7 @@ describe('golden-test-set.json', () => {
 
   it('CI 子集四種 category 都有至少 5 題', () => {
     const ci = raw.cases.filter((c) => c.ci === true)
+    expect(ci.length).toBeGreaterThanOrEqual(50)
     for (const cat of ['simple', 'complex', 'general-knowledge', 'edge-case']) {
       expect(ci.filter((c) => c.category === cat).length).toBeGreaterThanOrEqual(5)
     }
@@ -101,7 +146,8 @@ describe('golden-test-set.json', () => {
     )
     expect(holdout).toHaveLength(20)
     const ciCategories = new Set(holdout.filter((c) => c.ci === true).map((c) => c.category))
-    for (const cat of ['simple', 'complex', 'general-knowledge']) expect(ciCategories.has(cat)).toBe(true)
+    for (const cat of ['simple', 'complex', 'general-knowledge'])
+      expect(ciCategories.has(cat)).toBe(true)
   })
 
   it('記錄正確數字的查詢日期', () => {

@@ -1,5 +1,7 @@
 # RAG 評估測試案例填寫指南
 
+先看[競品、開源評測與題目對照](../../docs/product/ai-agent/research/golden-recommendations.md)。新增題目時保留自然問法，另寫一份可查證的參考答案及至少一種看似合理的錯答。開放推薦題請檢查條件，避免把唯一範例當成唯一解。
+
 ## 黃金測試集欄位規格
 
 | 欄位 | 類型 | 必填 | 說明 |
@@ -13,9 +15,18 @@
 | `ci` | boolean | 否 | 是否納入 CI 快速子集（至少 50 筆，四種 category 各 ≥5） |
 | `tags` | string[] | 否 | 題目分組標籤，會帶進 dataset item metadata；目前只有 `router-holdout`（見下方說明） |
 | `expected_filters` | object | 否 | 預期 NLP 解析出的篩選條件 |
-| `expected_min_results` | number | 否 | 預期至少回傳筆數 |
+| `expected_min_results` | number | 否 | 至少取得的不重複來源數，正文推薦條數另計 |
 | `expected_source_ids` | string[] | 否 | 預期在 top-5 sources 中出現的 ID |
 | `ground_truth_answer` | string | 否 | 參考標準答案（LLM judge correctness 與人工比對用）；數量題寫實際數字 |
+| `required_facts` | string[] | 否 | 正文必備事實，每一項都要出現，數字不可只匹配局部 |
+| `expected_counts` | object | 否 | 岩場或難度對應的條數，如 GT-025、091，逐組比對 |
+| `expect_unknown` | boolean | 否 | 要求明示查無資料或無法確認，取代半數關鍵字門檻，禁止詞仍生效 |
+| `must_not_source_ids` | string[] | 否 | 所有來源都不能包含的 ID，警告可引用的路線請改用下方 excludeIds |
+| `route_rule` | object | 否 | 正文中的站內路線連結須與來源相符，首選也計入唯一條數 |
+
+`route_rule` 的 `min`、`max` 預設為 1 和 4。可設定 crag、area、gradeMin、gradeMax、routeType、requiredIds、excludeIds、excludeNames、challengeFrom、requireReason、requireArea、requireUnknownCrux。requireVideo 要求每條附影片，requireAvailableVideos 只要求有影片來源的路線附上。allowShortfall 允許明示數量不足，仍須符合 requiredIds。
+
+報告的 `summary.passed` 是單題通過數，`contract_failed` 計算答案與來源違規題數，`details.failure_reasons` 列出該題所有失敗原因。API 成功率另計。離線測試用本機假 API 重播整個 CI 子集，驗證即使工具和篩選正確，複述問題仍會失敗。
 
 ## expected_tool 選擇指南
 

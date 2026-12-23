@@ -54,6 +54,10 @@ const PAGES = Object.keys(LEAK_RULES).flatMap((locale) =>
   PATHS.map((p) => ({ locale, path: `/${locale}${p}` }))
 )
 
+// 手動驗收要求每頁都能核對；既有部署 job 保留全站 403 只警告的政策。
+const internal = process.argv.includes('--preview-bindings')
+const strict = internal || process.argv.includes('--strict')
+let fetchPage = fetch
 const TIMEOUT_MS = 20_000
 
 function decode(s) {
@@ -92,30 +96,63 @@ function leakedText(html, isLeak) {
 async function check({ locale, path }) {
   const url = `${BASE}${path}`
   try {
-    const res = await fetch(url, {
-      redirect: 'follow',
+    const res = await fetchPage(url, {
+      redirect: strict ? 'error' : 'follow',
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {
         'user-agent': 'nobodyclimb-i18n-smoke',
         'accept-language': locale,
         // NBC_CI_TOKEN：讓 Cloudflare WAF 規則豁免 CI（見 docs/release-process.md）
-        ...(process.env.NBC_CI_TOKEN && { 'x-nbc-ci': process.env.NBC_CI_TOKEN }),
+        ...(!internal && process.env.NBC_CI_TOKEN && { 'x-nbc-ci': process.env.NBC_CI_TOKEN }),
       },
     })
-    if (res.status !== 200) return { path, status: res.status, error: `HTTP ${res.status}` }
-    return { path, leaks: leakedText(await res.text(), LEAK_RULES[locale]) }
+    const ray = res.headers.get('cf-ray')
+    const challenge = res.headers.get('cf-mitigated') === 'challenge'
+    if (res.status !== 200 || challenge) {
+      const reason = challenge ? 'Cloudflare challenge' : 'HTTP'
+      return {
+        path,
+        status: res.status,
+        error: `${reason} ${res.status}${ray ? ' Ray ID ' + ray : ''}`,
+      }
+    }
+    const html = await res.text()
+    if (strict) {
+      const lang = /<html\b[^>]*\slang=["']([^"']+)["']/i.exec(html)?.[1]
+      if (
+        !/^text\/html\b/i.test(res.headers.get('content-type') ?? '') ||
+        lang !== locale ||
+        !/<title[^>]*>[^<]+<\/title>/i.test(html) ||
+        !/<body\b/i.test(html)
+      ) {
+        return { path, error: `無法核對 ${locale} 的 HTML` }
+      }
+    }
+    return { path, leaks: leakedText(html, LEAK_RULES[locale]) }
   } catch (e) {
     return { path, error: e.message }
   }
 }
 
-const results = await Promise.all(PAGES.map(check))
+async function verify() {
+  if (!internal) return Promise.all(PAGES.map(check))
+  if (BASE !== 'https://preview.nobodyclimb.cc') throw new Error('內部檢查僅允許 Preview')
+  const { connectPreview } = await import('../release/preview/bindings.mjs')
+  const session = await connectPreview('web')
+  try {
+    fetchPage = session.fetch
+    return await Promise.all(PAGES.map(check))
+  } finally {
+    await session.dispose()
+  }
+}
+const results = await verify()
 
 // 全部頁面都回 403：網站的防護（例如 Cloudflare 擋資料中心 IP）擋下了這台機器，
 // 不是翻譯問題，也看不到內容。給警告但不讓部署失敗；只要有頁面拿到內容就照常檢查。
 // 要讓 CI 真的檢查到，需在 Cloudflare 為這個檢查開放存取（見 apps/web/messages/README.md）。
-if (results.every((r) => r.status === 403)) {
-  const msg = `所有頁面都回 HTTP 403，${BASE} 的防護擋下了這台機器，這次無法檢查漏翻`
+if (!strict && results.every((r) => r.status === 403)) {
+  const msg = `所有頁面都回 HTTP 403，${BASE} 的防護擋下了這台機器，這次無法檢查漏翻（${results[0].error}）`
   console.log(process.env.GITHUB_ACTIONS ? `::warning title=i18n smoke check::${msg}` : `⚠️  ${msg}`)
   process.exit(0)
 }
@@ -135,7 +172,7 @@ for (const r of results) {
 }
 if (failed) {
   console.error(`\n${failed}/${PAGES.length} 個頁面有問題（${BASE}）`)
-  process.exit(1)
+  process.exit(strict && results.some((r) => r.error) ? 2 : 1)
 }
 console.log(
   `\n✅ ${PAGES.length} 個頁面（${Object.keys(LEAK_RULES).join(' / ')}）都沒有漏翻（${BASE}）`

@@ -92,6 +92,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
       - name: Deploy to Cloudflare Workers
+        id: publish
         working-directory: apps/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -105,8 +106,17 @@ jobs:
             -H "Content-Type: application/json" \
             --data '{"purge_everything":true}' || echo "Cache purge failed, continuing..."
 
+      - name: Preview i18n via Service Binding
+        if: github.ref == 'refs/heads/develop'
+        timeout-minutes: 4
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/i18n/smoke-locales.mjs https://preview.nobodyclimb.cc --preview-bindings
+
       # 部署後抓英文列表頁，檢查畫面有沒有漏出中文（不會回滾，失敗時 job 變紅提醒）
-      - name: i18n smoke check
+      - name: Public i18n smoke check
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
         env:
           NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
         run: |

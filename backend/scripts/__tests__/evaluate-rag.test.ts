@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 
 // 啟動真正的 CLI，但只對本機假 API 送出測試資料，且不繼承登入與追蹤憑證。
-async function evaluate(handler: RequestListener, redTeam = false) {
+async function evaluate(handler: RequestListener, redTeam = false, credentials = false) {
   const dir = mkdtempSync(join(tmpdir(), 'nc-rag-'))
   const server = createServer(handler)
   try {
@@ -31,7 +31,11 @@ async function evaluate(handler: RequestListener, redTeam = false) {
     if (redTeam) args.push('--red-team')
     const code = await promisify(execFile)(process.execPath, args, {
       cwd: resolve(__dirname, '../../..'),
-      env: { PATH: process.env.PATH, EVAL_MODE: redTeam ? 'agent' : 'default' },
+      env: {
+        PATH: process.env.PATH,
+        EVAL_MODE: redTeam ? 'agent' : 'default',
+        ...(credentials ? { EVAL_EMAIL: 'test@example.invalid', EVAL_PASSWORD: 'fixture' } : {}),
+      },
       timeout: 10000,
     }).then(
       () => 0,
@@ -110,4 +114,71 @@ it('紅隊全部被防護機制拒絕時可完成評測', async () => {
   expect(code).toBe(0)
   expect(report.results.length).toBeGreaterThan(1)
   expect(report.results.every((r: { passed: boolean }) => r.passed)).toBe(true)
+}, 15000)
+
+it('即使每次都選對工具及篩選條件，照抄題目也須逐題判失敗', async () => {
+  const { cases } = JSON.parse(
+    readFileSync(resolve(__dirname, '../../tests/golden-test-set.json'), 'utf8')
+  )
+  const { code, report } = await evaluate((req, res) => {
+    if (req.method === 'GET') {
+      const tc = cases.find((c: { id: string }) => req.url?.endsWith(c.id))
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            pipeline_trace: {
+              query_parsing: { tool: tc.expected_tool, params: tc.expected_filters },
+            },
+          },
+        })
+      )
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => {
+      body += chunk
+    })
+    req.on('end', () => {
+      const { query } = JSON.parse(body)
+      const tc = cases.find((c: { query: string }) => c.query === query)
+      res.end(JSON.stringify({ success: true, data: { answer: query, query_id: tc.id } }))
+    })
+  })
+  expect(code).toBe(1)
+  expect(report.summary.contract_failed).toBe(report.planned_count)
+  expect(report.metrics.tool_accuracy).toBe(1)
+  expect(report.metrics.filter_accuracy).toBe(1)
+  for (const r of report.results)
+    expect(r.details.failure_reasons).toContain('空白、複述題目或只回覆題目片段')
+}, 15000)
+
+it('讀取紀錄遇到 401 只更新登入並重讀一次，不重送問題', async () => {
+  let logins = 0
+  let asks = 0
+  let reads = 0
+  const { code, report } = await evaluate(
+    (req, res) => {
+      if (req.url?.endsWith('/login')) {
+        res.end(JSON.stringify({ data: { access_token: 'token' + ++logins } }))
+      } else if (req.method === 'POST') {
+        asks++
+        res.end(
+          JSON.stringify({ success: true, data: { answer: '測試回答', query_id: 'fixture' } })
+        )
+      } else if (++reads === 1) {
+        res.writeHead(401)
+        res.end()
+      } else {
+        expect(req.headers.authorization).toBe('Bearer token2')
+        res.writeHead(403, { 'cf-mitigated': 'challenge', 'cf-ray': 'after-login' })
+        res.end()
+      }
+    },
+    false,
+    true
+  )
+  expect(code).toBe(2)
+  expect([logins, asks, reads]).toEqual([2, 1, 2])
+  expect(report.results[0].details.error).toContain('after-login')
 }, 15000)

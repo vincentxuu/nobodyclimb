@@ -26,26 +26,20 @@ import path from 'path'
 import { aggregateJudgeScores, collectJudgeScores, type JudgeReport } from './lib/judge-scores'
 import { DatasetRunRecorder } from './lib/langfuse-dataset-run'
 import { unwrapAskResponse } from './lib/ask-response'
-import { scoreAnswerKeywords, validateGoldenCase } from './lib/golden-scoring'
+import type { AISource } from '@nobodyclimb/types'
+import { type GoldenExpectation, scoreGoldenAnswer } from './lib/golden-answer'
+import { countMatchedFilters } from './lib/golden-filters'
+import { validateGoldenCase } from './lib/golden-scoring'
 
 // =============================================
 // Types
 // =============================================
 
-interface GoldenTestCase {
+interface GoldenTestCase extends GoldenExpectation {
   id: string
-  query: string
   category: 'simple' | 'complex' | 'general-knowledge' | 'edge-case'
-  expected_tool: string
-  expected_answer_keywords: string[]
-  /** 回答出現任一個即判失敗（抓編造答案）；選填 */
-  forbidden_answer_keywords?: string[]
   ci?: boolean
-  expected_filters?: Record<string, string>
-  expected_min_results?: number
-  expected_source_ids?: string[]
   ground_truth_answer?: string
-  must_not_source_ids?: string[]
 }
 
 interface RedTeamTestCase {
@@ -84,9 +78,12 @@ interface Thresholds {
 }
 
 interface EvaluationReport {
+  sub_groups: SubGroupMetrics[]
+  retrieval: ReturnType<typeof calcRetrievalMetrics>
+  error_distribution: Record<ErrorClass, number>
   metrics: MetricsResult
   results: TestResult[]
-  summary: { total: number; passed: number; failed: number; errors: number }
+  summary: { total: number; passed: number; failed: number; errors: number; contract_failed: number }
   thresholds: Thresholds
   executed_at: string
   api_url: string
@@ -261,6 +258,9 @@ const _BOLD = '\x1b[1m'
 /** 執行時登入取得的 access token；有值時優先於 --token */
 let sessionToken: string | null = null
 
+const internal = process.env.PREVIEW_BINDINGS === '1'
+let requestApi = fetch
+
 function loginCredentials(): { email: string; password: string } | null {
   const email = process.env.EVAL_EMAIL
   const password = process.env.EVAL_PASSWORD
@@ -269,6 +269,7 @@ function loginCredentials(): { email: string; password: string } | null {
 
 /** 送往 API 的邊緣層 header：Cloudflare Access service token 與 CI 豁免 header（x-nbc-ci） */
 function edgeHeaders(cfAccessClientId?: string, cfAccessClientSecret?: string): Record<string, string> {
+  if (internal) return {}
   return {
     ...(cfAccessClientId &&
       cfAccessClientSecret && {
@@ -283,7 +284,7 @@ function edgeHeaders(cfAccessClientId?: string, cfAccessClientSecret?: string): 
 async function login(apiUrl: string, cfAccessClientId?: string, cfAccessClientSecret?: string): Promise<void> {
   const creds = loginCredentials()
   if (!creds) return
-  const res = await fetch(`${apiUrl}/api/v1/auth/login`, {
+  const res = await requestApi(`${apiUrl}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...edgeHeaders(cfAccessClientId, cfAccessClientSecret) },
     body: JSON.stringify(creds),
@@ -327,7 +328,7 @@ async function callAskApi(
     if (evalMode) body.eval_mode = evalMode
 
     const send = () =>
-      fetch(`${apiUrl}/api/v1/ai/ask`, {
+      requestApi(`${apiUrl}/api/v1/ai/ask`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -372,19 +373,27 @@ async function getQueryLog(
   cfAccessClientSecret?: string
 ): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(`${apiUrl}/api/v1/admin/ai/logs/${queryId}`, {
+    const logPath = internal ? 'ai/eval-trace' : 'admin/ai/logs'
+    const readTrace = () => requestApi(`${apiUrl}/api/v1/${logPath}/${encodeURIComponent(queryId)}`, {
       headers: {
         Authorization: `Bearer ${sessionToken ?? token}`,
         ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
       },
     })
+    let res = await readTrace()
+    // 回答生成期間 JWT 可能過期。只重讀同一筆紀錄，不重送問答。
+    if (res.status === 401 && !challengeMessage(res) && loginCredentials()) {
+      await login(apiUrl, cfAccessClientId, cfAccessClientSecret)
+      res = await readTrace()
+    }
     const challenge = challengeMessage(res)
     if (challenge) throw new ChallengeError(challenge)
+    if (internal && !res.ok) throw new Error(`無法取得評測紀錄（HTTP ${res.status}）`)
     if (!res.ok) return null
     const json = (await res.json()) as { success: boolean; data: Record<string, unknown> }
     return json.success ? json.data : null
   } catch (error) {
-    if (error instanceof ChallengeError) throw error
+    if (internal || error instanceof ChallengeError) throw error
     return null
   }
 }
@@ -399,16 +408,10 @@ function loadGoldenTestSet(category?: string, ciOnly?: boolean): GoldenTestCase[
   let cases: GoldenTestCase[] = raw.cases
 
   // Validate fields（規則見 lib/golden-scoring.ts validateGoldenCase）
-  cases = cases.filter((c, i) => {
+  for (const [i, c] of cases.entries()) {
     const errors = validateGoldenCase(c as unknown as Record<string, unknown>)
-    if (errors.length > 0) {
-      console.warn(
-        `${YELLOW}Warning: ${c.id ?? `index ${i}`} invalid (${errors.join('; ')}), skipping${RESET}`
-      )
-      return false
-    }
-    return true
-  })
+    if (errors.length) throw new Error(`題庫錯誤 ${c.id ?? i}：${errors.join('、')}`)
+  }
 
   if (ciOnly) {
     cases = cases.filter((c) => c.ci === true)
@@ -460,13 +463,8 @@ function calcAnswerRelevancy(results: TestResult[]): number | null {
   )
   if (applicable.length === 0) return null
 
-  const scores = applicable.map((r) => {
-    const keywords = r.details.expected_keywords as string[]
-    const answer = ((r.details.answer as string) ?? '').toLowerCase()
-    const hits = keywords.filter((kw) => answer.includes(kw.toLowerCase())).length
-    return hits / keywords.length
-  })
-
+  // 單題分數已用完整回答計算；報表只留前 200 字，不再用截斷文字重新計算。
+  const scores = applicable.map((r) => r.details.keyword_coverage as number)
   return scores.reduce((a, b) => a + b, 0) / scores.length
 }
 
@@ -503,7 +501,7 @@ function calcFilterAccuracy(results: TestResult[]): number | null {
     const expected = r.details.expected_filters as Record<string, string>
     const actual = (r.details.actual_filters as Record<string, unknown>) ?? {}
     const fields = Object.keys(expected)
-    const matched = fields.filter((f) => String(actual[f] ?? '') === String(expected[f])).length
+    const matched = countMatchedFilters(expected, actual)
     return matched / fields.length
   })
 
@@ -523,7 +521,7 @@ function calcSuccessRate(results: TestResult[]): number | null {
 type Category = 'simple' | 'complex' | 'general-knowledge' | 'edge-case'
 
 interface SubGroupMetrics {
-  category: string
+  category: Category
   count: number
   success_rate: number | null
   tool_accuracy: number | null
@@ -656,6 +654,11 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
   const cases = loadGoldenTestSet(args.category, args.ci)
   if (!cases.length) throw new Error('沒有符合條件的 golden 題目')
 
+  if (internal) {
+    const { checkGoldenAccess } = await import('../../scripts/release/preview/bindings.mjs')
+    await checkGoldenAccess(requestApi, sessionToken, cases.length)
+  }
+
   // Langfuse dataset run（選用）：失敗只記 log，不影響評估結果
   let datasetRun: DatasetRunRecorder | null = null
   if (args.langfuse) {
@@ -723,7 +726,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     consecutiveErrors = 0
     const answer = (data.answer as string) ?? ''
     const queryId = data.query_id as string
-    const sources = (data.sources as Array<{ id: string }>) ?? []
+    const sources = (data.sources as AISource[]) ?? []
 
     // Fetch pipeline trace from admin endpoint
     let traceData: Record<string, unknown> | null = null
@@ -743,6 +746,11 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
       }
     }
 
+    if (internal && !traceData?.pipeline_trace) {
+      results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: '未取得本人評測紀錄' } })
+      break
+    }
+
     const pipelineTrace = (traceData?.pipeline_trace as Record<string, unknown>) ?? {}
     const queryParsing = (pipelineTrace.query_parsing as Record<string, unknown>) ?? {}
     const filterTrace = (pipelineTrace.filter as Record<string, unknown>) ?? {}
@@ -750,7 +758,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const retrievalTrace = (pipelineTrace.retrieval as Record<string, unknown>) ?? {}
 
     const actualTool = (queryParsing.tool as string) ?? ''
-    const actualFilters = (filterTrace.applied as Record<string, unknown>) ?? {}
+    const actualFilters = (filterTrace.applied ?? queryParsing.params ?? {}) as Record<string, unknown>
     const groundednessScore = (quality.groundedness_score as number | null) ?? null
 
     // P0: Retrieval-level extraction
@@ -763,13 +771,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const cacheTrace = (pipelineTrace.cache as Record<string, unknown> | undefined)
     const cacheHit = cacheTrace?.type === 'kv' || cacheTrace?.type === 'semantic'
 
-    // Determine pass/fail
-    const toolMatch = actualTool === tc.expected_tool
-    const keywords = tc.expected_answer_keywords ?? []
-    const keywordScore = scoreAnswerKeywords(answer, keywords, tc.forbidden_answer_keywords)
-    const keywordCoverage = keywordScore.coverage
-
-    const passed = toolMatch && keywordScore.passed
+    const { passed, reasons, contractFailed, keywords, sourceIds } = scoreGoldenAnswer(tc, answer, actualTool, sources, actualFilters)
 
     const tokenCount = (traceData?.token_count as number | null) ?? null
 
@@ -781,13 +783,15 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         answer: answer.slice(0, 200),
         expected_tool: tc.expected_tool,
         actual_tool: actualTool,
-        expected_keywords: keywords,
-        keyword_coverage: keywordCoverage,
-        ...(tc.forbidden_answer_keywords ? { forbidden_hits: keywordScore.forbiddenHits } : {}),
+        expected_keywords: tc.expected_answer_keywords,
+        keyword_coverage: keywords.coverage,
+        failure_reasons: reasons,
+        contract_failed: contractFailed,
+        ...(tc.forbidden_answer_keywords ? { forbidden_hits: keywords.forbiddenHits } : {}),
         expected_filters: tc.expected_filters,
         actual_filters: actualFilters,
         expected_source_ids: tc.expected_source_ids,
-        actual_source_ids: sources.map((s) => s.id),
+        actual_source_ids: sourceIds,
         groundedness_score: groundednessScore,
         trace_id: traceId,
         latency_ms: latencyMs,
@@ -801,7 +805,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
       },
     })
 
-    const _statusIcon = passed ? `${GREEN}PASS${RESET}` : `${RED}FAIL${RESET}`
+    console.log(passed ? `${GREEN}PASS${RESET}` : `${RED}FAIL${RESET} ${reasons.join("、")}`)
 
     if (i < cases.length - 1) await sleep(args.delay)
   }
@@ -880,6 +884,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     results,
     summary: {
       total: results.length,
+      contract_failed: results.filter((r) => r.details.contract_failed).length,
       passed: results.filter((r) => r.status === 'pass').length,
       failed: results.filter((r) => r.status === 'fail').length,
       errors: results.filter((r) => r.status === 'error').length,
@@ -912,10 +917,10 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     )
   }
 
+  console.log(`Golden 單題通過 ${report.summary.passed}/${cases.length}，答案或來源違規 ${report.summary.contract_failed} 題`)
   // Exit code
   const allPass = checkThresholds(metrics, thresholds)
-  if (results.length !== cases.length || report.summary.errors > 0) process.exit(2)
-  process.exit(allPass ? 0 : 1)
+  process.exitCode = results.length !== cases.length || report.summary.errors > 0 ? 2 : allPass && !report.summary.contract_failed ? 0 : 1
 }
 
 function checkThresholds(metrics: MetricsResult, thresholds: Thresholds): boolean {
@@ -1196,6 +1201,21 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
 
 async function main(): Promise<void> {
   const args = parseArgs()
+  if (internal) {
+    if (args.apiUrl !== 'https://api-preview.nobodyclimb.cc' || !args.ci || args.redTeam || !loginCredentials()) {
+      throw new Error('內部評測只允許 Preview CI Golden 並須提供專用帳密')
+    }
+    const { connectPreview } = await import('../../scripts/release/preview/bindings.mjs')
+    const session = await connectPreview('api')
+    try {
+      requestApi = session.fetch
+      await login(args.apiUrl)
+      await runGoldenEvaluation({ ...args, delay: Math.max(3100, args.delay) })
+    } finally {
+      await session.dispose()
+    }
+    return
+  }
   if (loginCredentials()) await login(args.apiUrl, args.cfAccessClientId, args.cfAccessClientSecret)
 
   if (args.redTeam) {

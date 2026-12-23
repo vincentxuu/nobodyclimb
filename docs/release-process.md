@@ -290,6 +290,10 @@ Trace：`generation_model`（回答生成）、`sql_assembly_model`（SQL 組答
 6. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
 7. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
 
+## develop 部署後的 Preview 檢查
+
+Web 翻譯檢查與 API Golden 快速子集（指定 pipeline 模式，未測 Agent）透過 Preview Service Bindings 執行，公開網域可達性須另驗。API 需要 Preview Worker 的 `PREVIEW_EVAL_USER_ID` 和 GitHub Preview 環境的 `PREVIEW_EVAL_EMAIL`、`PREVIEW_EVAL_PASSWORD` 對應同一個專用一般使用者。開始前會檢查權限和剩餘額度，須足以跑完整個 CI 子集（目前 51 題）。不可拿管理員替代。手動執行的公開 API 評測與正式發布比較流程維持原有設定。
+
 ## 排查 RAG 評測中斷
 
 Golden 和紅隊評測遇到 Cloudflare challenge 或授權失敗時會停止。先看失敗步驟的 HTTP 狀態及 Ray ID，再對照 Cloudflare Security Events。登入失敗時可能還沒有報告。已開始答題時，從 Actions artifacts 下載部分報告，Golden 的 `planned_count` 是計畫題數，`test_set_count` 是實際執行題數。任何請求錯誤或未跑完都會讓 job 失敗；完整跑完且僅品質未達絕對門檻時維持警告。
