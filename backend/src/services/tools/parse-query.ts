@@ -1,4 +1,3 @@
-import { BOULDER_STYLE, parseRouteType } from '../core/climbing-schema'
 /**
  * parse-query 共用工具
  *
@@ -57,8 +56,22 @@ export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下
  */
 export function extractRouteFilters(query: string): Record<string, unknown> {
   const params: Record<string, unknown> = { ...parseYdsFilter(query) }
-  const type = parseRouteType(query)
-  if (type) params.route_type = type
+  // 已有 YDS 級數時，「抱石難關/抱石式/抱石風格」是風格描述，不是抱石類型；
+  // 只有名詞用法（抱石路線/抱石場/抱石區）才設 route_type=boulder。
+  // 無 YDS 時維持原行為（「推薦抱石路線」「V5 抱石」仍判抱石）。
+  const hasYds = Boolean(params.grade || params.grade_min || params.grade_max)
+  const boulderPattern = hasYds
+    ? /抱石(?:路線|場|區|牆)|\bbouldering routes?\b/i
+    : /抱石|\bboulder(?:ing)?\b/i
+  // 同時提到多個類型時，不以第一個類型限制整批推薦。
+  const types = [
+    ['sport', /運動攀|運攀|\bsport\b/i],
+    ['trad', /傳統攀|傳攀|\btrad(?:itional)?\b/i],
+    ['boulder', boulderPattern],
+    ['mixed', /混合攀登|\bmixed\b/i],
+  ] as const
+  const matched = types.filter(([, pattern]) => pattern.test(query))
+  if (matched.length === 1) params.route_type = matched[0][0]
   return params
 }
 
@@ -283,19 +296,6 @@ export async function parseQuery(
       config.fallback_model
     )
     parsedQuery = llm.result
-    // 文字分類器可能把「抱石難關」填成硬性類型，改以問題中的明確類型為準。
-    if (
-      parsedQuery?.params?.route_type &&
-      query.match(BOULDER_STYLE) &&
-      typeof parsedQuery.params.route_type === 'string' &&
-      parseRouteType(parsedQuery.params.route_type) === 'boulder'
-    ) {
-      const params = { ...parsedQuery.params }
-      const type = parseRouteType(query)
-      if (type) params.route_type = type
-      else delete params.route_type
-      parsedQuery = { ...parsedQuery, params }
-    }
     // LLM 漏掉明確條件時才補上，保留既有的個人化區間與類型。
     if (parsedQuery?.tool === 'hybrid') {
       const params = { ...parsedQuery.params }

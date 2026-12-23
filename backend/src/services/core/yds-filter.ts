@@ -35,7 +35,9 @@ export function parseYdsFilter(query: string): YdsFilter {
       !last &&
       !bound &&
       token !== text &&
-      !/^(?:的\s*)?(?:路線|運動?攀|傳統?攀|有哪些|攀岩|可以爬|能爬|推薦|經典)/.test(after) &&
+      !/^(?:的\s*)?(?:路線|運動攀登|傳統攀登|運動攀|傳統攀|運攀|傳攀|攀岩|可以爬|能爬|推薦|經典)/.test(
+        after
+      ) &&
       !/(?:爬|試|挑戰|難度|級數|目標|推薦)(?:第一條)?$/.test(before)
     )
       continue
