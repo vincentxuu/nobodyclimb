@@ -7,6 +7,11 @@ describe('SQL 與向量搜尋共用目標難度', () => {
   it.each([
     ['推薦我墾丁可以爬什麼12的路線', { grade: '5.12' }, 120, 123],
     ['墾丁有什麼12可以爬', { grade: '5.12' }, 120, 123],
+    ['墾丁12有哪些', { grade: '5.12' }, 120, 123],
+    ['推薦墾丁 12 的運動攀路線', { grade: '5.12', route_type: 'sport' }, 120, 123],
+    ['推薦墾丁 12 的傳統攀路線', { grade: '5.12', route_type: 'trad' }, 120, 123],
+    ['推薦墾丁5.12 有抱石難關的路線', { grade: '5.12' }, 120, 123],
+    ['有抱石難關的 5.12 運攀路線', { grade: '5.12', route_type: 'sport' }, 120, 123],
     ['12', { grade: '5.12' }, 120, 123],
     ['１２Ｂ', { grade: '5.12b' }, 121, 121],
     ['墾丁 12 以上的路線', { grade_min: '5.12' }, 120, 153],
@@ -30,6 +35,9 @@ describe('SQL 與向量搜尋共用目標難度', () => {
       params,
     })
     expect(filter.grade_numeric).toEqual(range)
+    expect(filter.route_type).toEqual(
+      'route_type' in params ? { $eq: params.route_type } : undefined
+    )
   })
   it.each([
     '推薦墾丁 12 條路線',

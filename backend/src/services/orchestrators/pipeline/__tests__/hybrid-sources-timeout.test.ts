@@ -247,3 +247,33 @@ describe('指定難度時只公開通過核對的候選', () => {
     expect(result.trace.selection_fallback).toBe(true)
   })
 })
+
+describe('未命名候選的回答與來源使用同一個顯示名稱', () => {
+  const rows = ['', '未命名', '  '].map((name, i) => ({
+    id: 'KT-SW-0' + (19 + i),
+    name,
+    crag_id: 'kenting',
+    grade: '5.12c',
+  }))
+  it('模型選中多條未命名路線時仍可各自連回正確路線', async () => {
+    const ctx = generationCtx(JSON.stringify(rows.map((row) => row.id)))
+    ctx.sqlParams = { grade: '5.12c' }
+    ctx.sqlCandidates = rows
+    const result = await llmGenerationStep.execute(ctx)
+    expect(result.sources).toHaveLength(rows.length)
+    for (const { id } of rows) {
+      expect(result.sources).toContainEqual(
+        expect.objectContaining({ id, title: `未命名（${id}）` })
+      )
+      expect(result.answer).toContain(`[未命名（${id}）](/crag/kenting/route/${id})`)
+    }
+  })
+  it('生成逾時仍保留未命名路線的名稱和連結', () => {
+    const ctx = generationCtx('')
+    ctx.sqlCandidates = rows
+    applyGenerationTimeoutFallback(ctx)
+    for (const { id } of rows) {
+      expect(ctx.answer).toContain(`[未命名（${id}）](/crag/kenting/route/${id})`)
+    }
+  })
+})

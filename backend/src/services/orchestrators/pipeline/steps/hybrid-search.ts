@@ -402,26 +402,25 @@ export const hybridSearchStep: PipelineStep = {
       ctx.retrievalScore = retrievalScore
     }
 
-    // Pipeline 獨有 baseline 路徑：取得文件已在共用工具中完成
-    // agentic 路徑：仍需取得文件
-    if (!ctx.documents || ctx.documents.size === 0) {
-      ctx.documents = await getDocuments(
-        env.DB,
-        candidateMatches.map((m) => m.id)
-      )
+    // 反風格 BM25 可能新增主搜尋尚未載入的候選。批次補齊後再套用相同的限制。
+    const documents = (ctx.documents ??= new Map())
+    const missingIds = candidateMatches.map((m) => m.id).filter((id) => !documents.has(id))
+    if (missingIds.length > 0) {
+      const missing = await getDocuments(env.DB, missingIds)
+      for (const [id, doc] of missing) documents.set(id, doc)
     }
 
     // 排除來源路線（agentic 路徑用）
-    if (ctx.excludeRouteId && ctx.documents) {
-      for (const [embeddingId, doc] of ctx.documents) {
+    if (ctx.excludeRouteId) {
+      for (const [embeddingId, doc] of documents) {
         if (doc.source_id === ctx.excludeRouteId) {
-          ctx.documents.delete(embeddingId)
+          documents.delete(embeddingId)
         }
       }
     }
 
-    filterRouteDocuments(ctx.documents, vectorFilter)
-    candidateMatches = candidateMatches.filter((m) => ctx.documents?.has(m.id))
+    filterRouteDocuments(documents, vectorFilter)
+    candidateMatches = candidateMatches.filter((m) => documents.has(m.id))
     ctx.candidateMatches = candidateMatches
     if (!candidateMatches.length) retrievalScore = ctx.retrievalScore = 0
     if (!ctx.retrievalScore) ctx.retrievalScore = retrievalScore

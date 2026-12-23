@@ -407,6 +407,13 @@ describe('LLM hybrid 保留明確條件', () => {
     const out = await exec('墾丁12的運攀路線')
     expect(out.sqlParams).toEqual({ crag_name: '墾丁', grade: '5.12', route_type: 'sport' })
   })
+  it('更正模型誤把抱石難關解析為抱石路線', async () => {
+    const { exec } = setup(async () => answers('hybrid'), {
+      llm: { tool: 'hybrid', params: { route_type: 'boulder' } },
+    })
+    const out = await exec('推薦墾丁 5.12 有抱石難關的路線')
+    expect(out.sqlParams).toEqual({ crag_name: '墾丁', grade: '5.12' })
+  })
   it('不覆蓋個人化區間', async () => {
     const params = { grade_min: '5.12a', grade_max: '5.12b' }
     const { exec } = setup(async () => answers('hybrid'), { llm: { tool: 'hybrid', params } })

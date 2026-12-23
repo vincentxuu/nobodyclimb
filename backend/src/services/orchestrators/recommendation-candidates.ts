@@ -1,6 +1,7 @@
 import { formatRouteLength, routeTypeLabel } from '../core/documents'
 import type { TextToSqlService } from '../domain/text-to-sql'
 import type { PipelineContext } from './pipeline/types'
+import { candidateTitle } from './pipeline/utils'
 
 type RecommendationInput = Pick<
   PipelineContext,
@@ -61,7 +62,7 @@ export async function recommendationCandidates(
   const total = typeof rows[0].total_count === 'number' ? rows[0].total_count : undefined
   const candidates = rows.map((r) => ({
     id: r.id,
-    name: r.name,
+    name: candidateTitle(r),
     grade: r.grade ?? null,
     route_type: r.route_type ?? null,
     crag_name: r.crag_name ?? null,
@@ -139,7 +140,7 @@ export function renderGradeSelection(raw: string, candidates: Record<string, unk
   }
   const rows = [...selected]
   const lines = rows.map((row) => {
-    const name = row.name && row.name !== '未命名' ? row.name : `未命名（${row.id}）`
+    const name = candidateTitle(row)
     const details = [
       row.crag_name,
       row.grade,

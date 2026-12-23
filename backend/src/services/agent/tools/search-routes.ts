@@ -31,7 +31,7 @@ export async function routeConstraints(db: D1Database, crag: string | undefined,
   if (cragName && !row) return null
 
   const grade = extractGradeFilter(query)
-  const routeType = parseRouteType(query.replaceAll('運動攀', '運攀').replaceAll('傳統攀', '傳攀'))
+  const routeType = parseRouteType(query)
   const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
   if (row) vectorFilter.crag_id = { $eq: row.id }
   if (grade) vectorFilter.grade_numeric = grade

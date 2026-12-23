@@ -54,6 +54,18 @@ describe('searchRoutesTool vector filter', () => {
     expect(filter.grade_numeric).toEqual({ $gte: 110, $lte: 113 })
   })
 
+  it.each([
+    ['墾丁12的傳統攀路線', 'trad', 120],
+    ['有抱石難關的 5.12 路線', undefined, 120],
+    ['有抱石難關的 5.12 運動攀', 'sport', 120],
+    ['推薦抱石路線', 'boulder', undefined],
+  ])('%s 依路線類型篩選，保留風格偏好', async (query, type, grade) => {
+    await searchRoutesTool.execute({ query }, makeCtx(null))
+    const filter = mockedHybridSearch.mock.calls[0][1].vectorFilter
+    expect(filter?.route_type).toEqual(type ? { $eq: type } : undefined)
+    expect(filter?.grade_numeric).toEqual(grade ? { $gte: grade, $lte: grade + 3 } : undefined)
+  })
+
   it('沒有難度字樣時不加 grade filter', async () => {
     await searchRoutesTool.execute({ query: '適合新手' }, makeCtx(null))
 
