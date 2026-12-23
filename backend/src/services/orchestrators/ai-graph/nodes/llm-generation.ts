@@ -1,5 +1,6 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import { limitRouteRecommendations } from '../../../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import {
@@ -9,7 +10,7 @@ import {
   pickMentionedSources,
 } from '../../pipeline/utils'
 import {
-  GRADE_SELECTION_PROMPT,
+  gradeSelectionPrompt,
   needsGradeSelection,
   renderGradeSelection,
 } from '../../recommendation-candidates'
@@ -175,7 +176,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
       state.memorySummary ?? null,
       state.ascentContext ?? null,
       state.abilityLevel ?? null,
-      selectGrades ? GRADE_SELECTION_PROMPT : prompts['SYSTEM_PROMPT']
+      selectGrades ? gradeSelectionPrompt(query) : prompts['SYSTEM_PROMPT']
     )
 
     const llmMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
@@ -244,7 +245,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
 
     const selection =
       selectGrades && state.sqlCandidates
-        ? renderGradeSelection(rawLLMAnswer, state.sqlCandidates)
+        ? renderGradeSelection(rawLLMAnswer, state.sqlCandidates, query)
         : undefined
     if (selection) {
       rawLLMAnswer = selection.answer
@@ -288,10 +289,11 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
           )
 
     // 注入路線連結
-    const answer =
+    const linkedAnswer =
       !cannotAnswer && finalSources.length > 0
         ? queryService.injectRouteLinks(parsedAnswer, finalSources)
         : parsedAnswer
+    const answer = limitRouteRecommendations(linkedAnswer, query, finalSources)
 
     if (selection && state.streamingMode) await state.onToken?.(answer)
     endSpan(span, { output: { answerLength: answer.length } })

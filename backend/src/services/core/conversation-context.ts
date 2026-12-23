@@ -61,7 +61,12 @@ export function isFollowUpQuery(query: string, recentHistory: AIChatMessage[]): 
 
 /** 只留 CJK 字元，讓「有無 markdown 連結」「簡繁差異」都不影響比對 */
 export function normalizeForMatch(text: string): string {
-  return toTraditionalChinese(text).replace(/[^一-鿿]/g, '')
+  // 回傳時可能比查詢紀錄多出系統影片，保留路線名和其他具名連結。
+  const body = text.replace(
+    /\[(?:觀看影片|观看影片|Watch video|動画を見る|동영상 보기)\]\(https:\/\/(?:(?:www\.|m\.)?youtube\.com\/watch\?v=|youtu\.be\/)[^)\n]+\)/gi,
+    ''
+  )
+  return toTraditionalChinese(body).replace(/[^一-鿿]/g, '')
 }
 
 /**

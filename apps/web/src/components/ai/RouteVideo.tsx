@@ -1,16 +1,11 @@
 'use client'
 
-import type { Root, RootContent } from 'hast'
+import type { Element, Root, RootContent } from 'hast'
 import { useTranslations } from 'next-intl'
 
-// 只替換系統產生的影片標籤，保留具名影片、一般連結與不同時間點。
-export function routeVideoKey(label: string, href: string): string | null {
-  if (!/^(觀看影片|观看影片|Watch video|動画を見る|동영상 보기)$/i.test(label.trim())) return null
-  const match = href.match(
-    /^https:\/\/(?:(?:www\.|m\.)?youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)([&#?].*)?$/i
-  )
-  return match ? match[1] + (match[2] ?? '').replace(/^\?/, '&') : null
-}
+import { routeVideoKey } from '@/lib/chat/route-video'
+
+export { routeVideoKey }
 
 // 舊訊息可能同時在路線名稱與說明末尾附上同一支影片。按路線分開計算，
 // 同一支影片可以屬於多條路線。只處理顯示副本，保留原始 Markdown。
@@ -64,33 +59,84 @@ export function RouteVideoIcon({ route }: { route?: string }) {
   )
 }
 
-// 在 Streamdown 完成清理後只換掉連結內文，沿用原本的外部連結確認與鍵盤操作。
+// 同時支援 [**路線**](url) 與 **[路線](url)**，不拆開其他混合內容。
+function inlineLink(node: RootContent): Element | undefined {
+  if (node.type !== 'element') return
+  if (node.tagName === 'a') return node
+  if (['strong', 'em'].includes(node.tagName) && node.children.length === 1) {
+    return inlineLink(node.children[0])
+  }
+}
+
+function labelText(node: RootContent | undefined) {
+  while (
+    node?.type === 'element' &&
+    ['strong', 'em'].includes(node.tagName) &&
+    node.children.length === 1
+  ) {
+    node = node.children[0]
+  }
+  return node?.type === 'text' ? node : undefined
+}
+
+// 只移動同一段落內緊接路線的系統影片。保留清理過的 a 節點及 Streamdown 的安全確認。
 export function rehypeRouteVideos() {
   return (tree: Root) => {
     function visit(nodes: RootContent[]) {
       let route = ''
+      let insertAt = 0
+      const output: RootContent[] = []
       for (const node of nodes) {
-        if (node.type !== 'element') continue
-        if (node.tagName !== 'a') {
-          visit(node.children)
+        const link = inlineLink(node)
+        if (!link) {
+          if (node.type === 'element' && !['code', 'pre'].includes(node.tagName))
+            visit(node.children)
+          if (
+            (node.type === 'text' && node.value.includes('\n')) ||
+            (node.type === 'element' && node.tagName === 'br')
+          )
+            route = ''
+          output.push(node)
           continue
         }
-        const href = String(node.properties.href ?? '')
-        const child = node.children[0]
-        if (/^\/crag\/[^/]+\/route\//.test(href)) {
-          const name = child?.type === 'element' ? child.children[0] : child
-          route = name?.type === 'text' ? name.value : ''
+
+        const href = String(link.properties.href ?? '')
+        const label = link.children.length === 1 ? labelText(link.children[0]) : undefined
+        if (/^\/crag\/[^/]+\/route\/[^/]+/.test(href) && label) {
+          const previous = output.at(-1)
+          if (previous?.type === 'text')
+            previous.value = previous.value.replace(/(?:[⛰🏔]\uFE0F?[ \t]*)+$/u, '')
+          label.value = label.value.replace(/^(?:[⛰🏔]\uFE0F?[ \t]*)+/u, '')
+          route = label.value
+          link.children.unshift({
+            type: 'element',
+            tagName: 'route-mountain-icon',
+            properties: {},
+            children: [],
+          })
+          output.push(node)
+          insertAt = output.length
+          continue
         }
-        if (
-          node.children.length === 1 &&
-          child?.type === 'text' &&
-          routeVideoKey(child.value, href)
-        ) {
-          node.children = [
+        if (label && routeVideoKey(label.value, href)) {
+          link.children = [
             { type: 'element', tagName: 'route-video-icon', properties: { route }, children: [] },
           ]
+          if (route) {
+            const previous = output.at(-1)
+            if (previous?.type === 'text') {
+              previous.value = previous.value.trimEnd()
+              if (!previous.value) output.pop()
+            }
+            output.splice(insertAt++, 0, node)
+            continue
+          }
+        } else {
+          route = ''
         }
+        output.push(node)
       }
+      nodes.splice(0, nodes.length, ...output)
     }
     visit(tree.children)
   }

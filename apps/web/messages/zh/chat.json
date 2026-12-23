@@ -59,6 +59,14 @@
     "goodAria": "好評",
     "badAria": "差評",
     "sources": "參考來源",
+    "routeDetails": {
+      "sport": "運攀",
+      "trad": "傳攀",
+      "boulder": "抱石",
+      "mixed": "混合",
+      "closed": "已封閉，不可攀登",
+      "not_recommended": "不建議攀登"
+    },
     "sourceType": {
       "route": "路線",
       "crag": "岩場",

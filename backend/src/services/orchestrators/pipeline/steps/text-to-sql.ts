@@ -1,8 +1,6 @@
-import type { AISource } from '../../../../types'
 import { OMIT_MISSING_FIELDS_RULE, SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
-import { fetchLatestVideoMap } from '../../../agent/tools/route-sources'
 import {
   buildSqlResultHeader,
   formatSqlFallback,
@@ -30,7 +28,7 @@ import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { recommendationCandidates } from '../../recommendation-candidates'
 import { PipelineContext, PipelineStep } from '../types'
-import { parseSuggestedQuestions } from '../utils'
+import { prepareSqlAnswer } from '../utils'
 
 export const textToSqlStep: PipelineStep = {
   id: 'text-to-sql',
@@ -165,28 +163,6 @@ async function handleSqlPath(
       }
     }
 
-    // 組裝 sources（與 pipeline / agent 一致），供前端來源卡片顯示
-    const routeIds = result.rows
-      .map((r) => r.id as string | undefined)
-      .filter((id): id is string => Boolean(id))
-    const latestVideoMap = await fetchLatestVideoMap(env.DB, routeIds)
-
-    const sqlSources: AISource[] = result.rows.map((r) => {
-      const id = r.id as string
-      const cragId = r.crag_id as string
-      const title = (r.name as string) ?? ''
-      const excerpt = (r.description as string) ?? ''
-      return {
-        id,
-        type: 'route' as const,
-        title,
-        url: cragId ? `/crag/${cragId}/route/${id}` : undefined,
-        excerpt,
-        score: 0,
-        latestVideoUrl: latestVideoMap.get(id),
-      }
-    })
-
     // 用輕量 LLM 組裝自然語言回答
     // 清單模板：去除 description 避免 payload 過大，並動態調整 max_tokens
     // 每筆資料先用 formatSqlRowForLLM 統一成與 pipeline/agent 共用的一段式格式，
@@ -286,15 +262,13 @@ async function handleSqlPath(
       (result.rows.length > 0
         ? formatSqlFallback(result.rows, template, resultMeta)
         : emptyPersonalMessage(template))
-    // 解析建議問題（LLM 可透過 ---SUGGESTIONS--- 分隔符輸出）
-    const { answer: cleanedAnswer, suggested_questions: sqlSuggestions } =
-      parseSuggestedQuestions(answer)
+    const prepared = prepareSqlAnswer(answer, template, result.rows)
     logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
       name: 'text-to-sql',
       startTime: assemblyStartedAt,
       model: assemblyModel,
       input: [{ role: 'user', content: assemblyPrompt }],
-      output: cleanedAnswer,
+      output: prepared.answer,
       usage: toLangfuseUsage(llmNorm.usage),
       ...(assemblyTimedOut
         ? {
@@ -357,9 +331,9 @@ async function handleSqlPath(
     const queryId = await queryService.logQuery({
       userId: ctx.userId ?? null,
       query,
-      response: answer,
+      response: prepared.answer,
       // 與回應的 sources 相同；下一輪追問（findPreviousTurnSources）靠這欄找回上一輪列出的路線
-      sources: sqlSources,
+      sources: prepared.sources,
       latencyMs: Date.now() - ctx.startTime,
       tokenCount: totalTokens > 0 ? totalTokens : (llmNorm.usage?.total_tokens ?? null),
       queryType: 'sql',
@@ -371,10 +345,8 @@ async function handleSqlPath(
 
     // KV 快取
     const response = {
-      answer: cleanedAnswer,
-      sources: sqlSources,
+      ...prepared,
       query_id: queryId,
-      suggested_questions: sqlSuggestions,
       query_route: 'sql' as const,
     }
     // 個人模板不快取（資料因使用者不同）；組答案逾時的降級結果也不快取，下次再試 LLM

@@ -1,4 +1,4 @@
-import type { AiLocale, AiQuota, PaginationInfo } from '@nobodyclimb/types'
+import type { AISource, AiLocale, AiQuota, PaginationInfo } from '@nobodyclimb/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from './client'
 
@@ -8,15 +8,7 @@ export type { AiLocale, AiQuota }
 // TypeScript 介面
 // =============================================
 
-export interface AISource {
-  id: string
-  type: 'route' | 'crag' | 'video'
-  title: string
-  excerpt: string
-  url?: string
-  score: number
-  latestVideoUrl?: string // 路線最新影片 YouTube URL（僅 route 類型）
-}
+export type { AISource }
 
 export interface AIChatHistoryMessage {
   role: 'user' | 'assistant'

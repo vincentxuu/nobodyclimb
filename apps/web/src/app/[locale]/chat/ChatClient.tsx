@@ -13,8 +13,10 @@ import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
+import { takeExpandedDraft } from '@/lib/chat/expand'
 import { pickRandomSuggestions } from '@/lib/chat/suggestions'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/store/authStore'
 
 // widget「展開」時帶過來的 session，全頁接續同一段對話
 const SESSION_PARAM = 'session'
@@ -24,16 +26,40 @@ const SESSION_PARAM = 'session'
 // =============================================
 
 export function ChatClient() {
+  const searchParams = useSearchParams()
+  const userId = useAuthStore((s) => s.user?.id ?? null)
+  // 展開可能回到已掛載的同一串；每次交接都重新載入一次，清掉暫時參數時不重掛。
+  const incoming = searchParams.get('expand')
+  const [expansion, setExpansion] = useState(incoming)
+  if (incoming && incoming !== expansion) setExpansion(incoming)
+  return <Conversation key={JSON.stringify([userId, expansion])} userId={userId} />
+}
+
+function Conversation({ userId }: { userId: string | null }) {
   const t = useTranslations('Chat')
   const locale = useLocale() as AiLocale
   const router = useRouter()
   const searchParams = useSearchParams()
   // 只取進頁當下的值：之後網址由下方 effect 跟著 session 改寫，不應再觸發初始載入
   const [initialSessionId] = useState(() => searchParams.get(SESSION_PARAM))
+  const [startFresh] = useState(() => searchParams.get('new') === '1')
+  const [input, setInput] = useState('')
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const expansion = url.searchParams.get('expand')
+    if (!expansion) return
+    setInput(takeExpandedDraft(expansion, userId))
+    url.searchParams.delete('expand')
+    window.history.replaceState(null, '', url)
+  }, [userId])
+
   const [showHistory, setShowHistory] = useState(false)
-  const [emptySuggestions] = useState<string[]>(() =>
-    pickRandomSuggestions(t.raw('suggestionPool') as string[], 3)
-  )
+  // 伺服器和瀏覽器首次渲染都取前三題，掛載後再洗牌，避免 hydration 時題目不同。
+  const [suggestionPool] = useState(() => t.raw('suggestionPool') as string[])
+  const [emptySuggestions, setEmptySuggestions] = useState(() => suggestionPool.slice(0, 3))
+  useEffect(() => {
+    setEmptySuggestions(pickRandomSuggestions(suggestionPool, 3))
+  }, [suggestionPool])
 
   // 對話狀態（送出 / 停止 / 重新生成 / session / 配額）與浮動 widget 共用同一個 hook
   const {
@@ -54,7 +80,7 @@ export function ChatClient() {
     loadSessions,
     loadMoreSessions,
     switchSession,
-  } = useChatSession({ locale, initialSessionId })
+  } = useChatSession({ locale, initialSessionId, startFresh })
 
   const { containerRef, handleScroll } = useChatAutoScroll<HTMLDivElement>(
     messages,
@@ -69,8 +95,13 @@ export function ChatClient() {
     hadSessionRef.current = true
     writtenSessionRef.current = sessionId
     const url = new URL(window.location.href)
-    if (sessionId) url.searchParams.set(SESSION_PARAM, sessionId)
-    else url.searchParams.delete(SESSION_PARAM)
+    if (sessionId) {
+      url.searchParams.set(SESSION_PARAM, sessionId)
+      url.searchParams.delete('new')
+    } else {
+      url.searchParams.delete(SESSION_PARAM)
+      url.searchParams.set('new', '1')
+    }
     window.history.replaceState(null, '', url)
   }, [sessionId])
 
@@ -86,7 +117,6 @@ export function ChatClient() {
     void switchSession(paramSessionId)
   }, [paramSessionId, sessionId, switchSession])
 
-  const [input, setInput] = useState('')
   const handleSubmit = (text: string) => {
     if (isBusy || !text.trim()) return
     setInput('')
@@ -244,28 +274,30 @@ export function ChatClient() {
         </>
       )}
 
-      {/* Input */}
-      <div className="border-t px-4 py-3">
-        {!isAuthenticated ? (
-          <p className="text-center text-sm text-muted-foreground">
-            {t.rich('loginRequired', {
-              link: (chunks) => (
-                <Link href="/auth/login" className="text-primary underline">
-                  {chunks}
-                </Link>
-              ),
-            })}
-          </p>
-        ) : (
-          <ChatComposer
-            value={input}
-            onChange={setInput}
-            onSend={handleSubmit}
-            onStop={stop}
-            busy={isBusy}
-          />
-        )}
-      </div>
+      {/* 歷史面板不顯示輸入框，避免盲送到上一串。 */}
+      {!showHistory && (
+        <div className="border-t px-4 py-3">
+          {!isAuthenticated ? (
+            <p className="text-center text-sm text-muted-foreground">
+              {t.rich('loginRequired', {
+                link: (chunks) => (
+                  <Link href="/auth/login" className="text-primary underline">
+                    {chunks}
+                  </Link>
+                ),
+              })}
+            </p>
+          ) : (
+            <ChatComposer
+              value={input}
+              onChange={setInput}
+              onSend={handleSubmit}
+              onStop={stop}
+              busy={isBusy}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 }

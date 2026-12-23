@@ -59,6 +59,14 @@
     "goodAria": "Good response",
     "badAria": "Bad response",
     "sources": "Sources",
+    "routeDetails": {
+      "sport": "Sport",
+      "trad": "Trad",
+      "boulder": "Bouldering",
+      "mixed": "Mixed",
+      "closed": "Closed to climbing",
+      "not_recommended": "Climbing not recommended"
+    },
     "sourceType": {
       "route": "Route",
       "crag": "Crag",

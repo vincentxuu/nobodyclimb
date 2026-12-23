@@ -106,6 +106,46 @@ describe('agent route sources（站內連結重現測試）', () => {
       expect(injectRouteLinks(answer, [source])).toBe(answer)
     })
 
+    it('同名路線依實際網址配對影片，不猜測裸名稱或外部連結', () => {
+      const a = { ...source, title: '無名' }
+      const b = {
+        ...a,
+        id: 'B',
+        url: '/crag/kenting/route/B',
+        latestVideoUrl: 'https://youtu.be/other',
+      }
+      const text = '無名、**無名**、[無名](https://example.com)、[無名](/crag/kenting/route/B)'
+      const expected = text + ' [觀看影片](https://youtu.be/other)'
+      expect(injectRouteLinks(text, [a, b])).toBe(expected)
+      expect(injectRouteLinks(expected, [b, a])).toBe(expected)
+      expect(injectRouteLinks('[無名](/crag/kenting/route/B)', [a])).toBe(
+        '[無名](/crag/kenting/route/B)'
+      )
+    })
+
+    it.each(['---SUGGESTIONS---', '---\nSUGGESTIONS---'])('不將影片注入追問 %s', (marker) => {
+      const raw = '推薦下列幾條。\n' + marker + '\n1. 錦蛇的難度如何？'
+      expect(injectRouteLinks(raw, [{ ...source, title: '錦蛇' }])).toBe(raw)
+    })
+
+    it('不改寫較長名稱中的短名或既有連結中的路線名', () => {
+      const short = { ...source, title: '錦蛇' }
+      const long = {
+        ...source,
+        title: '白色錦蛇',
+        url: '/crag/kenting/route/B',
+        latestVideoUrl: undefined,
+      }
+      const raw = '[白色錦蛇](/crag/kenting/route/B) 和 [錦蛇資料](https://example.com)'
+      expect(injectRouteLinks(raw, [short, long])).toBe(raw)
+      expect(injectRouteLinks('白色錦蛇', [short, long])).toBe('[白色錦蛇](/crag/kenting/route/B)')
+    })
+
+    it('保留其他語言的影片標籤而不補第二支相同影片', () => {
+      const raw = `[Happy Crimper](${url})，5.12a。 [Watch video](${video})`
+      expect(injectRouteLinks(raw, [source])).toBe(raw)
+    })
+
     it('兩條路線共用影片時各自保留一個按鈕', () => {
       const other = { ...source, id: 'other', title: '另一條', url: '/crag/kenting/route/other' }
       const result = injectRouteLinks(`Happy Crimper ${link} ${link}\n另一條`, [source, other])

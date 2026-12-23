@@ -77,3 +77,96 @@ it('不更動一般影片、程式碼與非 YouTube 網址', () => {
     routeVideoKey('觀看影片', url)
   )
 })
+
+const textNode = (value: string) => ({ type: 'text' as const, value })
+const linkNode = (href: string, value: string) => ({
+  type: 'element' as const,
+  tagName: 'a',
+  properties: { href },
+  children: [textNode(value)],
+})
+
+it.each([
+  '首選 ',
+  '首選 ⛰ ',
+  '首選 🏔️ ⛰️ ',
+])('路線不依賴模型的山形符號，影片從段尾移到名稱旁 (%s)', (prefix) => {
+  const href = '/crag/kenting/route/KT-SW-015'
+  const tree: Root = {
+    type: 'root',
+    children: [
+      textNode(prefix),
+      linkNode(href, 'Happy Crimper'),
+      textNode('，5.12a，小摳點。 '),
+      linkNode(url, '觀看影片'),
+    ],
+  }
+  rehypeRouteVideos()(tree)
+  expect(tree.children).toMatchObject([
+    textNode('首選 '),
+    {
+      properties: { href },
+      children: [{ tagName: 'route-mountain-icon' }, textNode('Happy Crimper')],
+    },
+    {
+      properties: { href: url },
+      children: [{ tagName: 'route-video-icon', properties: { route: 'Happy Crimper' } }],
+    },
+    textNode('，5.12a，小摳點。'),
+  ])
+})
+
+it('同段多條路線支援粗體、時間戳，不幫無影片路線加按鈕', () => {
+  const first = linkNode('/crag/kenting/route/A', '⛰ 12 Plus')
+  const second = linkNode('/crag/kenting/route/B', 'Project')
+  const tree: Root = {
+    type: 'root',
+    children: [
+      { type: 'element', tagName: 'strong', properties: {}, children: [first] },
+      textNode('，16m。 '),
+      linkNode(url + '&t=20', 'Watch video'),
+      textNode('，另有 '),
+      second,
+      textNode('，10m。'),
+      linkNode(url, '比賽精華'),
+    ],
+  }
+  rehypeRouteVideos()(tree)
+  expect(tree.children[0]).toMatchObject({
+    tagName: 'strong',
+    children: [{ children: [{ tagName: 'route-mountain-icon' }, textNode('12 Plus')] }],
+  })
+  expect(tree.children[1]).toMatchObject({
+    properties: { href: url + '&t=20' },
+    children: [{ properties: { route: '12 Plus' } }],
+  })
+  expect(tree.children[4]).toMatchObject({
+    children: [{ tagName: 'route-mountain-icon' }, textNode('Project')],
+  })
+  expect(tree.children[6]).toEqual(linkNode(url, '比賽精華'))
+})
+
+it('不跨行移動影片，不更動岩場、一般文字和程式碼', () => {
+  const crag = linkNode('/crag/kenting', '墾丁')
+  const code = {
+    type: 'element' as const,
+    tagName: 'code',
+    properties: {},
+    children: [textNode('⛰ [錦蛇](/crag/test/route/1)')],
+  }
+  const tree: Root = {
+    type: 'root',
+    children: [
+      textNode('⛰ '),
+      crag,
+      code,
+      linkNode('/crag/kenting/route/A', 'A'),
+      textNode('。\n其他：'),
+      linkNode(url, '觀看影片'),
+    ],
+  }
+  rehypeRouteVideos()(tree)
+  expect(tree.children.slice(0, 3)).toEqual([textNode('⛰ '), crag, code])
+  expect(tree.children[4]).toEqual(textNode('。\n其他：'))
+  expect(tree.children[5]).toMatchObject({ children: [{ properties: { route: '' } }] })
+})

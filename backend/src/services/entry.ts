@@ -84,7 +84,9 @@ import {
   similarGradeRange,
 } from './core/nlp'
 import { executePlan, planQuery, synthesize } from './core/plan-execute'
+import { limitRouteRecommendations } from './core/recommendation-count'
 import { agenticRetrieve, applyMMR, mergeResults, searchBM25 } from './core/retrieval'
+import { enrichRouteSources } from './core/route-details'
 import type { SearchResult } from './core/types'
 import {
   buildAscentContext,
@@ -137,14 +139,24 @@ export class QueryService {
     this.embeddingService = new EmbeddingService(env)
   }
 
-  // 將最終回答與建議問題轉為繁體中文（台灣用語），作為 prompt 指令外的保底防線
-  // 日文介面略過：OpenCC 會把日文漢字誤轉（如 国→國）
-  private finalizeResponse(response: AIAskResponse, locale?: AiLocale): AIAskResponse {
-    if (locale === 'ja') return response
-    response.answer = toTraditionalChinese(response.answer)
-    response.answer = normalizeResponseFormat(response.answer)
-    response.suggested_questions = response.suggested_questions.map(toTraditionalChinese)
-    return response
+  // 所有生成及快取路徑都在這裡補齊來源。日文只略過 OpenCC，仍須清理列表與重複標點。
+  private async finalizeResponse(
+    response: AIAskResponse,
+    query: string,
+    locale?: AiLocale
+  ): Promise<AIAskResponse> {
+    const sources = await enrichRouteSources(this.env.DB, response.sources)
+    const linked = injectRouteLinks(response.answer, sources, { existingLinksOnly: true })
+    const answer = limitRouteRecommendations(linked, query, sources)
+    return {
+      ...response,
+      sources,
+      answer: normalizeResponseFormat(locale === 'ja' ? answer : toTraditionalChinese(answer)),
+      suggested_questions:
+        locale === 'ja'
+          ? response.suggested_questions
+          : response.suggested_questions.map(toTraditionalChinese),
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -211,7 +223,7 @@ export class QueryService {
           cacheHit: true,
           pipelineTrace: JSON.stringify({ cache: { type: 'kv' } }),
         }).catch(() => {})
-        return this.finalizeResponse(JSON.parse(cached) as AIAskResponse, request.locale)
+        return this.finalizeResponse(JSON.parse(cached) as AIAskResponse, query, request.locale)
       }
     }
 
@@ -543,7 +555,7 @@ export class QueryService {
           // 寫入 query log
           const reactSources: AISource[] = reactResult.sources.map((s, i) => ({
             id: s.id || `react-${i}`,
-            type: s.type === 'crag' ? ('crag' as const) : ('route' as const),
+            type: s.type ?? 'route',
             title: s.title,
             url: s.url,
             excerpt: s.excerpt ?? '',
@@ -589,13 +601,14 @@ export class QueryService {
           })
 
           // KV cache 寫入
-          const response: AIAskResponse = this.finalizeResponse(
+          const response: AIAskResponse = await this.finalizeResponse(
             {
               answer: parsedReactAnswer,
               sources: reactSources,
               query_id: queryId,
               suggested_questions: reactSuggestions,
             },
+            query,
             request.locale
           )
 
@@ -634,7 +647,11 @@ export class QueryService {
           pipelineCfg.pipeline_timeout_ms,
           'pipeline'
         )
-        return this.finalizeResponse(result.earlyReturn ?? result.finalResponse!, request.locale)
+        return this.finalizeResponse(
+          result.earlyReturn ?? result.finalResponse!,
+          query,
+          request.locale
+        )
       } else {
         // 原有引擎（feature flag 預設 false）
         const engine = new PipelineEngine(this.env)
@@ -643,7 +660,11 @@ export class QueryService {
           pipelineCfg.pipeline_timeout_ms,
           'pipeline'
         )
-        return this.finalizeResponse(result.earlyReturn ?? result.finalResponse!, request.locale)
+        return this.finalizeResponse(
+          result.earlyReturn ?? result.finalResponse!,
+          query,
+          request.locale
+        )
       }
     } catch (err) {
       controller.abort()

@@ -1,4 +1,3 @@
-import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import {
@@ -8,6 +7,7 @@ import {
 } from '../../../core/documents'
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
+import { prepareSqlAnswer } from '../../pipeline/utils'
 import { recommendationCandidates } from '../../recommendation-candidates'
 import { GraphState } from '../state'
 
@@ -240,11 +240,12 @@ async function handleSqlPath(
       return sum
     }, 0)
 
+    const prepared = prepareSqlAnswer(answer, template, result.rows)
     const queryId = await queryService.logQuery({
       userId: state.userId ?? null,
       query,
-      response: answer,
-      sources: [],
+      response: prepared.answer,
+      sources: prepared.sources,
       latencyMs: Date.now() - state.startTime,
       tokenCount:
         totalTokens > 0 ? totalTokens : (tokenBreakdownUpdate.text_to_sql?.total_tokens ?? null),
@@ -256,10 +257,8 @@ async function handleSqlPath(
     })
 
     const response = {
-      answer,
-      sources: [] as AISource[],
+      ...prepared,
       query_id: queryId,
-      suggested_questions: [] as string[],
       query_route: 'sql' as const,
     }
 

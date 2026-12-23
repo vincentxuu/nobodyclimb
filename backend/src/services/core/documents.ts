@@ -239,59 +239,84 @@ function videoKey(url: string): string {
   return url.replace(/^https:\/\/www\.youtube\.com\//i, 'https://youtube.com/')
 }
 
+function linkRouteNames(body: string, routeSources: AISource[]) {
+  // 同名路線可能位於不同岩區，僅靠文字無法決定要連到哪一條。
+  const byTitle = new Map<string, AISource | null>()
+  for (const source of routeSources) {
+    const key = source.title.toLowerCase()
+    const previous = byTitle.get(key)
+    byTitle.set(key, previous === undefined || previous?.url === source.url ? source : null)
+  }
+
+  // 一次比對長短名稱，保護已有的連結與行內程式碼，避免在連結中再補連結。
+  const names = Array.from(byTitle.keys(), (name) =>
+    name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ).join('|')
+  const pattern = new RegExp(
+    '`[^`\\n]*`|\\[[^\\]\\n]+\\]\\([^)\\n]+\\)|https?://\\S+|(?:\\*\\*(' +
+      names +
+      ')\\*\\*|(' +
+      names +
+      '))',
+    'gi'
+  )
+  return body.replace(pattern, (match, bold, plain) => {
+    const name = bold || plain
+    const source = name && byTitle.get(name.toLowerCase())
+    if (!source) return match
+    const label = bold ? `**${source.title}**` : source.title
+    return `[${label}](${source.url})`
+  })
+}
+
 // LLM 回答後處理：將已知路線名稱替換為 markdown 連結，並於第一次出現時附上影片連結
 // 依名稱長度由長到短排序，避免短名稱提前匹配到長名稱的一部分
-export function injectRouteLinks(text: string, sources: AISource[]): string {
+export function injectRouteLinks(
+  text: string,
+  sources: AISource[],
+  options?: { existingLinksOnly?: boolean }
+): string {
   const routeSources = sources
     .filter((s) => s.type === 'route' && s.url && s.title)
     .sort((a, b) => b.title.length - a.title.length)
 
-  let result = text
-  const routeVideos = new Map<string, string>()
+  if (!routeSources.length) return text
+
+  // Agent 路徑可能還沒拆出追問，不能把觀看影片按鈕加進下一輪問題。
+  const separator = text.search(/---\s*SUGGESTIONS---/)
+  const body = separator < 0 ? text : text.slice(0, separator)
+  const suggestions = text.slice(body.length)
+
+  const latestByUrl = new Map<string, string>()
   for (const source of routeSources) {
-    const name = source.title
-    const url = source.url!
-    const videoUrl = source.latestVideoUrl
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-    // 先補齊粗體與純文字的站內連結，再按正文順序找到第一次出現的位置。
-    result = result.replace(
-      new RegExp(`(?<!\\[)\\*\\*${escaped}\\*\\*(?!\\]\\()`, 'gi'),
-      () => `[**${name}**](${url})`
-    )
-    result = result.replace(
-      new RegExp(`(?<!\\[\\*\\*|\\[)${escaped}(?!\\*\\*\\]|\\])`, 'gi'),
-      () => `[${name}](${url})`
-    )
-
-    if (videoUrl) routeVideos.set(url, videoKey(videoUrl))
+    if (source.latestVideoUrl) latestByUrl.set(source.url!, source.latestVideoUrl)
   }
+  let result = options?.existingLinksOnly ? body : linkRouteNames(body, routeSources)
+  if (!latestByUrl.size) return result + suggestions
 
   // 同一支影片可能涵蓋多條路線。依前一個對應的站內連結分配按鈕，
   // 保留模型已經放在說明末尾的影片，再替缺少影片的路線補上。
   const seen = new Set<string>()
   const lastRoute = new Map<string, string>()
   result = result.replace(/ ?\[([^\]\n]+)\]\(([^)\n]+)\)/g, (match, label: string, url: string) => {
-    const video = routeVideos.get(url)
-    if (video) lastRoute.set(video, url)
-    if (label !== '觀看影片') return match
+    const video = latestByUrl.get(url)
+    if (video) lastRoute.set(videoKey(video), url)
+    if (!/^(觀看影片|观看影片|Watch video|動画を見る|동영상 보기)$/i.test(label.trim()))
+      return match
     const route = lastRoute.get(videoKey(url))
     if (!route) return match
     if (seen.has(route)) return ''
     seen.add(route)
     return match
   })
-  for (const source of routeSources) {
-    const url = source.url!
-    if (!source.latestVideoUrl || seen.has(url)) continue
-    const escaped = source.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    result = result.replace(
-      new RegExp(`\\[(?:\\*\\*)?${escaped}(?:\\*\\*)?\\]\\([^)]+\\)`, 'i'),
-      (match) => `${match} [觀看影片](${source.latestVideoUrl})`
-    )
-    seen.add(url)
-  }
-  return result
+  // 按實際 href 配對，不讓同名路線或外部同名連結帶到錯誤影片。
+  result = result.replace(/\[[^\]\n]+\]\(([^)\n]+)\)/g, (match, href: string) => {
+    const videoUrl = latestByUrl.get(href)
+    if (!videoUrl || seen.has(href)) return match
+    seen.add(href)
+    return `${match} [觀看影片](${videoUrl})`
+  })
+  return result + suggestions
 }
 
 // 輸出正規化保底：確保所有 RAG 模式（pipeline / agent / GK / SQL）回覆格式一致

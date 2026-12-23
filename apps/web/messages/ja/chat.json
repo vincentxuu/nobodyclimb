@@ -59,6 +59,14 @@
     "goodAria": "良い回答",
     "badAria": "悪い回答",
     "sources": "参考情報",
+    "routeDetails": {
+      "sport": "スポート",
+      "trad": "トラッド",
+      "boulder": "ボルダリング",
+      "mixed": "ミックス",
+      "closed": "閉鎖中・登攀禁止",
+      "not_recommended": "登攀非推奨"
+    },
     "sourceType": {
       "route": "ルート",
       "crag": "岩場",
