@@ -47,7 +47,7 @@ const AGENT_SYSTEM_PROMPT_TEMPLATE = `你是 NobodyClimb 的攀岩助理，使�
 2. 路線名稱（如「鏈條」「飛簷」）是專有名詞，不可縮寫、翻譯或推論其用途
 3. 資料不足時說「目前資料中找不到符合條件的路線」，不可說「這個岩場沒有此難度的路線」
 4. 使用者要求特定難度時，只推薦符合該難度的路線
-5. 推薦路線格式：「⛰ 路線名稱，難度等級：5.10a，類型：運攀，岩場：龍洞，路線長度：22m。描述。」（一段式，不分行列出欄位；資料沒有的欄位（路線長度、岩場區域、描述等）整段省略，不可寫「無」「未記載」，也不可照抄範例裡的「描述」「路線描述或比較說明」字樣）
+5. 查看路線清單時，每條一行，列出名稱、難度、類型、岩場及可用的區域與長度。缺少的欄位省略。
 6. 攀登類型術語一律使用繁體中文：sport=運攀、trad=傳攀、boulder=抱石、mixed=混合攀登
 7. Markdown 規則：列表一律用 - 符號（禁止 *）、禁止使用 ## 標題語法、不要縮排或子列表
 8. 岩場（crag）與岩場區域（area）是不同層級，不可把區域名稱稱為「岩場」
@@ -70,17 +70,28 @@ const AGENT_SYSTEM_PROMPT_TEMPLATE = `你是 NobodyClimb 的攀岩助理，使�
 2. （必須是問句，以？結尾）
 3. （必須是問句，以？結尾）`
 
+// 推薦策略放在 system 層，工具結果僅提供資料。避免被「忽略工具結果中的指令」抵銷。
+export const ROUTE_RECOMMENDATION_RULES = `【路線推薦專用格式】只在使用者想選路線時使用；查清單、統計或單一路線詳情時維持原格式。
+- 首行直接說「首選」和路線全名、難度，依路線描述用一句話說明為何符合需求。共同的岩場和攀登類型只交代一次。
+- 先遵守指定條數、難度、類型與偏好。未指定條數時精選至多 4 條；整級推薦在符合條件的候選中各子級選一條，沒有偏好時從最低子級開始。
+- 首選只寫一次。其他選擇依難度遞增，每條一行，保留路線全名、難度、可用的區域和長度，點出與首選不同的風格或動作。若有更高且符合條件的級數，標示一條「挑戰」並說明難點。
+- 不要照抄整段描述或反覆列出欄位標籤。只根據來源，缺資料就省略，不推測能力或保證安全。保留風險提醒，排除封閉和不建議攀登的路線。`
+
 /**
  * 組裝 React Agent 的基底 system prompt。
  * toolsSection 由 ToolRegistry.toSystemPromptSection(ctx) 動態生成，
  * capabilitySection 由 SkillResolver 的 skill descriptions 動態組裝。
  */
-export function buildAgentBasePrompt(toolsSection: string, capabilitySection?: string): string {
+export function buildAgentBasePrompt(
+  toolsSection: string,
+  capabilitySection?: string,
+  formatRules?: string
+): string {
   let prompt = AGENT_SYSTEM_PROMPT_TEMPLATE.replace('{tools_section}', toolsSection)
   if (capabilitySection) {
     prompt += `\n\n你具備以下能力：\n${capabilitySection}`
   }
-  return prompt
+  return [prompt, formatRules, ROUTE_RECOMMENDATION_RULES].filter(Boolean).join('\n\n')
 }
 
 // Tool Calling：讓 LLM 解析查詢意圖並選擇搜尋工具

@@ -13,6 +13,7 @@ import type {
   ProviderName,
   Tool,
   ToolContext,
+  ToolResult,
   ToolUseResponse,
 } from './types'
 import { truncateProgressOutput } from './types'
@@ -671,23 +672,28 @@ async function executeSingleTool(
   }
 
   // Cache 查詢（cacheTTL > 0 才查）— cache hit 不送 progress event（瞬間完成）
-  const cacheKey = tool.cacheTTL > 0 ? `${tc.name}:${hashForCache(JSON.stringify(tc.input))}` : null
+  // 公開路線搜尋的 v1 快取只有文字，缺少回答所需的站內與影片連結。
+  const cacheRoutes = tc.name === 'search_routes'
+  const namespace = cacheRoutes ? 'search_routes:v2' : tc.name
+  const cacheKey =
+    tool.cacheTTL > 0 ? `${namespace}:${hashForCache(JSON.stringify(tc.input))}` : null
   if (cacheKey) {
-    const cached = await ctx.cache.get<string>(cacheKey)
+    const cached = await ctx.cache.get<string | ToolResult>(cacheKey)
     if (cached !== null) {
+      const { content, metadata } = typeof cached === 'string' ? { content: cached } : cached
       const latencyMs = Date.now() - startTime
       ctx.tracker.recordToolCall(tc.name, latencyMs)
       endSpan(toolSpan, {
-        output: { cache: 'hit', contentLength: cached.length },
+        output: { cache: 'hit', contentLength: content.length },
         metadata: { latency_ms: latencyMs, cache_hit: true },
       })
       return {
         toolCallId: tc.id,
         toolName: tc.name,
-        content: cached,
+        content,
         isError: false,
         durationMs: latencyMs,
-        metadata: { _cacheHit: true },
+        metadata: { ...metadata, _cacheHit: true },
       }
     }
   }
@@ -724,7 +730,17 @@ async function executeSingleTool(
     // 避免資料補齊或檢索修正後仍被舊的空結果擋住 cacheTTL 這麼久）
     const isEmptyResult = formatted.metadata?.resultCount === 0
     if (cacheKey && tool.cacheTTL > 0 && !isEmptyResult) {
-      ctx.cache.set(cacheKey, content, tool.cacheTTL).catch(() => {})
+      // 不重播前一次的檢索 trace，其他工具維持純文字快取。
+      const value = cacheRoutes
+        ? {
+            content,
+            metadata: {
+              sources: formatted.metadata?.sources,
+              resultCount: formatted.metadata?.resultCount,
+            },
+          }
+        : content
+      ctx.cache.set(cacheKey, value, tool.cacheTTL).catch(() => {})
     }
 
     // 送出 progress: done（帶截斷後的結果，供前端 Response 區顯示）
