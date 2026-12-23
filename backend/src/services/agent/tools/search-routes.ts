@@ -58,7 +58,10 @@ function prioritizeSubgrades<T extends { _doc: RouteDoc }>(routes: T[], grade: s
     const route = best.get(grade + suffix)
     if (route) first.add(route)
   }
-  return [...first, ...routes.filter((route) => !first.has(route))]
+  return {
+    ranked: [...first, ...routes.filter((route) => !first.has(route))],
+    representativeCount: first.size,
+  }
 }
 
 export const searchRoutesTool: Tool = {
@@ -149,7 +152,9 @@ export const searchRoutesTool: Tool = {
       })
       .filter((route) => route !== null)
 
-    const ranked = wholeGrade ? prioritizeSubgrades(candidates, wholeGrade) : candidates
+    const { ranked, representativeCount } = wholeGrade
+      ? prioritizeSubgrades(candidates, wholeGrade)
+      : { ranked: candidates, representativeCount: 0 }
     const routes = ranked.slice(0, 10)
 
     // 補上最新影片連結（與 pipeline 的 popularity-rerank 共用同一資料來源）
@@ -169,7 +174,7 @@ export const searchRoutesTool: Tool = {
     return {
       results: enriched,
       count: enriched.length,
-      wholeGrade,
+      representativeCount,
       _trace: {
         embedding: { duration_ms: embeddingMs },
         filter: { applied: vectorFilter },
@@ -196,7 +201,7 @@ export const searchRoutesTool: Tool = {
         formattedText?: string
       }>
       count: number
-      wholeGrade?: string
+      representativeCount?: number
       _trace?: Record<string, unknown>
     }
     if (!data.results?.length) {
@@ -205,10 +210,15 @@ export const searchRoutesTool: Tool = {
         metadata: { resultCount: 0, _trace: data._trace },
       }
     }
-    const guidance = data.wholeGrade
-      ? '整級推薦時先滿足指定條件與偏好，再從有資料的子級各選一條代表，按難度由低到高排列。依路線描述簡述攀爬風格與選擇理由，資料不足時勿推測。不可推薦封閉或不建議攀登的路線。\n'
-      : ''
     const lines = data.results.map((r) => r.formattedText ?? r.title)
+    // 工具只提供分組資料，保留其他候選供指定條數、風格或完整清單使用。
+    const count = data.representativeCount ?? 0
+    const sections = count
+      ? [
+          `【各子級代表】\n${lines.slice(0, count).join('\n\n')}`,
+          count < lines.length ? `【其他候選】\n${lines.slice(count).join('\n\n')}` : '',
+        ].filter(Boolean)
+      : lines
     // 結構化來源保留給 post_loop 注入站內連結與影片連結用
     const sources: AgentRouteSource[] = data.results
       .filter((r) => r.url)
@@ -222,7 +232,7 @@ export const searchRoutesTool: Tool = {
         latestVideoUrl: r.latestVideoUrl,
       }))
     return {
-      content: `${guidance}找到 ${data.count} 條路線：\n\n${lines.join('\n\n')}`,
+      content: `找到 ${data.count} 條路線：\n\n${sections.join('\n\n')}`,
       metadata: { resultCount: data.count, _trace: data._trace, sources },
     }
   },

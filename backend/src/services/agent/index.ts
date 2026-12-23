@@ -476,8 +476,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     memorySummary,
     ascentContext,
     abilityLevel,
-    buildAgentBasePrompt(toolsSection, capabilitySection) +
-      (params.formatRules ? `\n\n${params.formatRules}` : '')
+    buildAgentBasePrompt(toolsSection, capabilitySection, params.formatRules)
   )
   const proactiveSection = buildProactivePromptSection(proactiveCtx)
   const systemPrompt = [

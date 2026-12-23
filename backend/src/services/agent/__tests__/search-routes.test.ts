@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildAgentBasePrompt } from '../../../utils/ai-prompts'
 import { hybridSearch } from '../../tools/hybrid-search'
 import { recommendTool } from '../tools/recommend'
 import { searchRoutesTool } from '../tools/search-routes'
@@ -156,7 +157,16 @@ it('墾丁整級推薦在截斷前取各子級代表，其餘沿用相關性順�
   expect(result.metadata?.sources).toMatchObject(
     ['13', '11', '1', '10', '0', '2', '3', '4', '5', '6'].map((id) => ({ id }))
   )
-  expect(result.content).toContain('依路線描述')
+  const [representatives, others] = result.content.split('【其他候選】')
+  expect(representatives).toContain('【各子級代表】')
+  expect(representatives.match(/⛰/g)).toHaveLength(4)
+  expect(others.match(/⛰/g)).toHaveLength(6)
+  expect(result.content).not.toContain('依路線描述')
+  const prompt = buildAgentBasePrompt('search_routes', undefined, '自訂格式')
+  expect(prompt).toContain('依路線描述')
+  expect(prompt.indexOf('【路線推薦專用格式】')).toBeGreaterThan(prompt.indexOf('自訂格式'))
+  expect(prompt).toContain('首選')
+  expect(prompt).toContain('挑戰')
 })
 
 it('指定子級或範圍不套用整級推薦策略', async () => {
@@ -167,6 +177,7 @@ it('指定子級或範圍不套用整級推薦策略', async () => {
     const result = searchRoutesTool.formatResult(raw)
     const ids = query === '5.12c' ? ['1'] : ['0', '1', '2']
     expect(result.metadata?.sources).toMatchObject(ids.map((id) => ({ id })))
-    expect(result.content).not.toContain('整級推薦')
+    expect(result.content).not.toContain('【各子級代表】')
+    expect(result.content).not.toContain('【其他候選】')
   }
 })
