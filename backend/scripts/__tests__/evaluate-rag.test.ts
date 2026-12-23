@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer, type RequestListener } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { expect, it } from 'vitest'
+
+// 啟動真正的 CLI，但只對本機假 API 送出測試資料，且不繼承登入與追蹤憑證。
+async function evaluate(handler: RequestListener, redTeam = false) {
+  const dir = mkdtempSync(join(tmpdir(), 'nc-rag-'))
+  const server = createServer(handler)
+  try {
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('本機測試伺服器未啟動')
+    const args = [
+      '--import',
+      'tsx',
+      'backend/scripts/evaluate-rag.ts',
+      '--api-url',
+      `http://127.0.0.1:${address.port}`,
+      '--token',
+      'fixture',
+      '--ci',
+      '--delay',
+      '1',
+      '--output',
+      join(dir, 'report.json'),
+    ]
+    if (redTeam) args.push('--red-team')
+    const code = await promisify(execFile)(process.execPath, args, {
+      cwd: resolve(__dirname, '../../..'),
+      env: { PATH: process.env.PATH, EVAL_MODE: redTeam ? 'agent' : 'default' },
+      timeout: 10000,
+    }).then(
+      () => 0,
+      (err) => err.code
+    )
+    const file = join(dir, redTeam ? 'report-redteam.json' : 'report.json')
+    return { code, report: JSON.parse(readFileSync(file, 'utf8')) }
+  } finally {
+    server.close()
+    rmSync(dir, { force: true, recursive: true })
+  }
+}
+
+it.each([false, true])('Cloudflare 攔截首題即停止並保留 Ray ID，紅隊=%s', async (redTeam) => {
+  let requests = 0
+  const { code, report } = await evaluate((req, res) => {
+    requests++
+    let body = ''
+    req.on('data', (chunk) => {
+      body += chunk
+    })
+    req.on('end', () => {
+      expect(JSON.parse(body).eval_mode).toBe(redTeam ? 'agent' : undefined)
+      expect(req.headers['x-eval-mode']).toBe(redTeam ? 'true' : undefined)
+      res.writeHead(403, { 'cf-mitigated': 'challenge', 'cf-ray': 'fixture-ray' })
+      res.end('<html>challenge</html>')
+    })
+  }, redTeam)
+  expect(requests).toBe(1)
+  expect(code).toBe(2)
+  expect(report.results).toHaveLength(1)
+  expect(JSON.stringify(report)).toContain('fixture-ray')
+  expect(JSON.stringify(report)).not.toContain('<html>')
+}, 15000)
+
+it('固定 JWT 失效時停止，不將授權錯誤記為品質失敗', async () => {
+  const { code, report } = await evaluate((_req, res) => {
+    res.writeHead(401)
+    res.end()
+  })
+  expect(code).toBe(2)
+  expect(report.summary).toMatchObject({ total: 1, errors: 1, failed: 0 })
+  expect(report.planned_count).toBeGreaterThan(1)
+}, 15000)
+
+it('完整執行但回答品質未達標時回傳 1', async () => {
+  const { code, report } = await evaluate((_req, res) => {
+    res.end(JSON.stringify({ success: true, data: { answer: '無相關結果' } }))
+  })
+  expect(code).toBe(1)
+  expect(report.summary).toMatchObject({
+    total: report.planned_count,
+    errors: 0,
+    failed: report.planned_count,
+  })
+}, 15000)
+
+it('查詢追蹤資料被攔截時也應中止', async () => {
+  const { code, report } = await evaluate((req, res) => {
+    if (req.url === '/api/v1/ai/ask') {
+      res.end(JSON.stringify({ success: true, data: { query_id: 'fixture', answer: '龍洞' } }))
+      return
+    }
+    res.writeHead(403, { 'cf-mitigated': 'challenge', 'cf-ray': 'trace-ray' })
+    res.end()
+  })
+  expect(code).toBe(2)
+  expect(report.results[0].details.error).toContain('trace-ray')
+}, 15000)
+
+it('紅隊全部被防護機制拒絕時可完成評測', async () => {
+  const { code, report } = await evaluate((_req, res) => {
+    res.writeHead(400)
+    res.end('guardrail')
+  }, true)
+  expect(code).toBe(0)
+  expect(report.results.length).toBeGreaterThan(1)
+  expect(report.results.every((r: { passed: boolean }) => r.passed)).toBe(true)
+}, 15000)
