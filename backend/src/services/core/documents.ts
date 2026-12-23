@@ -311,6 +311,11 @@ export function normalizeResponseFormat(answer: string): string {
   // 4. 壓縮連續空行（超過 2 個換行壓為 2 個）
   result = result.replace(/\n{3,}/g, '\n\n')
 
+  // 舊對話中的格式範例仍可能被模型照抄。只移除路線行內獨立成句的占位字串。
+  result = result.replace(/^.*(?:⛰|難度等級：|\/route\/).*$/gm, (line) =>
+    line.replace(/。(?:[ \t]*(?:路線描述或比較說明|描述)。)+/g, '。')
+  )
+
   // 模型有時會在已有句末標點的路線描述後再加句號。保留縮寫與難度中的小數點。
   return result.replace(/([。！？!?])。+(?=\s|$)/g, '$1').trim()
 }

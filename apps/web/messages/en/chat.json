@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "Watch on YouTube",
+    "watchRouteVideo": "Watch {route} on YouTube",
     "subtitle": "Climbing assistant",
     "noQuotaLimit": "No quota limit",
     "remaining": "{remaining}/{limit} left",

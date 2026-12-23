@@ -1,49 +1,18 @@
 'use client'
 
 import type { RankId } from '@nobodyclimb/types'
-import {
-  ArrowLeft,
-  Bot,
-  Check,
-  ChevronLeft,
-  Copy,
-  History,
-  Loader2,
-  RefreshCw,
-  SquarePen,
-  ThumbsDown,
-  ThumbsUp,
-  User,
-} from 'lucide-react'
+import { ArrowLeft, Bot, ChevronLeft, History, SquarePen } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import {
-  Message,
-  MessageAction,
-  MessageActions,
-  MessageContent,
-  MessageResponse,
-} from '@/components/ai-elements/message'
-import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import {
-  PromptInput,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-  PromptInputTools,
-} from '@/components/ai-elements/prompt-input'
-import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ChatComposer } from '@/components/ai/ChatComposer'
+import { ChatMessage } from '@/components/ai/ChatMessage'
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
-import { ToolActivity } from '@/components/ai-elements/tool-activity'
 import { RankBadge } from '@/components/rank/RankBadge'
 import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
-import { useSubmitFeedback } from '@/lib/api/ai'
-import type { ChatMessageData } from '@/lib/chat/messages'
-import { formatChatError } from '@/lib/chat/messages'
 import { pickRandomSuggestions } from '@/lib/chat/suggestions'
 import { cn } from '@/lib/utils'
 
@@ -117,12 +86,12 @@ export function ChatClient() {
     void switchSession(paramSessionId)
   }, [paramSessionId, sessionId, switchSession])
 
-  const handleSubmit = useCallback(
-    (message: PromptInputMessage) => {
-      send(message.text)
-    },
-    [send]
-  )
+  const [input, setInput] = useState('')
+  const handleSubmit = (text: string) => {
+    if (isBusy || !text.trim()) return
+    setInput('')
+    send(text)
+  }
 
   const handleOpenHistory = useCallback(async () => {
     await loadSessions()
@@ -137,7 +106,7 @@ export function ChatClient() {
   )
 
   return (
-    <div className="mx-auto flex h-screen max-w-3xl flex-col">
+    <div className="mx-auto flex h-dvh max-w-3xl flex-col">
       {/* Header */}
       <header className="flex items-center justify-between border-b px-4 py-3">
         <div className="flex items-center gap-3">
@@ -250,12 +219,12 @@ export function ChatClient() {
             ) : (
               <div className="space-y-6">
                 {messages.map((msg, index) => (
-                  <ChatMessageItem
+                  <ChatMessage
                     key={msg.id}
                     message={msg}
                     isLast={canRegenerate && index === messages.length - 1}
                     onRegenerate={regenerate}
-                    isBusy={isBusy}
+                    isPending={isBusy}
                   />
                 ))}
               </div>
@@ -288,23 +257,13 @@ export function ChatClient() {
             })}
           </p>
         ) : (
-          <PromptInput onSubmit={handleSubmit}>
-            <PromptInputTextarea placeholder={t('inputPlaceholderPage')} />
-            <PromptInputFooter>
-              <PromptInputTools />
-              {isBusy ? (
-                <button
-                  type="button"
-                  onClick={stop}
-                  className="rounded-lg bg-destructive px-3 py-1.5 text-xs text-destructive-foreground"
-                >
-                  {t('stop')}
-                </button>
-              ) : (
-                <PromptInputSubmit />
-              )}
-            </PromptInputFooter>
-          </PromptInput>
+          <ChatComposer
+            value={input}
+            onChange={setInput}
+            onSend={handleSubmit}
+            onStop={stop}
+            busy={isBusy}
+          />
         )}
       </div>
     </div>
@@ -340,171 +299,3 @@ function EmptyState({
     </div>
   )
 }
-
-// =============================================
-// Chat Message Item
-// =============================================
-
-interface ChatMessageItemProps {
-  message: ChatMessageData
-  isLast: boolean
-  onRegenerate: () => void
-  isBusy: boolean
-}
-
-// memo：串流時只有內容變動的那一則（最後一則）重繪；onRegenerate 需為穩定參考
-const ChatMessageItem = memo(function ChatMessageItem({
-  message,
-  isLast,
-  onRegenerate,
-  isBusy,
-}: ChatMessageItemProps) {
-  const t = useTranslations('Chat')
-  const [copied, setCopied] = useState(false)
-  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false)
-  const { mutate: submitFeedback } = useSubmitFeedback()
-
-  // 錯誤 / 中斷提示依 status 顯示，不寫進 content（content 會進對話歷史）
-  const errorText = message.error ? formatChatError(t, message.error) : null
-
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(message.content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }, [message.content])
-
-  // 回饋邏輯沿用 widget 的 ChatMessage：讚 = 5 分、倒讚 = 1 分，送出後不可再改
-  const handleFeedback = useCallback(
-    (score: 1 | 5) => {
-      if (!message.queryId || feedbackSubmitted) return
-      submitFeedback(
-        { query_id: message.queryId, score },
-        { onSuccess: () => setFeedbackSubmitted(true) }
-      )
-    },
-    [message.queryId, feedbackSubmitted, submitFeedback]
-  )
-
-  return (
-    <Message from={message.role === 'user' ? 'user' : 'assistant'}>
-      <div className="flex gap-3">
-        {/* Avatar */}
-        <div
-          className={cn(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-            message.role === 'user' ? 'bg-wb-100 text-white' : 'bg-wb-10 text-wb-70'
-          )}
-        >
-          {message.role === 'user' ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
-        </div>
-
-        {/* Content */}
-        <div className="min-w-0 flex-1">
-          <MessageContent>
-            {/* 工具使用過程（仿 Claude 摺疊列，可展開看 Request / Response） */}
-            {message.toolProgress && message.toolProgress.length > 0 && (
-              <ToolActivity
-                events={message.toolProgress}
-                isStreaming={!!message.isStreaming}
-                className="mb-3"
-              />
-            )}
-
-            {/* Message Body */}
-            {message.content && <MessageResponse>{message.content}</MessageResponse>}
-
-            {/* Streaming indicator */}
-            {/* 工具執行中由 ToolActivity 摺疊列負責 loading，其餘等待時間顯示思考中 */}
-            {message.isStreaming &&
-              !message.content &&
-              !message.toolProgress?.some((p) => p.status === 'executing') && (
-                <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                  <span className="text-shimmer">
-                    {message.toolProgress?.length ? t('composing') : t('thinking')}
-                  </span>
-                </div>
-              )}
-
-            {/* 錯誤（含 429 配額用盡）/ 使用者中斷 */}
-            {errorText && (
-              <p
-                className={cn(
-                  'whitespace-pre-wrap',
-                  message.content ? 'mt-2 text-xs text-muted-foreground' : 'text-sm'
-                )}
-              >
-                {errorText}
-              </p>
-            )}
-            {message.status === 'stopped' && (
-              <p className="mt-2 text-xs text-muted-foreground">{t('stopped')}</p>
-            )}
-
-            {/* Sources */}
-            {message.sources && message.sources.length > 0 && (
-              <Sources>
-                <SourcesTrigger count={message.sources.length} />
-                <SourcesContent>
-                  {message.sources.map((source) => (
-                    <Source
-                      key={source.id}
-                      href={source.url || '#'}
-                      title={`${source.title} (${source.type})`}
-                    />
-                  ))}
-                </SourcesContent>
-              </Sources>
-            )}
-          </MessageContent>
-
-          {/* Actions (only for assistant, non-streaming) */}
-          {message.role === 'assistant' && !message.isStreaming && message.content && (
-            <MessageActions>
-              <MessageAction
-                tooltip={t('copy')}
-                label={copied ? t('copied') : t('copy')}
-                onClick={handleCopy}
-              >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              </MessageAction>
-              {/* 重新生成（僅最後一則 AI 訊息；錯誤訊息不提供，後端可能沒有寫入這一輪） */}
-              {isLast && message.status !== 'error' && (
-                <MessageAction
-                  tooltip={t('regenerateAria')}
-                  label={t('regenerateAria')}
-                  onClick={onRegenerate}
-                  disabled={isBusy}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </MessageAction>
-              )}
-              {/* 回饋（需有 queryId） */}
-              {message.queryId &&
-                (feedbackSubmitted ? (
-                  <span className="text-xs text-muted-foreground">{t('thanksFeedback')}</span>
-                ) : (
-                  <>
-                    <MessageAction
-                      tooltip={t('goodAria')}
-                      label={t('goodAria')}
-                      onClick={() => handleFeedback(5)}
-                    >
-                      <ThumbsUp className="h-3.5 w-3.5" />
-                    </MessageAction>
-                    <MessageAction
-                      tooltip={t('badAria')}
-                      label={t('badAria')}
-                      onClick={() => handleFeedback(1)}
-                    >
-                      <ThumbsDown className="h-3.5 w-3.5" />
-                    </MessageAction>
-                  </>
-                ))}
-            </MessageActions>
-          )}
-        </div>
-      </div>
-    </Message>
-  )
-})

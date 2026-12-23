@@ -28,6 +28,7 @@ import {
   getRegenerateTarget,
   mapStoredMessages,
 } from '@/lib/chat/messages'
+import { normalizeSuggestions } from '@/lib/chat/suggestions'
 import { DRAIN_INTERVAL_MS, getDrainBatchSize } from '@/lib/chat/token-queue'
 import { upsertToolProgress } from '@/lib/chat/tool-progress'
 import { useAuthStore } from '@/store/authStore'
@@ -248,6 +249,7 @@ export function useChatSession({
       }
 
       const finalize = (result: AnswerResult) => {
+        const questions = normalizeSuggestions(result.suggestedQuestions)
         patchMessage(assistantId, (m) => ({
           ...m,
           isStreaming: false,
@@ -256,9 +258,9 @@ export function useChatSession({
           ...(result.answer ? { content: result.answer } : {}),
           sources: result.sources,
           queryId: result.queryId,
-          suggestedQuestions: result.suggestedQuestions,
+          suggestedQuestions: questions,
         }))
-        setSuggestedQuestions(result.suggestedQuestions)
+        setSuggestedQuestions(questions)
         finish()
       }
 

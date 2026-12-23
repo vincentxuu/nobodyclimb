@@ -27,6 +27,7 @@ function normalizeSuggestedQuestion(line: string): string | null {
   const cleaned = line
     .replace(/^\d+\.\s*/, '')
     .replace(/^[-*]\s*/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\*\*/g, '')
     .trim()
   if (cleaned.length < 4) return null

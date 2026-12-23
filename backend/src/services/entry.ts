@@ -35,6 +35,7 @@ import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
 import type { ProgressEvent } from './agent/types'
 import {
+  ANSWER_CACHE_PREFIX,
   checkSemanticCache,
   flagResponse,
   hashQuery,
@@ -193,7 +194,7 @@ export class QueryService {
     const userPrefix = userId ? `${userId}:` : ''
     // 非中文介面的回答語言不同，快取鍵加 locale 後綴避免互相汙染
     const localeSuffix = request.locale && request.locale !== 'zh' ? `:l${request.locale}` : ''
-    const cacheKey = `ai:ask:${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
+    const cacheKey = `${ANSWER_CACHE_PREFIX}${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
     const startTime = Date.now()
 
     // KV 快取前置檢查
