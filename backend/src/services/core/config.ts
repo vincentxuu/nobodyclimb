@@ -1,3 +1,4 @@
+import { OMIT_MISSING_FIELDS_RULE } from '../../utils/ai-prompts'
 import { DEFAULT_SYSTEM_PROMPT_LEAKAGE_PATTERNS } from '../../utils/guardrails'
 import type { PipelineConfig } from '../orchestrators/pipeline/types'
 import { normalizeFallbackModel } from './model-fallback'
@@ -204,7 +205,17 @@ export async function loadPrompts(db: D1Database): Promise<Record<string, string
     const rows = await db
       .prepare(`SELECT name, content FROM ai_prompts WHERE status = 'active'`)
       .all<{ name: string; content: string }>()
-    return Object.fromEntries(rows.results.map((r) => [r.name, r.content]))
+    const prompts = Object.fromEntries(rows.results.map((r) => [r.name, r.content]))
+    // 0082、0083 已寫入 D1，僅修正舊版範例與禁令，不覆寫管理者的其他設定。
+    for (const name of ['format_rules', 'sql_result_assembly_prompt']) {
+      const content = prompts[name]
+      if (!content) continue
+      const cleaned = content
+        .replace(/。(?:路線描述或比較說明|描述)。」/g, '。」')
+        .replaceAll('，也不可照抄範例裡的「描述」「路線描述或比較說明」字樣', '')
+      if (cleaned !== content) prompts[name] = cleaned + '\n\n' + OMIT_MISSING_FIELDS_RULE
+    }
+    return prompts
   } catch {
     return {}
   }

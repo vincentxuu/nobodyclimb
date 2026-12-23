@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "在 YouTube 观看视频",
+    "watchRouteVideo": "在 YouTube 观看「{route}」的视频",
     "subtitle": "攀岩助理",
     "noQuotaLimit": "无配额限制",
     "remaining": "剩余 {remaining}/{limit}",

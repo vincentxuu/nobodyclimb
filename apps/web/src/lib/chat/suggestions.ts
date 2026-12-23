@@ -12,3 +12,11 @@ export function pickRandomSuggestions(
   }
   return shuffled.slice(0, Math.max(0, count))
 }
+
+// 建議按鈕顯示與送出的內容相同，避免路線網址被當成下個問題的一部分。
+export function normalizeSuggestions(questions: string[]): string[] {
+  const plain = questions.map((q) =>
+    q.replace(/\[([^\]\n]+)\]\((?:\/|https?:\/\/)[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)/g, '$1').trim()
+  )
+  return [...new Set(plain.filter(Boolean))]
+}

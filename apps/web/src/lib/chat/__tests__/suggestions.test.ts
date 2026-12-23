@@ -1,4 +1,4 @@
-import { pickRandomSuggestions } from '@/lib/chat/suggestions'
+import { normalizeSuggestions, pickRandomSuggestions } from '@/lib/chat/suggestions'
 
 const POOL = ['a', 'b', 'c', 'd', 'e']
 
@@ -42,4 +42,16 @@ describe('pickRandomSuggestions', () => {
       expect(counts.get(q) ?? 0).toBeLessThan(1250)
     }
   })
+})
+
+it('建議去除連結並合併相同問題，保留一般括號', () => {
+  const q = '關子嶺神秘谷的錦蛇路線難度如何？'
+  expect(
+    normalizeSuggestions([
+      '關子嶺神秘谷的[錦蛇](/crag/guanziling/route/GZ-MYSTERIOUS-006)路線難度如何？',
+      q,
+      ' ',
+      '比較 [A](https://example.org/a(b)) 與 B (5.11)',
+    ])
+  ).toEqual([q, '比較 A 與 B (5.11)'])
 })

@@ -1,17 +1,15 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
+import { ToastAction } from '@/components/ui/toast'
 import { toast } from '@/components/ui/use-toast'
 import { storyPromptService } from '@/lib/api/services'
 import { getAccessToken } from '@/lib/utils/tokenStorage'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 
-/** 故事推薦彈窗顯示延遲時間（毫秒） */
-const STORY_PROMPT_SHOW_DELAY = 1500
-
-/** 建立人物誌提示的 localStorage key */
+/** 建立人物誌提示的 sessionStorage key */
 const BIOGRAPHY_PROMPT_KEY = 'nobodyclimb_biography_prompt_shown'
 
 /**
@@ -24,52 +22,9 @@ export function AuthInitializer() {
   const t = useTranslations('Common')
   const status = useAuthStore((state) => state.status)
   const hydrate = useAuthStore((state) => state.hydrate)
-  const { openStoryPrompt } = useUIStore()
-  // 追蹤是否已經檢查過故事推薦
-  const hasCheckedStoryPrompt = useRef(false)
+  const story = useTranslations('BiographyEditor')
+  const previousStatus = useRef(status)
   const hasHydrated = useRef(false)
-
-  // 檢查是否應該顯示故事推薦彈窗
-  const checkStoryPrompt = useCallback(async () => {
-    // 避免重複檢查
-    if (hasCheckedStoryPrompt.current) return
-    hasCheckedStoryPrompt.current = true
-
-    // 確保有 access token 才發送請求，避免未登入時產生錯誤
-    const token = getAccessToken()
-    if (!token) {
-      return
-    }
-
-    try {
-      const response = await storyPromptService.shouldPrompt()
-      if (response.success && response.data?.should_prompt) {
-        // 延遲一點顯示彈窗，讓用戶先看到頁面
-        setTimeout(() => {
-          openStoryPrompt()
-        }, STORY_PROMPT_SHOW_DELAY)
-      } else if (response.success && response.data?.reason === 'no_biography') {
-        // 用戶沒有建立人物誌，顯示提示鼓勵建立
-        // 檢查是否已經顯示過（每次 session 只顯示一次）
-        const hasShown = sessionStorage.getItem(BIOGRAPHY_PROMPT_KEY)
-        if (!hasShown) {
-          sessionStorage.setItem(BIOGRAPHY_PROMPT_KEY, 'true')
-          setTimeout(() => {
-            toast({
-              title: t('welcomeToastTitle'),
-              description: t('welcomeToastDescription'),
-            })
-          }, STORY_PROMPT_SHOW_DELAY)
-        }
-      }
-    } catch (error) {
-      // 靜默處理錯誤 - 這是非關鍵功能
-      // 僅在開發環境記錄錯誤
-      if (process.env.NODE_ENV === 'development') {
-        console.error('檢查故事推薦失敗:', error)
-      }
-    }
-  }, [openStoryPrompt, t])
 
   // 在組件掛載時使用 hydrate 恢復認證狀態
   useEffect(() => {
@@ -84,28 +39,52 @@ export function AuthInitializer() {
     initAuth()
   }, [hydrate])
 
-  // 追蹤前一次的認證狀態，用於偵測登入事件
-  const prevStatus = useRef(status)
-
-  // 當用戶登入時（status 變成 'signIn'），檢查故事推薦
+  // 重新整理與換頁後的 idle → signIn 是還原登入，不要打斷正在瀏覽的使用者。
   useEffect(() => {
-    // 偵測登入事件：從未認證變成已認證
-    const justLoggedIn = status === 'signIn' && prevStatus.current !== 'signIn'
+    const justLoggedIn = previousStatus.current === 'signOut' && status === 'signIn'
+    previousStatus.current = status
+    const userId = useAuthStore.getState().user?.id
+    if (!justLoggedIn || !userId || !getAccessToken()) return
 
-    if (justLoggedIn) {
-      // 重置檢查標記，允許重新檢查故事推薦
-      hasCheckedStoryPrompt.current = false
+    const key = `${BIOGRAPHY_PROMPT_KEY}:${userId}`
+    const isCurrentUser = () => useAuthStore.getState().user?.id === userId
+    const suggestStory = async () => {
+      try {
+        if (sessionStorage.getItem(key)) return
+        const response = await storyPromptService.shouldPrompt()
+        if (!isCurrentUser() || !response.success || sessionStorage.getItem(key)) return
+
+        if (response.data?.should_prompt) {
+          sessionStorage.setItem(key, 'true')
+          toast({
+            title: story('storyPromptBadgeText'),
+            duration: 8000,
+            action: (
+              <ToastAction
+                altText={story('storiesStartButton')}
+                onClick={() => {
+                  if (isCurrentUser()) useUIStore.getState().openStoryPrompt()
+                }}
+              >
+                {story('storiesStartButton')}
+              </ToastAction>
+            ),
+          })
+        } else if (response.data?.reason === 'no_biography') {
+          sessionStorage.setItem(key, 'true')
+          toast({
+            title: t('welcomeToastTitle'),
+            description: t('welcomeToastDescription'),
+          })
+        }
+      } catch (error) {
+        if (process.env.NODE_ENV === 'development') {
+          console.error('檢查故事推薦失敗:', error)
+        }
+      }
     }
+    void suggestStory()
+  }, [status, story, t])
 
-    // 更新前一次狀態
-    prevStatus.current = status
-
-    // 如果已認證且尚未檢查過，執行檢查
-    if (status === 'signIn' && !hasCheckedStoryPrompt.current) {
-      checkStoryPrompt()
-    }
-  }, [status, checkStoryPrompt])
-
-  // 此組件不渲染任何內容
   return null
 }

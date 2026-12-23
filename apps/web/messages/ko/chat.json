@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "YouTube에서 보기",
+    "watchRouteVideo": "YouTube에서 {route} 동영상 보기",
     "subtitle": "클라이밍 어시스턴트",
     "noQuotaLimit": "사용 한도 없음",
     "remaining": "남은 횟수 {remaining}/{limit}",

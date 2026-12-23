@@ -26,3 +26,11 @@ describe('推薦路線句末標點', () => {
     )
   })
 })
+
+it('移除路線範例中重複或單次的占位句，保留實質內容與連結', () => {
+  const route = '首選 ⛰ [高檔快扣](/crag/longdong/route/1)，難度等級：5.10d，路線長度：28m。'
+  const video = ' [觀看影片](https://youtu.be/abc)'
+  const note = '請查看路線描述或比較說明。'
+  const raw = `${route}路線描述或比較說明。 路線描述或比較說明。${video}\n- ⛰ 斜線。描述。注意落石。\n${note}`
+  expect(normalizeResponseFormat(raw)).toBe(`${route}${video}\n- ⛰ 斜線。注意落石。\n${note}`)
+})

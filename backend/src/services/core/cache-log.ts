@@ -1,5 +1,10 @@
 import type { AIAskResponse, AISource, Env } from '../../types'
 
+// 回答格式或引用規則不相容時遞增。KV 與語意索引同步切換，舊回答由原 TTL 到期。
+const ANSWER_CACHE_VERSION = 'v2'
+export const ANSWER_CACHE_PREFIX = `ai:ask:${ANSWER_CACHE_VERSION}:`
+const SEMANTIC_CACHE_TYPE = `query_cache:${ANSWER_CACHE_VERSION}`
+
 // 語義快取查詢：用 queryVector 在 VECTOR_INDEX 比對近似問題，命中時回傳快取回應
 export async function checkSemanticCache(
   env: Env,
@@ -10,12 +15,12 @@ export async function checkSemanticCache(
     const result = await env.VECTOR_INDEX.query(queryVector, {
       topK: 1,
       returnMetadata: 'all',
-      filter: { type: { $eq: 'query_cache' } },
+      filter: { type: { $eq: SEMANTIC_CACHE_TYPE } },
     })
     const top = result.matches[0]
     if (!top || top.score < threshold) return null
     const cacheKey = top.metadata?.cache_key as string | undefined
-    if (!cacheKey) return null
+    if (!cacheKey?.startsWith(ANSWER_CACHE_PREFIX)) return null
     const cached = await env.CACHE.get(cacheKey)
     if (!cached) return null
     return JSON.parse(cached) as AIAskResponse
@@ -36,7 +41,7 @@ export async function storeSemanticCache(
       {
         id: vectorId,
         values: queryVector,
-        metadata: { type: 'query_cache', cache_key: cacheKey },
+        metadata: { type: SEMANTIC_CACHE_TYPE, cache_key: cacheKey },
       },
     ])
   } catch {
