@@ -113,6 +113,7 @@ describe('text-to-sql：sources 寫進 ai_query_logs', () => {
 
     expect(result.sqlCandidates).toHaveLength(3)
     expect(result.sqlContext?.startsWith(buildHybridContextHeader(3))).toBe(true)
+    expect(result.sqlContext).toContain('不可據此推斷最高難度')
     expect(result.sqlContext).toContain('路線名稱：演奏台五')
   })
 })
@@ -210,5 +211,69 @@ describe('追問：上一輪 hybrid 回答找得回來源', () => {
       { role: 'assistant', content: result.answer ?? '' },
     ])
     expect(previous.map((s) => s.id)).toEqual(['LD-1', 'LD-3'])
+  })
+})
+
+describe('指定難度時只公開通過核對的候選', () => {
+  it('模型混入虛構 ID 或重複 ID 時只保留有效路線與級數', async () => {
+    const ctx = generationCtx('["fake","LD-3","LD-3"]')
+    ctx.sqlParams = { grade: '5.4' }
+    ctx.sqlCandidates = CANDIDATES.slice(1)
+    const result = await llmGenerationStep.execute(ctx)
+    expect(result.sources?.map((s) => s.id)).toEqual(['LD-3'])
+    expect(result.answer).toContain('幼龍')
+    expect(result.answer).toContain('5.4')
+    expect(result.answer).not.toContain('fake')
+  })
+
+  it('串流不洩漏模型的錯誤否定，改用候選資料', async () => {
+    const ctx = generationCtx('')
+    ctx.sqlParams = { grade: '5.4' }
+    ctx.sqlCandidates = CANDIDATES.slice(1)
+    ctx.streamingMode = true
+    const tokens: string[] = []
+    ctx.onToken = async (token) => {
+      tokens.push(token)
+    }
+    ctx.queryService.streamLLMGeneration = async (_model, _messages, _max, _opts, emit) => {
+      const bad = '沒有 5.4，建議改爬 5.3'
+      await emit(bad)
+      return bad
+    }
+    const result = await llmGenerationStep.execute(ctx)
+    expect(tokens.join('')).toBe(result.answer)
+    expect(result.answer).toContain('幼龍')
+    expect(result.answer).not.toContain('5.3')
+    expect(result.trace.selection_fallback).toBe(true)
+  })
+})
+
+describe('未命名候選的回答與來源使用同一個顯示名稱', () => {
+  const rows = ['', '未命名', '  '].map((name, i) => ({
+    id: 'KT-SW-0' + (19 + i),
+    name,
+    crag_id: 'kenting',
+    grade: '5.12c',
+  }))
+  it('模型選中多條未命名路線時仍可各自連回正確路線', async () => {
+    const ctx = generationCtx(JSON.stringify(rows.map((row) => row.id)))
+    ctx.sqlParams = { grade: '5.12c' }
+    ctx.sqlCandidates = rows
+    const result = await llmGenerationStep.execute(ctx)
+    expect(result.sources).toHaveLength(rows.length)
+    for (const { id } of rows) {
+      expect(result.sources).toContainEqual(
+        expect.objectContaining({ id, title: `未命名（${id}）` })
+      )
+      expect(result.answer).toContain(`[未命名（${id}）](/crag/kenting/route/${id})`)
+    }
+  })
+  it('生成逾時仍保留未命名路線的名稱和連結', () => {
+    const ctx = generationCtx('')
+    ctx.sqlCandidates = rows
+    applyGenerationTimeoutFallback(ctx)
+    for (const { id } of rows) {
+      expect(ctx.answer).toContain(`[未命名（${id}）](/crag/kenting/route/${id})`)
+    }
   })
 })

@@ -1,7 +1,9 @@
+import { parseRouteType } from '../../core/climbing-schema'
 import { loadPipelineConfig } from '../../core/config'
 import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
 import { extractGradeFilter } from '../../core/nlp'
+import { matchesRouteFilter } from '../../core/route-filter'
 import { hybridSearch } from '../../tools/hybrid-search'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { isSmallModel } from '../types'
@@ -9,6 +11,35 @@ import { type AgentRouteSource, fetchLatestVideoMap } from './route-sources'
 
 // 复用 formatRouteForLLM 的參數型別，避免跨目錄模組解析問題
 type RouteDoc = Parameters<typeof formatRouteForLLM>[0]
+
+// Agent 混合查詢可能從全文搜尋或放寬條件的備援取回候選，輸出前一律重驗必要條件。
+export async function routeConstraints(db: D1Database, crag: string | undefined, query: string) {
+  const cragName = crag?.trim()
+  const row = cragName
+    ? await db
+        .prepare('SELECT id FROM crags WHERE name = ? OR slug = ? COLLATE NOCASE LIMIT 1')
+        .bind(cragName, cragName)
+        .first<{ id: string }>()
+    : query && !crag
+      ? await db
+          .prepare(
+            "SELECT id FROM crags WHERE name <> '' AND instr(?, name) > 0 ORDER BY length(name) DESC LIMIT 1"
+          )
+          .bind(query)
+          .first<{ id: string }>()
+      : null
+  if (cragName && !row) return null
+
+  const grade = extractGradeFilter(query)
+  const routeType = parseRouteType(query)
+  const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
+  if (row) vectorFilter.crag_id = { $eq: row.id }
+  if (grade) vectorFilter.grade_numeric = grade
+  if (routeType) vectorFilter.route_type = { $eq: routeType }
+
+  const matches = (doc: RouteDoc) => matchesRouteFilter(doc, vectorFilter)
+  return { vectorFilter, matches }
+}
 
 export const searchRoutesTool: Tool = {
   name: 'search_routes',
@@ -22,7 +53,7 @@ export const searchRoutesTool: Tool = {
     properties: {
       query: {
         type: 'string',
-        description: '搜尋攀岩路線的查詢文字（中文或英文）',
+        description: '保留難度與攀登類型的查詢文字（中文或英文），指定的岩場請填入 crag',
       },
       crag: {
         type: 'string',
@@ -38,7 +69,7 @@ export const searchRoutesTool: Tool = {
 
     if (isSmallModel(ctx.models.orchestrator)) {
       desc +=
-        '\n\n使用範例：\n- 「龍洞 5.10 的裂隙路線」→ { "query": "裂隙", "crag": "龍洞" }\n- 「適合新手的 sport 路線」→ { "query": "新手 sport" }\n- 「大砲岩簡單的路線」→ { "query": "簡單", "crag": "大砲岩" }'
+        '\n\n使用範例：\n- 「龍洞 5.10 的裂隙路線」→ { "query": "5.10 裂隙", "crag": "龍洞" }\n- 「適合新手的 sport 路線」→ { "query": "新手 sport" }\n- 「大砲岩簡單的路線」→ { "query": "簡單", "crag": "大砲岩" }'
     }
 
     if (ctx.availableTools.includes('weather')) {
@@ -51,24 +82,9 @@ export const searchRoutesTool: Tool = {
   async execute(input: unknown, ctx: ToolContext): Promise<unknown> {
     const { query, crag } = input as { query: string; crag?: string }
 
-    // 建構 vector filter
-    const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
-
-    // 岩場篩選
-    if (crag) {
-      const cragRow = await ctx.env.DB.prepare('SELECT id FROM crags WHERE name LIKE ? LIMIT 1')
-        .bind(`%${crag}%`)
-        .first<{ id: string }>()
-      if (cragRow) vectorFilter['crag_id'] = { $eq: cragRow.id }
-    }
-
-    // NLP 提取難度篩選
-    // 注意：不可把 extractTypeFilter() 的結果塞進 route_type。它回傳的是「文件類型」
-    // （'crag' | 'route'），而 route_type 的值是 sport / trad / boulder / mixed；
-    // 誤用會讓含「路線」「5.」的查詢變成 route_type = 'route'，向量搜尋永遠 0 筆。
-    // 文件類型已由上方 type = 'route' 限定。
-    const gradeFilter = extractGradeFilter(query)
-    if (gradeFilter) vectorFilter['grade_numeric'] = gradeFilter
+    const constraints = await routeConstraints(ctx.env.DB, crag, query)
+    if (!constraints) return { results: [], count: 0 }
+    const { vectorFilter, matches } = constraints
 
     // Embed query
     const embeddingService = new EmbeddingService(ctx.env)
@@ -97,10 +113,9 @@ export const searchRoutesTool: Tool = {
 
     // 轉換為 Agent 格式（保留 url，供後續注入站內連結）
     const routes = result.candidateMatches
-      .slice(0, 10)
       .map((match) => {
         const doc = result.documents.get(match.id)
-        if (!doc) return null
+        if (!doc || !matches(doc)) return null
         return {
           id: doc.source_id,
           title: extractTitle(doc),
@@ -112,7 +127,8 @@ export const searchRoutesTool: Tool = {
           _doc: doc as RouteDoc,
         }
       })
-      .filter(Boolean) as Array<{
+      .filter(Boolean)
+      .slice(0, 10) as Array<{
       id: string
       title: string
       excerpt: string

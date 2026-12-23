@@ -6,6 +6,7 @@ import {
   ROUTE_CLOSURE_LABELS,
   routeClosureExclusionSql,
 } from '../core/route-closure'
+import { rankCandidatesSql } from './candidate-ranking'
 import { gradeOrderSql, normalizeGradeSort } from './grade-order'
 
 export class SqlExecutionError extends Error {
@@ -278,23 +279,50 @@ export class TextToSqlService {
   ): Promise<Record<string, unknown>[]> {
     params = normalizeGradeParams(params)
     try {
-      const cragId = params.crag_id as string | undefined
       const grade = params.grade as string | undefined
       const gradeMin = params.grade_min as string | undefined
       const gradeMax = params.grade_max as string | undefined
       const routeType = this.normalizeRouteType(params.route_type as string | undefined)
 
-      let sql =
-        'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE 1=1'
+      // 避免未知類型、無效範圍被共用的寬鬆清單查詢忽略。
+      if (params.route_type && !routeType) return []
+      if (grade && (gradeMin || gradeMax)) return []
+      if ((gradeMin && !parseYdsGrade(gradeMin)) || (gradeMax && !parseYdsGrade(gradeMax)))
+        return []
+      if (grade?.includes('-') && !grade.endsWith('-')) {
+        const range = grade.split('-')
+        if (range.length !== 2 || !range.every(parseYdsGrade)) return []
+      }
+
+      let sql = `SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name
+                 FROM routes r JOIN crags c ON r.crag_id = c.id WHERE r.status = 'published'`
       const binds: unknown[] = []
 
-      if (cragId) {
-        sql += ' AND r.crag_id = ?'
-        binds.push(cragId)
+      // 名稱無法解析成 ID 時仍以原始名稱精確比對，不能退化為全站查詢。
+      for (const [key, column] of Object.entries({
+        crag_id: 'r.crag_id',
+        crag_name: 'c.name',
+        area_id: 'r.area_id',
+        region: 'c.region',
+      })) {
+        if (params[key]) {
+          sql += ` AND ${column} = ?`
+          binds.push(params[key])
+        }
       }
-      const gradeFilter = buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
-      sql += gradeFilter.sql
-      binds.push(...gradeFilter.binds)
+      if (params.area_name) {
+        sql += ' AND r.area_id IN (SELECT id FROM areas WHERE crag_id = r.crag_id AND name = ?)'
+        binds.push(params.area_name)
+      }
+      if (grade && (/^5\.\d$/.test(grade) || grade.endsWith('-'))) {
+        // 5.1 不可前綴比對到 5.10，5.10- 也不是開放區間。
+        sql += ' AND r.grade = ?'
+        binds.push(grade)
+      } else {
+        const gradeFilter = buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
+        sql += gradeFilter.sql
+        binds.push(...gradeFilter.binds)
+      }
       if (routeType) {
         sql += ' AND r.route_type = ?'
         binds.push(routeType)
@@ -305,15 +333,12 @@ export class TextToSqlService {
       binds.push(...closure.binds)
       // 排除已完攀路線（推薦情境）
       if (excluded_ids && excluded_ids.length > 0) {
-        const placeholders = excluded_ids.map(() => '?').join(', ')
-        sql += ` AND r.id NOT IN (${placeholders})`
-        binds.push(...excluded_ids)
+        sql += ' AND r.id NOT IN (SELECT value FROM json_each(?))'
+        binds.push(JSON.stringify(excluded_ids))
       }
 
-      sql += ` ORDER BY ${gradeOrderSql('r.grade')}, r.name ASC LIMIT 20`
-
       const result = await this.db
-        .prepare(sql)
+        .prepare(rankCandidatesSql(sql))
         .bind(...binds)
         .all<Record<string, unknown>>()
       // SQL 已排除；這裡再用同一份關鍵字擋一次，避免 description 以外的寫法漏網

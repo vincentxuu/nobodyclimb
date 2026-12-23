@@ -9,6 +9,11 @@ import {
 import { buildThinkingParams } from '../../../core/model-params'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
+import {
+  GRADE_SELECTION_PROMPT,
+  needsGradeSelection,
+  renderGradeSelection,
+} from '../../recommendation-candidates'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
 import {
   buildHybridCandidateSources,
@@ -227,7 +232,10 @@ export const llmGenerationStep: PipelineStep = {
         : retrievedContext
     // 寫回 ctx.context，否則 judge / self-reflection 只拿檢索結果評分，會把引用上一輪路線的回答判為 ungrounded
     if (ctx.carryOverContext) ctx.context = context
-    const prompt = prompts['QUERY_TEMPLATE'].replace('{context}', context).replace('{query}', query)
+    const selectGrades = needsGradeSelection(ctx)
+    const prompt = selectGrades
+      ? `使用者問題：${query}\n本輪候選：\n${retrievedContext}`
+      : prompts['QUERY_TEMPLATE'].replace('{context}', context).replace('{query}', query)
 
     const recentHistory = ctx.recentHistory
     const historyLLMMessages = recentHistory.slice(-pipelineConfig.chat_history_depth).map((m) => ({
@@ -242,10 +250,13 @@ export const llmGenerationStep: PipelineStep = {
       ctx.memorySummary ?? null,
       ctx.ascentContext ?? null,
       ctx.abilityLevel ?? null,
-      prompts['SYSTEM_PROMPT']
+      selectGrades ? GRADE_SELECTION_PROMPT : prompts['SYSTEM_PROMPT']
     )
     const llmMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-      { role: 'system' as const, content: personalizedSystemPrompt },
+      {
+        role: 'system' as const,
+        content: personalizedSystemPrompt,
+      },
       ...historyLLMMessages,
       { role: 'user' as const, content: prompt },
     ]
@@ -266,6 +277,7 @@ export const llmGenerationStep: PipelineStep = {
             pipelineConfig.max_tokens_generation,
             runOptions,
             async (token: string) => {
+              if (selectGrades) return
               streamed = true
               await onToken(token)
             }
@@ -330,6 +342,14 @@ export const llmGenerationStep: PipelineStep = {
       ctx.circuitBreaker.recordSuccess().catch(() => {})
     }
 
+    const selection =
+      selectGrades && ctx.sqlCandidates
+        ? renderGradeSelection(rawLLMAnswer, ctx.sqlCandidates)
+        : undefined
+    if (selection) {
+      rawLLMAnswer = selection.answer
+      trace.selection_fallback = selection.fallback
+    }
     ctx.rawAnswer = rawLLMAnswer
     let { answer: parsedAnswer, suggested_questions } = parseSuggestedQuestions(rawLLMAnswer)
 
@@ -362,7 +382,9 @@ export const llmGenerationStep: PipelineStep = {
         : ctx.sources
     const finalSources = cannotAnswer
       ? []
-      : mergeCarryOverSources(parsedAnswer, ctx.carryOverSources, retrievedSources)
+      : selection
+        ? buildHybridCandidateSources(selection.rows)
+        : mergeCarryOverSources(parsedAnswer, ctx.carryOverSources, retrievedSources)
     ctx.sources = finalSources
 
     // 注入路線連結
@@ -372,6 +394,7 @@ export const llmGenerationStep: PipelineStep = {
         : parsedAnswer
 
     ctx.answer = answer
+    if (selection && ctx.streamingMode) await ctx.onToken?.(answer)
 
     return ctx
   },
