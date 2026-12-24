@@ -14,10 +14,12 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
   const { crag, areas, routes: catalog } = JSON.parse(readFileSync(join(dir, file), 'utf8'))
   for (const r of catalog) {
     if (r.status !== 'published') continue
-    const url = `/crag/${crag.id}/route/${r.id}`
+    // 岩場快照仍保留舊編號。只映射已核對的 Preview 記錄，不在評分器中模糊匹配 ID。
+    const id = r.id === 'LD-BACK-DOOR-98.1' ? 'LD-BACK-DOOR-98-1' : r.id
+    const url = `/crag/${crag.id}/route/${id}`
     routes.set(url, {
       url,
-      id: 'doc-' + r.id,
+      id: 'doc-' + id,
       type: 'route',
       score: 1,
       title: r.name,
@@ -122,4 +124,27 @@ it('數量與對應岩場和難度綁定，對調仍然失敗', () => {
     score(grades, grades.ground_truth_answer.replace('5.10 145、5.11 132', '5.10 132、5.11 145'))
       .reasons
   ).toContain('5.11 條數應為 132')
+})
+
+it('同義詞只計入對應概念，禁止詞與原門檻不變', () => {
+  const tc = cases.find((c) => c.id === 'GT-074')!
+  const answer = 'Crux 指一條路線或一個抱石問題中難度最高的關鍵段落'
+  expect(score(tc, answer).keywords.coverage).toBe(1)
+  expect(score(tc, '難度最高、最困難，難度最高').passed).toBe(false)
+  expect(score(tc, '這是一條攀岩路線，有 crux。').passed).toBe(false)
+  const unknown = cases.find((c) => c.id === 'GT-061')!
+  expect(score(unknown, '找不到阿里山相關資料，阿里山難度範圍是 5.8 到 5.13a。').reasons).toContain(
+    '命中禁止詞'
+  )
+})
+
+it('工具不符仍判失敗，可區分只有工具不符和同時內容有錯', () => {
+  const tc = cases.find((c) => c.id === 'GT-005')!
+  expect(scoreGoldenAnswer(tc, tc.ground_truth_answer, 'search_routes', [], {})).toMatchObject({
+    passed: false,
+    toolOnly: true,
+    reasons: ['工具選擇不符'],
+  })
+  expect(scoreGoldenAnswer(tc, tc.query, 'search_routes', [], {}).toolOnly).toBe(false)
+  expect(score(tc, tc.ground_truth_answer).toolOnly).toBe(false)
 })

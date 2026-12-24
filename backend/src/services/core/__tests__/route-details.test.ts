@@ -18,7 +18,8 @@ function setup() {
       ('closed','c',NULL,'5.10d',NULL,NULL,NULL,'路線封閉','published'),
       ('draft','c',NULL,NULL,NULL,NULL,NULL,NULL,'draft');
     INSERT INTO route_videos VALUES ('v1','r','a',1), ('v2','r','b',2);
-    INSERT INTO videos VALUES ('a','old',10), ('b','new',20);
+    INSERT INTO videos VALUES ('a','old',10), ('b','new',20), ('c','https://invalid',30), ('d','',40);
+    INSERT INTO route_videos VALUES ('v3','r','c',3), ('v4','r','d',4);
   `)
   const prepare = vi.fn((sql: string) => ({
     bind: (...ids: string[]) => ({ all: async () => ({ results: db.prepare(sql).all(...ids) }) }),

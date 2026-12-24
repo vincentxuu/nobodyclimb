@@ -760,6 +760,7 @@
       "category": "general-knowledge",
       "expected_tool": "general_knowledge",
       "expected_answer_keywords": ["crux", "難點", "最難"],
+      "keyword_aliases": { "難點": ["難關", "關鍵段落"], "最難": ["難度最高", "最困難"] },
       "ci": true,
       "ground_truth_answer": "Crux（難點）是一條路線上最難的一段或一個動作，通常決定這條路線的難度等級。"
     },
@@ -1131,7 +1132,7 @@
       "route_rule": {
         "min": 2,
         "max": 2,
-        "requiredIds": ["LD-BACK-DOOR-98.1", "GZ-ASSEMBLING-001"],
+        "requiredIds": ["LD-BACK-DOOR-98-1", "GZ-ASSEMBLING-001"],
         "requireAvailableVideos": true,
         "requireArea": true
       },
@@ -1139,9 +1140,9 @@
       "category": "edge-case",
       "expected_tool": "search_routes",
       "expected_answer_keywords": ["後門", "集合場", "影片"],
-      "expected_source_ids": ["LD-BACK-DOOR-98.1", "GZ-ASSEMBLING-001"],
+      "expected_source_ids": ["LD-BACK-DOOR-98-1", "GZ-ASSEMBLING-001"],
       "ci": true,
-      "ground_truth_answer": "龍洞後門的 [天天天藍](/crag/longdong/route/LD-BACK-DOOR-98.1) 是 5.10b，目前查無影片。\n關子嶺集合場的 [天天天藍](/crag/guanziling/route/GZ-ASSEMBLING-001) [觀看影片](https://www.youtube.com/watch?v=6vBkJZZowkE) 是 5.10d，有攀登影片。"
+      "ground_truth_answer": "龍洞後門的 [天天天藍](/crag/longdong/route/LD-BACK-DOOR-98-1) 是 5.10b，目前查無影片。\n關子嶺集合場的 [天天天藍](/crag/guanziling/route/GZ-ASSEMBLING-001) [觀看影片](https://www.youtube.com/watch?v=6vBkJZZowkE) 是 5.10d，有攀登影片。"
     },
     {
       "id": "GT-102",

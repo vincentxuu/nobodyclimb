@@ -10,6 +10,7 @@
 import type { AIDocument, AIDocumentMetadata, AISource, Env } from '../../types'
 import { buildExcerpt, buildUrl, extractTitle } from '../core/documents'
 import { detectRouteClosure, ROUTE_CLOSURE_LABELS } from '../core/route-closure'
+import { VALID_YOUTUBE_ID_SQL } from '../core/route-video'
 import type { SearchResult } from '../orchestrators/pipeline/types'
 
 // ---------------------------------------------------------------------------
@@ -104,7 +105,7 @@ export async function popularityRerank(
         `SELECT rv.route_id, v.youtube_id
          FROM route_videos rv
          JOIN videos v ON rv.video_id = v.id
-         WHERE rv.route_id IN (${placeholders}) AND v.youtube_id IS NOT NULL
+         WHERE rv.route_id IN (${placeholders}) AND ${VALID_YOUTUBE_ID_SQL}
          ORDER BY rv.route_id, COALESCE(v.published_at, rv.created_at) DESC`
       )
         .bind(...routeSourceIds)

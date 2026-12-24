@@ -32,10 +32,16 @@ export interface KeywordScore {
 export function scoreAnswerKeywords(
   answer: string,
   expected: string[] = [],
-  forbidden: string[] = []
+  forbidden: string[] = [],
+  aliases: Record<string, string[]> = {}
 ): KeywordScore {
   const text = answer.toLowerCase()
-  const hits = expected.filter((kw) => text.includes(kw.toLowerCase())).length
+  // 同一概念的不同說法合計只得一分，禁止詞仍核對原文。
+  const hits = expected.filter((kw) =>
+    [kw, ...(Object.hasOwn(aliases, kw) ? aliases[kw] : [])].some((word) =>
+      text.includes(word.toLowerCase())
+    )
+  ).length
   const coverage = expected.length > 0 ? hits / expected.length : 1
   const forbiddenHits = forbidden.filter((kw) => kw.trim() && text.includes(kw.toLowerCase()))
   return {
@@ -106,6 +112,7 @@ const goldenCase = z
     category: z.enum(GOLDEN_CATEGORIES),
     expected_tool: z.enum(GOLDEN_TOOLS),
     expected_answer_keywords: strings(),
+    keyword_aliases: z.record(nonblank, strings()).optional(),
     forbidden_answer_keywords: strings().optional(),
     required_facts: strings().optional(),
     expected_counts: z
@@ -124,7 +131,19 @@ const goldenCase = z
   })
   .strict()
   .superRefine((v, ctx) => {
-    const required = [...v.expected_answer_keywords, ...(v.required_facts ?? [])]
+    const aliases = v.keyword_aliases ?? {}
+    const words = [...v.expected_answer_keywords, ...Object.values(aliases).flat()]
+    if (
+      Object.keys(aliases).some((k) => !v.expected_answer_keywords.includes(k)) ||
+      new Set(words.map((w) => w.toLowerCase())).size !== words.length
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['keyword_aliases'],
+        message: '同義詞必須對應預期關鍵字且不得重複計分',
+      })
+    }
+    const required = [...words, ...(v.required_facts ?? [])]
     for (const word of v.forbidden_answer_keywords ?? []) {
       if (required.some((k) => k.toLowerCase().includes(word.toLowerCase()))) {
         ctx.addIssue({

@@ -232,7 +232,7 @@ export const llmGenerationStep: PipelineStep = {
         ? `${ctx.carryOverContext}\n\n---\n\n${retrievedContext}`
         : retrievedContext
     // 寫回 ctx.context，否則 judge / self-reflection 只拿檢索結果評分，會把引用上一輪路線的回答判為 ungrounded
-    if (ctx.carryOverContext) ctx.context = context
+    if (ctx.carryOverContext || ctx.sqlContext) ctx.context = context
     const selectGrades = needsGradeSelection(ctx)
     const prompt = selectGrades
       ? `使用者問題：${query}\n本輪候選：\n${retrievedContext}`
@@ -345,9 +345,25 @@ export const llmGenerationStep: PipelineStep = {
 
     const selection =
       selectGrades && ctx.sqlCandidates
-        ? renderGradeSelection(rawLLMAnswer, ctx.sqlCandidates, query)
+        ? renderGradeSelection(rawLLMAnswer, ctx.sqlCandidates, query, ctx.recommendationIntent)
         : undefined
     if (selection) {
+      // Judge 的輸入有長度上限，先給它實際入選的資料，再放其他候選。
+      // 不把模型的回答當成證據，僅使用查詢到的欄位與條件。
+      const evidence = selection.rows.map(
+        ({ id, name, grade, crag_name, area_name, route_type, height, description }) =>
+          [id, name, grade, crag_name, area_name, route_type, height, description]
+            .filter(Boolean)
+            .join(' · ')
+      )
+      ctx.context = [
+        ctx.carryOverContext,
+        ctx.recommendationIntent?.notice,
+        ...evidence,
+        retrievedContext,
+      ]
+        .filter(Boolean)
+        .join('\n')
       rawLLMAnswer = selection.answer
       trace.selection_fallback = selection.fallback
     }

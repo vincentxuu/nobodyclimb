@@ -1,4 +1,5 @@
 import type { AISource } from '../../../types'
+import { VALID_YOUTUBE_ID_SQL } from '../../core/route-video'
 
 // Agent tool 回傳的路線／岩場／影片來源（可轉為 AISource 供 injectRouteLinks 使用）
 export interface AgentRouteSource {
@@ -26,7 +27,7 @@ export async function fetchLatestVideoMap(
         `SELECT rv.route_id, v.youtube_id
          FROM route_videos rv
          JOIN videos v ON rv.video_id = v.id
-         WHERE rv.route_id IN (${placeholders}) AND v.youtube_id IS NOT NULL
+         WHERE rv.route_id IN (${placeholders}) AND ${VALID_YOUTUBE_ID_SQL}
          ORDER BY rv.route_id, COALESCE(v.published_at, rv.created_at) DESC`
       )
       .bind(...ids)

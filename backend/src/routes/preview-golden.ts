@@ -43,6 +43,8 @@ previewGolden.get(path, (c) => c.json({ success: true, data: { ready: true } }))
 interface TraceRow {
   token_count: number | null
   groundedness_score: number | null
+  auto_score: number | null
+  query_type: string | null
   tool: string | null
   applied: string | null
   params: string | null
@@ -97,7 +99,7 @@ previewGolden.get(
     const { id } = c.req.valid('param')
     // 不查詢原始問題、回答、完整 pipeline_trace、文件內容及其他人的紀錄。
     const row = await c.env.DB.prepare(`
-      SELECT token_count, groundedness_score,
+      SELECT token_count, groundedness_score, auto_score, query_type,
         json_extract(pipeline_trace, '$.query_parsing.tool') AS tool,
         json_extract(pipeline_trace, '$.filter.applied') AS applied,
         json_extract(pipeline_trace, '$.query_parsing.params') AS params,
@@ -121,7 +123,15 @@ previewGolden.get(
       success: true,
       data: {
         token_count: row.token_count,
-        quality: { groundedness_score: row.groundedness_score },
+        quality: {
+          groundedness_score: row.groundedness_score,
+          auto_score: row.auto_score,
+          // 依實際執行路徑判斷。解析器選過 SQL 不代表最後沒有退回檢索。
+          judge_expected:
+            row.query_type == null
+              ? null
+              : !['sql', 'general-knowledge', 'clarification-needed'].includes(row.query_type),
+        },
         pipeline_trace: {
           query_parsing: { tool: row.tool, params },
           filter: { applied },

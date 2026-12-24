@@ -1,7 +1,7 @@
 import type { AIAskResponse, AISource, Env } from '../../types'
 
 // 回答格式或引用規則不相容時遞增。KV 與語意索引同步切換，舊回答由原 TTL 到期。
-const ANSWER_CACHE_VERSION = 'v4'
+const ANSWER_CACHE_VERSION = 'v5'
 export const ANSWER_CACHE_PREFIX = `ai:ask:${ANSWER_CACHE_VERSION}:`
 const SEMANTIC_CACHE_TYPE = `query_cache:${ANSWER_CACHE_VERSION}`
 

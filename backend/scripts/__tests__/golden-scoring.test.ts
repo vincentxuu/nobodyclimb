@@ -69,6 +69,9 @@ describe('validateGoldenCase', () => {
   })
 
   it.each([
+    { keyword_aliases: { 未定義: ['岩場'] } },
+    { keyword_aliases: { 龍洞: ['616'] } },
+    { keyword_aliases: { 龍洞: ['龍洞岩場'] }, forbidden_answer_keywords: ['岩場'] },
     { expected_min_results: 0 },
     { expected_min_results: 1.5 },
     { expected_source_ids: ['a', 'b', 'c', 'd', 'e', 'f'] },

@@ -134,9 +134,10 @@ it('龍洞 5.11 從首輪到用盡，每批只推薦同類型、不重複且難�
   sqlite.exec(`
     CREATE TABLE crags(id,name);
     INSERT INTO crags VALUES ('longdong','龍洞');
-    CREATE TABLE routes(id,crag_id,name,grade,route_type,description,tips,bolt_count,height,status);
+    CREATE TABLE areas(id,crag_id,name);
+    CREATE TABLE routes(id,crag_id,name,grade,route_type,description,tips,bolt_count,height,status,area_id);
   `)
-  const stmt = sqlite.prepare("INSERT INTO routes VALUES (?,'longdong',?,?,?,?,?,?,?,?)")
+  const stmt = sqlite.prepare("INSERT INTO routes VALUES (?,'longdong',?,?,?,?,?,?,?,?,?)")
   for (const r of longdong.routes)
     stmt.run(
       r.id,
@@ -147,7 +148,8 @@ it('龍洞 5.11 從首輪到用盡，每批只推薦同類型、不重複且難�
       r.tips ?? null,
       r.boltCount ?? null,
       r.length ?? null,
-      r.status
+      r.status,
+      r.areaId ?? null
     )
   const service = new TextToSqlService({
     prepare: (sql: string) => ({

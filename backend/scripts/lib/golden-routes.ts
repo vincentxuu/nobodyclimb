@@ -77,6 +77,41 @@ function checkDetails(source: AISource, text: string, rule: RouteRule) {
   return issues
 }
 
+// 歷史、比較與總結都可能含有站內連結。只有推薦位置本身要計數，
+// 但已爬路線再次被列為首選或獨立清單項目時，仍須接受排除及重複檢查。
+function isReference(prefix: string, text: string, seen: boolean) {
+  const left =
+    prefix
+      .replace(/\[[^\]]+\]\([^)]+\)/g, '')
+      .split(/[。；！？]/)
+      .at(-1) ?? ''
+  const clause = left.split(/[，,]/).at(-1) ?? ''
+  const right = text.split(/[。；，,]/, 1)[0]
+  if (seen && /^(?:整體建議|總結|小結|總而言之)[：:，]/.test(prefix)) return true
+  // 「排除 A 後推薦 B」以各連結之前最近的動詞為準。
+  const cue = clause
+    .match(/不推薦|排除|請避開|勿攀登|首選|推薦|挑戰|改推|再推|接著爬|下一條|建議爬/g)
+    ?.at(-1)
+  if (cue) return /不推薦|排除|請避開|勿攀登/.test(cue)
+  if (WARNING.test(right)) return true
+  if (
+    /(?:已|剛|曾|先前|之前)(?:經)?(?:爬過|爬完|完攀|完成)|扣除/.test(clause) ||
+    /^[」』\s]*(?:[（(][^)）]*[)）])?\s*(?:只(?:是)?試過|尚未完攀|已完攀|你已爬過)/.test(right)
+  )
+    return true
+  if (
+    (/(?:與|和|比|相較於|相對於)[^。；，]{0,12}$/.test(clause) &&
+      /不同|互補|相似|相比|相同/.test(right)) ||
+    /不同[：:]\s*$/.test(clause)
+  )
+    return true
+  if (!seen) return false
+  // 同一條被列兩次仍違規；敘述中的回指（例如「它和 [A] 不同」）不算新選項。
+  if (/^\s*(?:[-*+]\s+|\d+[.)、]\s*)?[⛰🏔\uFE0F\s]*$/u.test(prefix)) return false
+  if (/^\s*(?:則|是)/.test(right)) return true
+  return !/[、，,]\s*$/.test(prefix) && !/\]\([^)]+\)\s*$/.test(prefix)
+}
+
 // 依每條路線連結到下一條之前的片段核對影片。來源 ID 可能是索引 ID，使用站內網址的路線 ID。
 export function scoreRoutes(
   answer: string,
@@ -107,14 +142,9 @@ export function scoreRoutes(
     for (const [i, match] of routes.entries()) {
       const [, label, url, id] = match
       const text = line.slice(match.index + match[0].length, routes[i + 1]?.index)
-      const prefix =
-        line
-          .slice(0, match.index)
-          .split(/[。，；、]/)
-          .at(-1) ?? ''
-      // 首選或明確推薦不可用附註警告規避封閉檢查。單獨提醒或引用已爬的路線不計入條數。
-      if (/不推薦|排除|已爬過|已完攀|請避開|勿攀登/.test(prefix)) continue
-      if (!/首選|推薦|挑戰/.test(prefix) && WARNING.test(text.split(/[。；]/, 1)[0])) continue
+      const before = line.slice(0, match.index)
+      const prefix = before.split(/[。，；、]/).at(-1) ?? ''
+      if (isReference(before, text, selected.has(id))) continue
       const source = byUrl.get(url)
       if (!source) {
         issues.push(`${id}：無對應路線來源`)

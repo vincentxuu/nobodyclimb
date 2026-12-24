@@ -1,6 +1,7 @@
 import type { AISource, AiRouteDetails } from '@nobodyclimb/types'
 import { formatRouteLength } from './documents'
 import { detectRouteClosure } from './route-closure'
+import { VALID_YOUTUBE_ID_SQL } from './route-video'
 
 interface RouteRow {
   id: string
@@ -36,7 +37,7 @@ export async function enrichRouteSources(db: D1Database, sources: AISource[]) {
           `SELECT r.id, r.crag_id, r.grade, r.route_type, r.height, r.description, r.tips,
                 c.name AS crag_name, a.name AS area_name,
                 (SELECT v.youtube_id FROM route_videos rv JOIN videos v ON v.id = rv.video_id
-                 WHERE rv.route_id = r.id AND v.youtube_id IS NOT NULL
+                 WHERE rv.route_id = r.id AND ${VALID_YOUTUBE_ID_SQL}
                  ORDER BY COALESCE(v.published_at, rv.created_at) DESC, rv.id LIMIT 1) AS youtube_id
          FROM routes r JOIN crags c ON c.id = r.crag_id LEFT JOIN areas a ON a.id = r.area_id
          WHERE r.status = 'published' AND r.id IN (${batch.map(() => '?').join(',')})`
