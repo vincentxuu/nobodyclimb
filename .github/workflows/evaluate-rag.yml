@@ -26,12 +26,13 @@ on:
         default: ''
         type: string
       eval_mode:
-        description: '強制 orchestrator（default = 依 production 設定）'
+        description: '強制 orchestrator：default = 依被測站（api_url）自己的設定；production = 讀 production 的 ai_mode 跟著用'
         required: false
         default: 'default'
         type: choice
         options:
           - default
+          - production
           - pipeline
           - agent
       compare_with:
@@ -57,7 +58,7 @@ on:
         default: ''
         type: string
       eval_mode:
-        description: 'default / pipeline / agent'
+        description: 'default（依被測站設定）/ production（跟 production 的 ai_mode）/ pipeline / agent'
         required: false
         default: 'default'
         type: string
@@ -88,10 +89,40 @@ on:
         required: false
       GATELANE_HOST:
         required: false
+      # eval_mode=production 時用來讀 production D1 的 ai_config（只讀）
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
 
 jobs:
+  resolve-mode:
+    name: Resolve eval mode
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            backend/wrangler.toml
+            scripts/release/resolve-eval-mode.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve
+        id: mode
+        run: |
+          bash scripts/release/resolve-eval-mode.sh
+          echo "評估模式（eval_mode=$REQUESTED）：$(grep '^mode=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          REQUESTED: ${{ inputs.eval_mode }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
   golden-evaluation:
     name: Golden Test Evaluation
+    needs: resolve-mode
     runs-on: ubuntu-latest
     if: inputs.mode != 'red-team'
 
@@ -116,7 +147,7 @@ jobs:
         env:
           API_URL: ${{ inputs.api_url }}
           MODE: ${{ inputs.mode }}
-          EVAL_MODE: ${{ inputs.eval_mode }}
+          EVAL_MODE: ${{ needs.resolve-mode.outputs.mode }}
           RUN_NAME: ${{ inputs.run_name }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -176,6 +207,7 @@ jobs:
 
   red-team-evaluation:
     name: Red Team Evaluation
+    needs: resolve-mode
     runs-on: ubuntu-latest
     if: inputs.mode == 'red-team' || inputs.mode == 'all' || inputs.mode == 'full'
 
@@ -200,7 +232,7 @@ jobs:
         env:
           API_URL: ${{ inputs.api_url }}
           MODE: ${{ inputs.mode }}
-          EVAL_MODE: ${{ inputs.eval_mode }}
+          EVAL_MODE: ${{ needs.resolve-mode.outputs.mode }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}

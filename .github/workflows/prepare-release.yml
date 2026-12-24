@@ -13,11 +13,12 @@ on:
         default: ''
         type: string
       eval_mode:
-        description: '評估強制的 orchestrator（default = 依 preview 設定）'
+        description: '評估強制的 orchestrator（production = 跟 production 的 ai_mode；default = 依 preview 自己的設定）'
         required: false
-        default: 'default'
+        default: 'production'
         type: choice
         options:
+          - production
           - default
           - pipeline
           - agent
@@ -157,6 +158,8 @@ jobs:
       GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
       GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
       GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   report:
     name: Comment gate result on PR
