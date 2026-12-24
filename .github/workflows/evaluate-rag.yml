@@ -1,5 +1,5 @@
 name: RAG Evaluation
-# 發布閘門（prepare-release）以 run_name = 版本號呼叫，執行標題帶上版本方便查找
+# 手動評測可指定 run_name，執行標題帶上版本方便查找
 run-name: ${{ inputs.run_name && format('RAG Evaluation {0}', inputs.run_name) || 'RAG Evaluation' }}
 
 on:
@@ -43,10 +43,6 @@ on:
 
   workflow_call:
     inputs:
-      preview_release:
-        description: '僅供 develop 的 Prepare Release 使用 Preview Service Bindings'
-        type: boolean
-        default: false
       api_url:
         description: 'API base URL'
         required: true
@@ -72,11 +68,6 @@ on:
         default: ''
         type: string
     secrets:
-      # 由 preview-release job 的 Preview environment 提供，呼叫者無須傳入
-      PREVIEW_EVAL_EMAIL:
-        required: false
-      PREVIEW_EVAL_PASSWORD:
-        required: false
       # 建議用 EVAL_EMAIL／EVAL_PASSWORD 在執行時登入（access token 只有 15 分鐘）；EVAL_JWT_TOKEN 只當備援
       EVAL_JWT_TOKEN:
         required: false
@@ -111,16 +102,6 @@ jobs:
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
-      - name: Validate release target
-        if: inputs.preview_release
-        env:
-          TARGET: ${{ inputs.api_url }}
-          MODE: ${{ inputs.mode }}
-        run: |
-          if [[ "$GITHUB_REF" != refs/heads/develop || "$TARGET" != https://api-preview.nobodyclimb.cc || "$MODE" != full ]]; then
-            echo "::error::發布評測僅允許 develop 對 Preview 執行完整題庫"
-            exit 1
-          fi
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -143,7 +124,7 @@ jobs:
     name: Golden Test Evaluation
     needs: resolve-mode
     runs-on: ubuntu-latest
-    if: ${{ !inputs.preview_release && inputs.mode != 'red-team' }}
+    if: inputs.mode != 'red-team'
 
     steps:
       - name: Checkout
@@ -180,31 +161,10 @@ jobs:
           LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
           LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
 
-      - &compare
-        name: Compare with previous release
+      - name: Compare with previous release
         id: compare
         if: inputs.compare_with != ''
-        run: |
-          prev="$COMPARE_WITH"
-          if [ "$prev" == "auto" ]; then
-            prev=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
-          fi
-          args=(--current golden-report.json --summary compare-summary.md --wait-scores 300)
-          if [ -n "$prev" ] && gh release download "$prev" --repo "$GITHUB_REPOSITORY" \
-              --pattern golden-report.json --output previous-report.json 2>/dev/null; then
-            args+=(--previous previous-report.json)
-          else
-            echo "::notice::找不到上一版（${prev:-無}）的 golden-report.json，只記錄這次結果"
-          fi
-          if [ -n "$prev" ] && [ -n "$RUN_NAME" ]; then
-            args+=(--previous-run "$prev" --current-run "$RUN_NAME")
-          fi
-          set +e
-          node scripts/release/compare-eval.mjs "${args[@]}"
-          code=$?
-          set -e
-          cat compare-summary.md >> "$GITHUB_STEP_SUMMARY"
-          exit $code
+        run: bash scripts/release/compare-release.sh
         env:
           GH_TOKEN: ${{ github.token }}
           COMPARE_WITH: ${{ inputs.compare_with }}
@@ -213,12 +173,10 @@ jobs:
           LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
           LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
 
-      - &golden_report
-        name: Upload golden report
+      - name: Upload golden report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          # 發布閘門的報告以版本命名，Release workflow 會找它附到 GitHub Release
           name: golden-evaluation-report${{ inputs.run_name && format('-{0}', inputs.run_name) || '' }}
           path: |
             golden-report.json
@@ -230,7 +188,7 @@ jobs:
     name: Red Team Evaluation
     needs: resolve-mode
     runs-on: ubuntu-latest
-    if: ${{ !inputs.preview_release && (inputs.mode == 'red-team' || inputs.mode == 'all' || inputs.mode == 'full') }}
+    if: inputs.mode == 'red-team' || inputs.mode == 'all' || inputs.mode == 'full'
 
     steps:
       - name: Checkout
@@ -261,65 +219,10 @@ jobs:
           EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
           NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
 
-      - &red_report
-        name: Upload red team report
+      - name: Upload red team report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: redteam-evaluation-report
           path: report-redteam.json
           retention-days: 30
-
-  preview-release:
-    name: Full Preview evaluation via Service Bindings
-    needs: resolve-mode
-    if: inputs.preview_release && github.ref == 'refs/heads/develop'
-    runs-on: ubuntu-latest
-    environment: Preview
-    permissions:
-      contents: read
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        id: install
-      - name: Run full Golden evaluation
-        run: bash scripts/release/run-rag-eval.sh golden
-        env:
-          API_URL: https://api-preview.nobodyclimb.cc
-          MODE: full
-          EVAL_MODE: ${{ needs.resolve-mode.outputs.mode }}
-          RUN_NAME: ${{ inputs.run_name }}
-          PREVIEW_BINDINGS: '1'
-          PREVIEW_RELEASE_GATE: '1'
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          EVAL_EMAIL: ${{ secrets.PREVIEW_EVAL_EMAIL }}
-          EVAL_PASSWORD: ${{ secrets.PREVIEW_EVAL_PASSWORD }}
-          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
-          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
-          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
-      - *compare
-      - *golden_report
-      # 共用專用帳號，依序執行。Golden 或版本比較失敗時仍收集紅隊結果。
-      - name: Run full red-team evaluation
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bash scripts/release/run-rag-eval.sh red-team
-        env:
-          API_URL: https://api-preview.nobodyclimb.cc
-          MODE: full
-          EVAL_MODE: ${{ needs.resolve-mode.outputs.mode }}
-          PREVIEW_BINDINGS: '1'
-          PREVIEW_RELEASE_GATE: '1'
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          EVAL_EMAIL: ${{ secrets.PREVIEW_EVAL_EMAIL }}
-          EVAL_PASSWORD: ${{ secrets.PREVIEW_EVAL_PASSWORD }}
-      - *red_report
