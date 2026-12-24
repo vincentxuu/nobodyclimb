@@ -1,3 +1,4 @@
+import type { GoalDraftCard } from '@nobodyclimb/schemas'
 import type {
   AIChatHistoryMessage,
   AIErrorCode,
@@ -34,6 +35,8 @@ export interface ChatMessageData {
   /** stopped = 使用者中斷；error = 生成失敗。content 只放模型實際產生的文字 */
   status?: 'stopped' | 'error'
   error?: ChatMessageError
+  /** 目標變更草稿卡（SSE draft 事件）。票證只在記憶體中傳遞，不存入聊天歷史 */
+  drafts?: GoalDraftCard[]
 }
 
 type ChatErrorTranslator = (

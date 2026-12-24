@@ -5,6 +5,7 @@
  * 以 `:` 開頭的行是 heartbeat comment，需忽略。
  * 對應 web：apps/web/src/lib/api/ai.ts 的 askAIStream
  */
+import { type GoalDraftCard, goalDraftCardSchema } from '@nobodyclimb/schemas'
 
 export interface AIStreamSource {
   id: string
@@ -53,12 +54,19 @@ export interface AIStreamErrorEvent {
   message?: string
 }
 
+// 目標變更草稿：同一則回答可能有多張，票證只留在使用者端，不寫入聊天歷史
+export interface AIStreamDraftEvent {
+  type: 'draft'
+  draft: GoalDraftCard
+}
+
 export type AIStreamEvent =
   | AIStreamTokenEvent
   | AIStreamTokenResetEvent
   | AIStreamProgressEvent
   | AIStreamDoneEvent
   | AIStreamErrorEvent
+  | AIStreamDraftEvent
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -123,6 +131,11 @@ export function parseSSELine(rawLine: string): AIStreamEvent | null {
         code: typeof payload.code === 'string' && payload.code ? payload.code : 'internal',
         message: typeof payload.message === 'string' ? payload.message : undefined,
       }
+    case 'draft': {
+      // 用共用契約驗證，不符契約的草稿直接忽略，不讓錯誤資料進到畫面
+      const parsed = goalDraftCardSchema.safeParse(payload.draft)
+      return parsed.success ? { type: 'draft', draft: parsed.data } : null
+    }
     default:
       return null
   }

@@ -101,10 +101,48 @@
       "recall_memory": "Recalling memory",
       "user_profile": "Reading climbing log",
       "manage_goals": "Checking goals",
+      "list_goals": "Listing goals",
+      "draft_goal_change": "Preparing a goal change",
       "recommend": "Generating recommendations",
       "suggest_training": "Analyzing training advice",
       "coaching_agent": "Coaching analysis",
       "recommend_agent": "Personalized recommendation"
+    },
+    "drafts": {
+      "action": {
+        "create": "Create goal",
+        "progress": "Update goal progress",
+        "achieve": "Mark goal achieved"
+      },
+      "goalTypes": {
+        "grade": "Grade goal",
+        "route": "Route goal",
+        "volume": "Volume goal",
+        "custom": "Custom goal"
+      },
+      "fields": {
+        "title": "Goal title",
+        "target": "Target",
+        "notes": "Notes",
+        "targetDate": "Target date",
+        "currentValue": "Current progress"
+      },
+      "achieveHint": "Confirming will mark this goal as achieved.",
+      "confirm": "Confirm",
+      "confirming": "Confirming…",
+      "discard": "Discard",
+      "undo": "Undo",
+      "undoing": "Undoing…",
+      "statusConfirmed": "Confirmed",
+      "statusDiscarded": "Discarded",
+      "statusUndone": "Undone",
+      "expired": "Expired",
+      "expiresAt": "Confirm before {time}",
+      "errors": {
+        "required": "Required fields cannot be empty",
+        "invalid": "Invalid content format, please check and try again",
+        "action": "Action failed, please try again later"
+      }
     },
     "suggestionPool": [
       "I climbed Ultimate Right and Sky Blue Everyday, recommend my next Guanziling route",

@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { SkillResolver } from '../skills/resolver'
+
+async function resolver() {
+  const skills = new SkillResolver()
+  const results = [
+    {
+      slug: 'profile',
+      description: '當使用者問我的、完攀時觸發。需登入。',
+      allowedToolsJson: '["user_profile"]',
+    },
+    {
+      slug: 'goals',
+      description: '當使用者說目標、挑戰、進度時觸發。需登入。',
+      allowedToolsJson: '["manage_goals"]',
+    },
+    {
+      slug: 'coaching',
+      description: '當使用者說訓練、練習時觸發。需登入。',
+      allowedToolsJson: '["coaching_agent"]',
+    },
+  ]
+  await skills.load({
+    prepare: () => ({ all: async () => ({ results }) }),
+  } as unknown as D1Database)
+  return skills
+}
+
+describe('攀岩目標路由', () => {
+  it.each([
+    '我希望明年三月前可以完攀 5.12a',
+    '我的目標是每週練習兩次',
+  ])('載入目標工具且不直接轉派：%s', async (query) => {
+    const skills = await resolver()
+    expect(skills.getRequiredTools(skills.resolve(query, true))).toContain('manage_goals')
+    expect(skills.findDirectRoute(query, true)).toBeNull()
+    expect(skills.resolve(query, false)).toEqual([])
+  })
+  it('查詢完攀紀錄不額外載入目標工具', async () => {
+    const skills = await resolver()
+    expect(skills.getRequiredTools(skills.resolve('我的完攀紀錄', true))).toEqual(['user_profile'])
+  })
+})

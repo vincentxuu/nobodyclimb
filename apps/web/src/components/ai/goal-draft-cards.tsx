@@ -1,0 +1,453 @@
+'use client'
+
+import type { GoalDraft, GoalDraftCard } from '@nobodyclimb/schemas'
+import { goalDraftSchema } from '@nobodyclimb/schemas'
+import { useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, Loader2, Plus, RefreshCcw, TrendingUp, Trophy, XCircle } from 'lucide-react'
+import { useLocale, useTranslations } from 'next-intl'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  confirmGoalDraft,
+  discardGoalDraft,
+  extractApiErrorMessage,
+  undoGoalDraft,
+} from '@/lib/api/ai'
+import { cn } from '@/lib/utils'
+
+// 目標變更草稿卡：
+// 1. 依 action 顯示標題與目標；建立 / 更新進度的欄位可編輯後再確認
+// 2. 確認（POST /goals/drafts/:id/confirm）成功後可復原（/undo）
+// 3. 放棄（/discard）、過期、錯誤提示；按鈕防重複送出
+// 票證（approval_token / undo_token）只在記憶體與 API 間傳遞，不 log、不進聊天歷史
+
+type DraftUiStatus = 'idle' | 'confirmed' | 'discarded' | 'undone'
+type PendingAction = 'confirm' | 'discard' | 'undo' | null
+
+const GOAL_TYPES = ['grade', 'route', 'volume', 'custom'] as const
+type GoalType = (typeof GOAL_TYPES)[number]
+
+function isGoalType(value: string): value is GoalType {
+  return (GOAL_TYPES as readonly string[]).includes(value)
+}
+
+function isExpired(expiresAt: string): boolean {
+  const time = Date.parse(expiresAt)
+  return Number.isFinite(time) && time <= Date.now()
+}
+
+interface GoalDraftCardsProps {
+  drafts: GoalDraftCard[]
+  className?: string
+}
+
+export function GoalDraftCards({ drafts, className }: GoalDraftCardsProps) {
+  if (drafts.length === 0) return null
+  return (
+    <div className={cn('not-prose space-y-2', className)}>
+      {drafts.map((draft) => (
+        <GoalDraftCardItem key={draft.id} card={draft} />
+      ))}
+    </div>
+  )
+}
+
+// 浮動視窗收合會卸載卡片；狀態只跟著當前訊息物件存活，不能寫進聊天歷史。
+interface DraftState {
+  status: DraftUiStatus
+  pending: PendingAction
+  error: string | null
+  payload: GoalDraft
+  undoToken?: string
+}
+
+function createCardStore(payload: GoalDraft) {
+  let state: DraftState = { status: 'idle', pending: null, error: null, payload }
+  const listeners = new Set<() => void>()
+  return {
+    read: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    update(patch: Partial<DraftState>) {
+      state = { ...state, ...patch }
+      for (const notify of listeners) notify()
+    },
+  }
+}
+
+const cardStores = new WeakMap<GoalDraftCard, ReturnType<typeof createCardStore>>()
+
+function getCardStore(card: GoalDraftCard) {
+  const current = cardStores.get(card)
+  if (current) return current
+  const store = createCardStore(card.payload)
+  cardStores.set(card, store)
+  return store
+}
+
+function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
+  const t = useTranslations('Chat')
+  const locale = useLocale()
+  const queryClient = useQueryClient()
+  const store = getCardStore(card)
+  const { status, pending, error, payload } = useSyncExternalStore(
+    store.subscribe,
+    store.read,
+    store.read
+  )
+  const setPayload = useCallback((payload: GoalDraft) => store.update({ payload }), [store])
+
+  // 過期狀態：先算一次，再於到期時翻轉
+  const [expired, setExpired] = useState(() => isExpired(card.expires_at))
+  useEffect(() => {
+    if (expired) return
+    const time = Date.parse(card.expires_at)
+    if (!Number.isFinite(time)) return
+    const delay = Math.max(time - Date.now(), 0)
+    const timer = setTimeout(() => setExpired(true), delay)
+    return () => clearTimeout(timer)
+  }, [card.expires_at, expired])
+
+  const busy = pending !== null
+  const canEdit = status === 'idle' && !expired && !busy
+
+  const runAction = useCallback(
+    async (action: Exclude<PendingAction, null>, run: () => Promise<void>) => {
+      if (store.read().pending) return
+      store.update({ pending: action, error: null })
+      try {
+        await run()
+        if (action !== 'discard') {
+          void queryClient.invalidateQueries({ queryKey: ['goals'] })
+          void queryClient.invalidateQueries({ queryKey: ['coaching-analysis'] })
+        }
+      } catch (err) {
+        store.update({ error: extractApiErrorMessage(err) ?? t('drafts.errors.action') })
+      } finally {
+        store.update({ pending: null })
+      }
+    },
+    [store, queryClient, t]
+  )
+
+  const handleConfirm = useCallback(() => {
+    if (!canEdit) return
+    // 清掉字串欄位的首尾空白；空字串轉為 undefined（optional 欄位）
+    const cleaned = cleanPayload(payload)
+    setPayload(cleaned)
+    // 欄位檢查：必填留空直接提示，不送請求
+    if (!payloadIsValid(cleaned)) {
+      store.update({ error: t('drafts.errors.required') })
+      return
+    }
+    // 共用契約最終把關（日期格式等）
+    if (!goalDraftSchema.safeParse(cleaned).success) {
+      store.update({ error: t('drafts.errors.invalid') })
+      return
+    }
+    void runAction('confirm', async () => {
+      const confirmation = await confirmGoalDraft(card.id, {
+        approval_token: card.approval_token,
+        payload: cleaned,
+      })
+      store.update({ status: 'confirmed', undoToken: confirmation.undo_token })
+    })
+  }, [canEdit, card.id, card.approval_token, payload, runAction, t, store, setPayload])
+
+  const handleDiscard = useCallback(() => {
+    if (!canEdit) return
+    void runAction('discard', async () => {
+      await discardGoalDraft(card.id, card.approval_token)
+      store.update({ status: 'discarded' })
+    })
+  }, [canEdit, card.id, card.approval_token, runAction, store])
+
+  const handleUndo = useCallback(() => {
+    if (status !== 'confirmed' || busy) return
+    const token = store.read().undoToken
+    if (!token) return
+    void runAction('undo', async () => {
+      await undoGoalDraft(card.id, token)
+      store.update({ status: 'undone', undoToken: undefined })
+    })
+  }, [busy, card.id, runAction, status, store])
+
+  const actionLabel = t(`drafts.action.${card.payload.action}`)
+
+  return (
+    <div className="rounded-xl border border-border bg-card text-foreground shadow-sm">
+      {/* 標題列：動作 + 目標名稱 + 過期時間 */}
+      <div className="flex min-w-0 items-start gap-2 border-b border-border px-3 py-2.5">
+        <span
+          className={cn(
+            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
+            card.payload.action === 'create' && 'bg-primary/10 text-primary',
+            card.payload.action === 'progress' && 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
+            card.payload.action === 'achieve' &&
+              'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400'
+          )}
+          aria-hidden="true"
+        >
+          {card.payload.action === 'create' && <Plus className="h-4 w-4" />}
+          {card.payload.action === 'progress' && <TrendingUp className="h-4 w-4" />}
+          {card.payload.action === 'achieve' && <Trophy className="h-4 w-4" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold leading-tight">{actionLabel}</p>
+          {card.payload.action !== 'create' && card.goal_title && (
+            <p className="truncate text-xs text-muted-foreground">{card.goal_title}</p>
+          )}
+        </div>
+        {status === 'idle' && !expired && (
+          <ExpiryHint expiresAt={card.expires_at} locale={locale} />
+        )}
+      </div>
+
+      {/* 內容：可編輯欄位或摘要（payload 為本地可編輯副本，確認後唯讀顯示使用者送出的版本） */}
+      <div className="space-y-2.5 px-3 py-2.5">
+        {card.payload.action === 'create' && payload.action === 'create' && (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <select
+                disabled={!canEdit}
+                aria-label={t('drafts.action.create')}
+                className="max-w-full rounded-md bg-muted px-2 py-1 text-foreground"
+                value={payload.goal_type}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (isGoalType(value)) setPayload({ ...payload, goal_type: value })
+                }}
+              >
+                {GOAL_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {t(`drafts.goalTypes.${type}`)}
+                  </option>
+                ))}
+              </select>
+              {!canEdit && payload.target_date && (
+                <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                  {payload.target_date}
+                </span>
+              )}
+            </div>
+            <DraftField
+              label={t('drafts.fields.title')}
+              value={payload.title}
+              onChange={canEdit ? (v) => setPayload({ ...payload, title: v }) : undefined}
+              disabled={!canEdit}
+            />
+            <DraftField
+              label={t('drafts.fields.target')}
+              value={payload.target}
+              onChange={canEdit ? (v) => setPayload({ ...payload, target: v }) : undefined}
+              disabled={!canEdit}
+            />
+            {(canEdit || payload.notes) && (
+              <DraftField
+                label={t('drafts.fields.notes')}
+                value={payload.notes ?? ''}
+                onChange={
+                  canEdit ? (v) => setPayload({ ...payload, notes: v || undefined }) : undefined
+                }
+                disabled={!canEdit}
+                multiline
+              />
+            )}
+            {canEdit && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="shrink-0">{t('drafts.fields.targetDate')}</span>
+                <input
+                  type="date"
+                  value={payload.target_date ?? ''}
+                  onChange={(e) =>
+                    setPayload({ ...payload, target_date: e.target.value || undefined })
+                  }
+                  className="min-w-0 flex-1 dark:[color-scheme:dark] rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:ring-1 focus:ring-ring"
+                />
+              </label>
+            )}
+          </>
+        )}
+
+        {card.payload.action === 'progress' && payload.action === 'progress' && (
+          <DraftField
+            label={t('drafts.fields.currentValue')}
+            value={payload.current_value}
+            onChange={canEdit ? (v) => setPayload({ ...payload, current_value: v }) : undefined}
+            disabled={!canEdit}
+          />
+        )}
+
+        {card.payload.action === 'achieve' && (
+          <p className="text-xs text-muted-foreground">{t('drafts.achieveHint')}</p>
+        )}
+      </div>
+
+      {/* 操作列 */}
+      <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
+        {status === 'idle' && !expired && (
+          <>
+            <button
+              type="button"
+              onClick={handleConfirm}
+              disabled={busy}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+            >
+              {pending === 'confirm' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {pending === 'confirm' ? t('drafts.confirming') : t('drafts.confirm')}
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscard}
+              disabled={busy}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+            >
+              {pending === 'discard' && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              )}
+              {t('drafts.discard')}
+            </button>
+          </>
+        )}
+
+        {status === 'confirmed' && (
+          <>
+            <StatusBadge
+              icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+              label={t('drafts.statusConfirmed')}
+            />
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={busy}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+            >
+              {pending === 'undo' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {pending === 'undo' ? t('drafts.undoing') : t('drafts.undo')}
+            </button>
+          </>
+        )}
+
+        {status === 'discarded' && (
+          <StatusBadge
+            icon={<XCircle className="h-3.5 w-3.5" />}
+            label={t('drafts.statusDiscarded')}
+          />
+        )}
+        {status === 'undone' && (
+          <StatusBadge
+            icon={<RefreshCcw className="h-3.5 w-3.5" />}
+            label={t('drafts.statusUndone')}
+          />
+        )}
+        {expired && status === 'idle' && (
+          <StatusBadge icon={<XCircle className="h-3.5 w-3.5" />} label={t('drafts.expired')} />
+        )}
+      </div>
+
+      {error && (
+        <p role="alert" className="px-3 pb-3 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function StatusBadge({ icon, label }: { icon: React.ReactNode; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+      {icon}
+      {label}
+    </span>
+  )
+}
+
+// 有效期限提示（locale 時間格式）；票證不顯示
+function ExpiryHint({ expiresAt, locale }: { expiresAt: string; locale: string }) {
+  const t = useTranslations('Chat')
+  const time = Date.parse(expiresAt)
+  if (!Number.isFinite(time)) return null
+  const formatted = new Intl.DateTimeFormat(locale, {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(time)
+  return (
+    <span className="max-w-[50%] text-right text-[11px] text-muted-foreground">
+      {t('drafts.expiresAt', { time: formatted })}
+    </span>
+  )
+}
+
+function DraftField({
+  label,
+  value,
+  onChange,
+  disabled,
+  multiline = false,
+}: {
+  label: string
+  value: string
+  onChange?: (value: string) => void
+  disabled?: boolean
+  multiline?: boolean
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      {multiline ? (
+        <textarea
+          value={value}
+          onChange={(e) => onChange?.(e.target.value)}
+          disabled={disabled}
+          rows={2}
+          className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-70"
+        />
+      ) : (
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange?.(e.target.value)}
+          disabled={disabled}
+          className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-70"
+        />
+      )}
+    </label>
+  )
+}
+
+// 字串欄位 trim；optional 欄位空字串轉 undefined
+function cleanPayload(payload: GoalDraft): GoalDraft {
+  if (payload.action === 'create') {
+    return {
+      ...payload,
+      title: payload.title.trim(),
+      target: payload.target.trim(),
+      ...(payload.notes !== undefined ? { notes: payload.notes.trim() || undefined } : {}),
+    }
+  }
+  if (payload.action === 'progress') {
+    return { ...payload, current_value: payload.current_value.trim() }
+  }
+  return payload
+}
+
+// 必填欄位檢查（zod 的錯誤訊息來自共用契約、非使用者語系，這裡先自行擋下必填）
+function payloadIsValid(payload: GoalDraft): boolean {
+  if (payload.action === 'create') return payload.title !== '' && payload.target !== ''
+  if (payload.action === 'progress') return payload.current_value !== ''
+  return true
+}

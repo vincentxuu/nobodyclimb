@@ -37,6 +37,15 @@ export function upsertToolProgress(
   return next
 }
 
+// 目標變更草稿卡以 draft id 併入：同一 id 重推時以最新版本取代（保留首次出現順序）
+export function upsertGoalDraft<T extends { id: string }>(list: T[] | undefined, draft: T): T[] {
+  const next = [...(list ?? [])]
+  const idx = next.findIndex((d) => d.id === draft.id)
+  if (idx >= 0) next[idx] = draft
+  else next.push(draft)
+  return next
+}
+
 // 從 input 取出一句摘要顯示在工具列（仿 Claude「Web search  今日新聞…」）
 const SUMMARY_KEYS = [
   'query',

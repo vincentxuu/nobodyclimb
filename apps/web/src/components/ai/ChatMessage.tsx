@@ -4,6 +4,7 @@ import { Check, Copy, Loader2, RefreshCw, ThumbsDown, ThumbsUp } from 'lucide-re
 import dynamic from 'next/dynamic'
 import { useTranslations } from 'next-intl'
 import { memo, useState } from 'react'
+import { GoalDraftCards } from '@/components/ai/goal-draft-cards'
 import { ToolActivity } from '@/components/ai-elements/tool-activity'
 import { useSubmitFeedback } from '@/lib/api/ai'
 import type { ChatMessageData } from '@/lib/chat/messages'
@@ -43,6 +44,7 @@ export const ChatMessage = memo(function ChatMessage({
   )
   const isUser = message.role === 'user'
   const hasToolProgress = !!message.toolProgress && message.toolProgress.length > 0
+  const hasDrafts = !!message.drafts && message.drafts.length > 0
   // 工具執行中由 ToolActivity 的摺疊列負責 loading；其餘等待時間顯示狀態文字：
   // 尚未呼叫工具 → 思考中；工具都完成、答案還沒出來 → 正在整理回答（agent 在此階段一次回傳整段答案，沒有 token）
   const isToolRunning = !!message.toolProgress?.some((p) => p.status === 'executing')
@@ -59,6 +61,7 @@ export const ChatMessage = memo(function ChatMessage({
     !message.content &&
     !message.isStreaming &&
     !hasToolProgress &&
+    !hasDrafts &&
     !errorText &&
     !isStopped
   )
@@ -133,6 +136,9 @@ export const ChatMessage = memo(function ChatMessage({
           <p className="pl-1 text-xs text-muted-foreground">{errorText}</p>
         )}
         {isStopped && <p className="pl-1 text-xs text-muted-foreground">{t('stopped')}</p>}
+
+        {/* 目標變更草稿卡（僅助理訊息；票證只在記憶體，不進聊天歷史） */}
+        {!isUser && hasDrafts && <GoalDraftCards drafts={message.drafts ?? []} />}
 
         {/* 來源卡片（僅助理訊息） */}
         {!isUser && sources && sources.length > 0 && (

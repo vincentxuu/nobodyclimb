@@ -99,6 +99,10 @@ export interface ToolResult {
 }
 
 export interface ToolContext {
+  /** 只送往當前使用者的獨立 SSE 事件，不進入模型或追蹤紀錄。 */
+  onDraft?: (draft: import('@nobodyclimb/schemas').GoalDraftCard) => Promise<void>
+  /** 這次請求的草稿操作序列（client_request_id＋第幾張草稿），重送時產生相同 operation_id */
+  draftOperations?: { prefix: string; next: number }
   env: Env
   userId: string | null
   locale: string

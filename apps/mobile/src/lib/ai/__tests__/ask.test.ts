@@ -201,3 +201,37 @@ describe('askAI fallback 範圍', () => {
     expect(mockPost).not.toHaveBeenCalled()
   })
 })
+
+it('串流草稿依 ID 去重，忽略無效資料，且票證不進入答案', async () => {
+  const draft = {
+    id: 'd',
+    module: 'goals',
+    operation_id: 'd',
+    expires_at: '2030-03-04T00:00:00.000Z',
+    approval_token: 'private',
+    payload: { action: 'achieve', goal_id: 'g' },
+  }
+  const events = [
+    draft,
+    draft,
+    { ...draft, id: 'd2' },
+    { ...draft, id: 'd3', approval_token: null },
+  ]
+  useExpoFetch(
+    jest
+      .fn()
+      .mockResolvedValue(
+        createStreamResponse([
+          ...events.map(
+            (item) => 'data: ' + JSON.stringify({ type: 'draft', draft: item }) + '\n\n'
+          ),
+          'data: {"type":"done","answer":"待確認"}\n\n',
+        ])
+      )
+  )
+  const onDraft = jest.fn()
+  const result = await askAI(REQUEST, { ...handlers(), onDraft }, new AbortController().signal)
+  expect(result.answer).toBe('待確認')
+  expect(result.drafts).toEqual([draft, { ...draft, id: 'd2' }])
+  expect(onDraft).toHaveBeenCalledTimes(3)
+})

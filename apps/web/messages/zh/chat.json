@@ -101,10 +101,48 @@
       "recall_memory": "回想記憶",
       "user_profile": "讀取攀登紀錄",
       "manage_goals": "查詢目標",
+      "list_goals": "查詢目標清單",
+      "draft_goal_change": "準備目標變更",
       "recommend": "產生推薦",
       "suggest_training": "分析訓練建議",
       "coaching_agent": "教練分析",
       "recommend_agent": "個人化推薦"
+    },
+    "drafts": {
+      "action": {
+        "create": "建立目標",
+        "progress": "更新目標進度",
+        "achieve": "標記目標達成"
+      },
+      "goalTypes": {
+        "grade": "難度目標",
+        "route": "路線目標",
+        "volume": "爬數目標",
+        "custom": "自訂目標"
+      },
+      "fields": {
+        "title": "目標名稱",
+        "target": "目標",
+        "notes": "筆記",
+        "targetDate": "目標日期",
+        "currentValue": "目前進度"
+      },
+      "achieveHint": "確認後將把這個目標標記為已達成。",
+      "confirm": "確認",
+      "confirming": "確認中…",
+      "discard": "放棄",
+      "undo": "復原",
+      "undoing": "復原中…",
+      "statusConfirmed": "已確認",
+      "statusDiscarded": "已放棄",
+      "statusUndone": "已復原",
+      "expired": "已過期",
+      "expiresAt": "請於 {time} 前確認",
+      "errors": {
+        "required": "必填欄位不能空白",
+        "invalid": "內容格式不正確，請檢查後再試",
+        "action": "操作失敗，請稍後再試"
+      }
     },
     "suggestionPool": [
       "我爬了終極右和天天天藍，推薦我下一條關子嶺路線",

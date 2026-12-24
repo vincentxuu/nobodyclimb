@@ -30,7 +30,7 @@ import {
 } from '@/lib/chat/messages'
 import { normalizeSuggestions } from '@/lib/chat/suggestions'
 import { DRAIN_INTERVAL_MS, getDrainBatchSize } from '@/lib/chat/token-queue'
-import { upsertToolProgress } from '@/lib/chat/tool-progress'
+import { upsertGoalDraft, upsertToolProgress } from '@/lib/chat/tool-progress'
 import { useAuthStore } from '@/store/authStore'
 
 const ENABLE_STREAMING = process.env.NEXT_PUBLIC_ENABLE_AI_STREAMING === 'true'
@@ -49,6 +49,7 @@ interface UseChatSessionOptions {
 }
 
 interface AnswerResult {
+  drafts?: ChatMessageData['drafts']
   answer?: string
   sources: AISource[]
   queryId: string
@@ -76,7 +77,8 @@ export function useChatSession({
   initialSessionId = null,
   startFresh = false,
 }: UseChatSessionOptions) {
-  const isAuthenticated = useAuthStore((s) => s.user) !== null
+  const userId = useAuthStore((s) => s.user?.id)
+  const isAuthenticated = userId != null
 
   const [messages, setMessages] = useState<ChatMessageData[]>([])
   // 追問與回答同生共滅；歷史切換、重整、重新生成均依最後一則訊息決定。
@@ -266,6 +268,7 @@ export function useChatSession({
           // 用後端後處理版本（guard、已注入路線 / 影片連結、剝離 SUGGESTIONS）替換串流累積文字；
           // agent loop 內產生的答案可能不經過 token 事件，只在這裡送達
           ...(result.answer ? { content: result.answer } : {}),
+          ...(result.drafts ? { drafts: result.drafts } : {}),
           sources: result.sources,
           queryId: result.queryId,
           suggestedQuestions: result.suggestedQuestions,
@@ -280,6 +283,7 @@ export function useChatSession({
           if (data.quota) setQuota(data.quota)
           finalize({
             answer: data.answer,
+            drafts: data.drafts,
             sources: data.sources,
             queryId: data.query_id,
             suggestedQuestions: data.suggested_questions ?? [],
@@ -349,6 +353,11 @@ export function useChatSession({
           // 已推送的文字作廢（例如呼叫工具前的前導句）：丟掉佇列並清空內容，工具過程與串流狀態不動
           flushTokenQueue(null)
           patchMessage(assistantId, (m) => ({ ...m, content: '' }))
+        },
+        // 目標變更草稿卡（同一回答可能有多張）；票證只在記憶體傳遞，不 log、不進聊天歷史
+        (draft) => {
+          if (isStale()) return
+          patchMessage(assistantId, (m) => ({ ...m, drafts: upsertGoalDraft(m.drafts, draft) }))
         }
       )
     },
@@ -485,17 +494,17 @@ export function useChatSession({
     })
   }, [enabled, isAuthenticated, initialSessionId, startFresh, updateSessionId])
 
-  // 登出：清掉上一位使用者的對話
-  const wasAuthenticatedRef = useRef(isAuthenticated)
+  // 登出或直接切換帳號都要清掉前一個帳號的訊息與票證。
+  const previousUser = useRef(userId)
   useEffect(() => {
-    const wasAuthenticated = wasAuthenticatedRef.current
-    wasAuthenticatedRef.current = isAuthenticated
-    if (!wasAuthenticated || isAuthenticated) return
+    const previous = previousUser.current
+    previousUser.current = userId
+    if (previous == null || previous === userId) return
     resetConversation()
     userResetRef.current = false
     setSessions([])
     setQuota(null)
-  }, [isAuthenticated, resetConversation])
+  }, [userId, resetConversation])
 
   // 卸載：只停掉畫面更新，不中止請求，讓後端把這一輪跑完並寫入 session
   useEffect(() => {
@@ -511,7 +520,7 @@ export function useChatSession({
   const canRegenerate = !isBusy && getRegenerateTarget(messages) !== null
 
   return {
-    messages,
+    messages: previousUser.current === userId ? messages : [],
     suggestedQuestions,
     sessionId,
     canRegenerate,

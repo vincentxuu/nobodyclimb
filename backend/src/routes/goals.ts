@@ -3,8 +3,12 @@ import { describeRoute } from 'hono-openapi'
 import { authMiddleware } from '../middleware/auth'
 import { GoalService } from '../services/domain/goals'
 import type { Env } from '../types'
+import { goalDraftRoutes } from './goal-drafts'
 
 export const goalsRoutes = new Hono<{ Bindings: Env }>()
+
+// 目標草稿的確認、捨棄、復原由目標模組負責（PRD §5.1，不走通用 AI 草稿端點）
+goalsRoutes.route('/drafts', goalDraftRoutes)
 
 goalsRoutes.get(
   '/',

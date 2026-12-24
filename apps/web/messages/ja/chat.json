@@ -101,10 +101,48 @@
       "recall_memory": "記憶の呼び出し",
       "user_profile": "登攀記録の読み込み",
       "manage_goals": "目標の確認",
+      "list_goals": "目標一覧の取得",
+      "draft_goal_change": "目標変更の準備",
       "recommend": "おすすめの生成",
       "suggest_training": "トレーニング提案の分析",
       "coaching_agent": "コーチング分析",
       "recommend_agent": "パーソナライズ推薦"
+    },
+    "drafts": {
+      "action": {
+        "create": "目標を作成",
+        "progress": "目標の進捗を更新",
+        "achieve": "目標の達成を記録"
+      },
+      "goalTypes": {
+        "grade": "グレード目標",
+        "route": "ルート目標",
+        "volume": "登頂数目標",
+        "custom": "カスタム目標"
+      },
+      "fields": {
+        "title": "目標名",
+        "target": "目標",
+        "notes": "メモ",
+        "targetDate": "達成期限",
+        "currentValue": "現在の進捗"
+      },
+      "achieveHint": "確認すると、この目標は達成済みとして記録されます。",
+      "confirm": "確認",
+      "confirming": "確認中…",
+      "discard": "破棄",
+      "undo": "元に戻す",
+      "undoing": "元に戻しています…",
+      "statusConfirmed": "確認済み",
+      "statusDiscarded": "破棄済み",
+      "statusUndone": "元に戻しました",
+      "expired": "期限切れ",
+      "expiresAt": "{time} までに確認してください",
+      "errors": {
+        "required": "必須項目は空欄にできません",
+        "invalid": "内容の形式が正しくありません。確認して再度お試しください",
+        "action": "操作に失敗しました。後ほどもう一度お試しください"
+      }
     },
     "suggestionPool": [
       "終極右と天天天藍を登りました。次の関子嶺のルートをおすすめして",

@@ -215,6 +215,9 @@ export interface RunAgentParams {
   waitUntilCtx?: { waitUntil(promise: Promise<unknown>): void }
   stream?: boolean
   onToken?: (token: string) => Promise<void>
+  onDraft?: ToolContext['onDraft']
+  /** 前端送出的 client_request_id，作為草稿 operation_id 前綴 */
+  draftOperationPrefix?: string
   onTokenReset?: () => Promise<void>
   onProgress?: (event: ProgressEvent) => Promise<void>
   signal?: AbortSignal
@@ -454,6 +457,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     isAuthenticated: !!userId,
     requiredTools: requiredToolNames,
   })
+  if (!params.onDraft) registry.removeTool('draft_goal_change')
   await registerMCPTools(env.DB, registry, env as unknown as Record<string, unknown>)
   const cache = new KVAgentCache(env.CACHE)
   const toolCtx: ToolContext = {
@@ -465,6 +469,10 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     tracker,
     cache,
     availableTools: registry.getToolNames(),
+    onDraft: params.onDraft,
+    draftOperations: params.draftOperationPrefix
+      ? { prefix: params.draftOperationPrefix, next: 0 }
+      : undefined,
   }
 
   // 3. Build personalized system prompt（工具說明動態生成，基於 skill bodies + ctx）

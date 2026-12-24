@@ -101,10 +101,48 @@
       "recall_memory": "回想记忆",
       "user_profile": "读取攀登纪录",
       "manage_goals": "查找目标",
+      "list_goals": "查找目标清单",
+      "draft_goal_change": "准备目标变更",
       "recommend": "产生推荐",
       "suggest_training": "分析训练建议",
       "coaching_agent": "教练分析",
       "recommend_agent": "个人化推荐"
+    },
+    "drafts": {
+      "action": {
+        "create": "创建目标",
+        "progress": "更新目标进度",
+        "achieve": "标记目标达成"
+      },
+      "goalTypes": {
+        "grade": "难度目标",
+        "route": "路线目标",
+        "volume": "爬数目标",
+        "custom": "自订目标"
+      },
+      "fields": {
+        "title": "目标名称",
+        "target": "目标",
+        "notes": "笔记",
+        "targetDate": "目标日期",
+        "currentValue": "目前进度"
+      },
+      "achieveHint": "确认后将把这个目标标记为已达成。",
+      "confirm": "确认",
+      "confirming": "确认中…",
+      "discard": "放弃",
+      "undo": "复原",
+      "undoing": "复原中…",
+      "statusConfirmed": "已确认",
+      "statusDiscarded": "已放弃",
+      "statusUndone": "已复原",
+      "expired": "已过期",
+      "expiresAt": "请于 {time} 前确认",
+      "errors": {
+        "required": "必填字段不能空白",
+        "invalid": "内容格式不正确，请检查后再试",
+        "action": "操作失败，请稍后再试"
+      }
     },
     "suggestionPool": [
       "我爬了终极右和天天天蓝，推荐我下一条关子岭路线",

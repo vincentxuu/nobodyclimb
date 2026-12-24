@@ -101,10 +101,48 @@
       "recall_memory": "기억 불러오기",
       "user_profile": "등반 기록 읽기",
       "manage_goals": "목표 조회",
+      "list_goals": "목표 목록 조회",
+      "draft_goal_change": "목표 변경 준비",
       "recommend": "추천 생성",
       "suggest_training": "훈련 조언 분석",
       "coaching_agent": "코칭 분석",
       "recommend_agent": "맞춤 추천"
+    },
+    "drafts": {
+      "action": {
+        "create": "목표 만들기",
+        "progress": "목표 진행 상황 업데이트",
+        "achieve": "목표 달성 기록"
+      },
+      "goalTypes": {
+        "grade": "등급 목표",
+        "route": "루트 목표",
+        "volume": "등반 횟수 목표",
+        "custom": "커스텀 목표"
+      },
+      "fields": {
+        "title": "목표 이름",
+        "target": "목표",
+        "notes": "메모",
+        "targetDate": "목표 날짜",
+        "currentValue": "현재 진행 상황"
+      },
+      "achieveHint": "확인하면 이 목표가 달성됨으로 기록됩니다.",
+      "confirm": "확인",
+      "confirming": "확인 중…",
+      "discard": "버리기",
+      "undo": "되돌리기",
+      "undoing": "되돌리는 중…",
+      "statusConfirmed": "확인됨",
+      "statusDiscarded": "버려짐",
+      "statusUndone": "되돌려짐",
+      "expired": "만료됨",
+      "expiresAt": "{time}까지 확인해 주세요",
+      "errors": {
+        "required": "필수 항목은 비워 둘 수 없습니다",
+        "invalid": "내용 형식이 올바르지 않습니다. 확인 후 다시 시도해 주세요",
+        "action": "작업에 실패했습니다. 잠시 후 다시 시도해 주세요"
+      }
     },
     "suggestionPool": [
       "Ultimate Right와 Sky Blue Everyday를 올랐어요. 다음에 갈 Guanziling 루트를 추천해 주세요",
