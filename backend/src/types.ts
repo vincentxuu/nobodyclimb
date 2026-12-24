@@ -175,6 +175,8 @@ export interface AIChatMessage {
 export type { AiLocale }
 
 export interface AIAskRequest {
+  session_id?: string
+  regenerate?: boolean
   query: string
   limit?: number // 搜尋結果數量，預設 5
   include_sources?: boolean // 是否回傳來源，預設 true

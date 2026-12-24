@@ -61,7 +61,7 @@ export interface SearchParams {
 /** 路線詳情由資料庫提供，未提供時仍可顯示舊版聊天訊息。 */
 export interface AiRouteDetails {
   grade?: string
-  route_type?: 'sport' | 'trad' | 'boulder' | 'mixed'
+  route_type?: 'sport' | 'trad' | 'boulder' | 'mixed' | 'toprope'
   crag_name?: string
   area_name?: string
   length?: string

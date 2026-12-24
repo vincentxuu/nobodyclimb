@@ -71,6 +71,15 @@ it('只移除吻合的資料，不消掉不同難度與比較文字', () => {
   expect(stripRepeatedDetails(' (5.12c) 另有 5.13a 的走法', details)).toBe('另有 5.13a 的走法')
 })
 
+it.each(['上方架繩', 'toprope'])('上方架繩摘要保留推薦理由並移除重複類型 %s', (label) => {
+  const route = { ...details, route_type: 'toprope' as const }
+  const reason = '想練指力可以參考這條路線。'
+  const body = stripRepeatedDetails(`（墾丁 · 5.12c · ${label} · 16m） ${reason}`, route)
+  const { container } = render(<RouteSummary grade={route.grade} kind={route.route_type} />)
+  expect(container.textContent).toBe('5.12c · 上方架繩')
+  expect(body).toBe(reason)
+})
+
 it('保留警示，沒有資料的欄位不補猜測值', () => {
   const { container } = render(<RouteSummary grade="5.12c" kind="sport" closure="closed" />)
   expect(container.textContent).toBe('已封閉，不可攀登5.12c · 運攀')
