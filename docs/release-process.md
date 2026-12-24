@@ -79,7 +79,7 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 由 Prepare Release 呼叫 `evaluate-rag.yml`：
 
 - 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 + 紅隊）。
-- 評估模式：預設 `eval_mode=production`。閘門先用 `CLOUDFLARE_API_TOKEN` 唯讀查 production D1 的 `ai_config.ai_mode`（`scripts/release/resolve-eval-mode.sh`），再以同一個 orchestrator（pipeline 或 agent）評估 preview。preview 的 `ai_mode` 可以和 production 不同（例如 preview 用 agent 做開發），閘門仍量 production 實際在跑的模式；讀不到 production 設定時閘門失敗，不會改量 preview 自己的模式。要量 preview 自己的設定，手動觸發時選 `default`。
+- 評估模式：預設 `eval_mode=production`。閘門先用 `CLOUDFLARE_API_TOKEN` 唯讀查 production D1 的 `ai_config.ai_mode`（`scripts/release/resolve-eval-mode.sh`），再以同一個 orchestrator（pipeline 或 agent）評估 preview。preview 的 `ai_mode` 可以和 production 不同（例如 preview 用 agent 做開發），閘門仍量 production 實際在跑的模式；讀不到 production 設定時閘門失敗，不會改量 preview 自己的模式。要量 preview 自己的設定，手動觸發時選 `default`。develop 部署 preview 後的 Preview Golden（`deploy-api.yml`）也用同一支腳本決定模式。
 - judge 分數：app 在每個 `/ai/ask` 請求上背景跑 judge，把 `judge.groundedness`（0–1）、`judge.quality`（1–4）、`judge.constraint_ok`（0/1）寫進 gatelane（有 shadow judge 時另有 `judge_shadow.*`）。`evaluate-rag.ts` 跑完後用回應的 `X-Trace-Id` 到 gatelane 讀回這些分數（最多等 180 秒，`--judge-wait` 可調），寫進報告的 `judge` 欄位：各分數平均、coverage（有 judge 分數的 trace 比例），並依分類與實際路徑分組。
   - 以前的 `--llm-judge` 把 judge prompt 送進 `/ai/ask`，但那是攀岩助理，只會回答 prompt 裡的攀岩問題、不會回 judge JSON，分數永遠是 null，閘門形同沒檢查；已移除。
 - gatelane dataset run 名稱 = 版本號（例如 `v2026.12.1`），dataset 為 `nobodyclimb-golden`。在 gatelane 資料集頁面可逐題比較兩個版本。

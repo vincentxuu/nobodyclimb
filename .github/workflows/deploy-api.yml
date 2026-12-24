@@ -264,12 +264,20 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # 跟 production 的 ai_mode 評估，和發布閘門一致（見 docs/release-process.md）
+      - name: Resolve eval mode from production
+        id: eval-mode
+        run: bash scripts/release/resolve-eval-mode.sh
+        env:
+          REQUESTED: production
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Run Golden with Preview credentials
         run: bash scripts/release/run-rag-eval.sh golden
         env:
           API_URL: https://api-preview.nobodyclimb.cc
           MODE: ci
-          EVAL_MODE: pipeline
+          EVAL_MODE: ${{ steps.eval-mode.outputs.mode }}
           PREVIEW_BINDINGS: '1'
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
