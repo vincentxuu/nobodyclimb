@@ -37,7 +37,7 @@ NobodyClimb is a rock climbing community platform using **pnpm workspaces + Turb
 ### Web Frontend (apps/web)
 - **Framework**: Next.js 15.5 (App Router), React 19
 - **Language**: TypeScript 5.9
-- **Styling**: TailwindCSS 3.4 + Tailwind Animate
+- **Styling**: TailwindCSS 4.3（CSS-first，globals.css 以 `@config` 沿用 tailwind.config.js；utilities 在 cascade layer 內）+ Tailwind Animate
 - **State Management**: Zustand 4.5 (global), TanStack Query 5.85 (server state)
 - **Forms**: React Hook Form 7.62 + Zod 3.25
 - **UI Components**: Radix UI primitives + custom components
