@@ -35,6 +35,7 @@ import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
 import type { ProgressEvent } from './agent/types'
 import {
+  ANSWER_CACHE_PREFIX,
   checkSemanticCache,
   flagResponse,
   hashQuery,
@@ -83,7 +84,9 @@ import {
   similarGradeRange,
 } from './core/nlp'
 import { executePlan, planQuery, synthesize } from './core/plan-execute'
+import { limitRouteRecommendations } from './core/recommendation-count'
 import { agenticRetrieve, applyMMR, mergeResults, searchBM25 } from './core/retrieval'
+import { enrichRouteSources } from './core/route-details'
 import type { SearchResult } from './core/types'
 import {
   buildAscentContext,
@@ -99,6 +102,7 @@ import type {
   StageTokenUsage,
 } from './orchestrators/pipeline/types'
 import { isAssistantVoiceQuestion, parseSuggestedQuestions } from './orchestrators/pipeline/utils'
+import { routeAlternatives } from './orchestrators/route-alternatives'
 
 /** ask() 的串流控制選項 */
 export interface AskStreamOptions {
@@ -136,14 +140,24 @@ export class QueryService {
     this.embeddingService = new EmbeddingService(env)
   }
 
-  // 將最終回答與建議問題轉為繁體中文（台灣用語），作為 prompt 指令外的保底防線
-  // 日文介面略過：OpenCC 會把日文漢字誤轉（如 国→國）
-  private finalizeResponse(response: AIAskResponse, locale?: AiLocale): AIAskResponse {
-    if (locale === 'ja') return response
-    response.answer = toTraditionalChinese(response.answer)
-    response.answer = normalizeResponseFormat(response.answer)
-    response.suggested_questions = response.suggested_questions.map(toTraditionalChinese)
-    return response
+  // 所有生成及快取路徑都在這裡補齊來源。日文只略過 OpenCC，仍須清理列表與重複標點。
+  private async finalizeResponse(
+    response: AIAskResponse,
+    query: string,
+    locale?: AiLocale
+  ): Promise<AIAskResponse> {
+    const sources = await enrichRouteSources(this.env.DB, response.sources)
+    const linked = injectRouteLinks(response.answer, sources, { existingLinksOnly: true })
+    const answer = limitRouteRecommendations(linked, query, sources)
+    return {
+      ...response,
+      sources,
+      answer: normalizeResponseFormat(locale === 'ja' ? answer : toTraditionalChinese(answer)),
+      suggested_questions:
+        locale === 'ja'
+          ? response.suggested_questions
+          : response.suggested_questions.map(toTraditionalChinese),
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -160,6 +174,35 @@ export class QueryService {
   ): Promise<AIAskResponse> {
     const streamingMode = !!onToken
     const { query, chat_history, no_cache = false } = request
+
+    // 換批依整段對話排除已展示的路線，不能用只有最近六則訊息的快取鍵。
+    const started = Date.now()
+    const alternatives = await routeAlternatives(this.env.DB, request, userId)
+    if (alternatives) {
+      const { answer, sources, trace } = alternatives
+      const queryId = await this.logQuery({
+        userId: userId ?? null,
+        query,
+        response: answer,
+        sources,
+        latencyMs: Date.now() - started,
+        tokenCount: 0,
+        queryType: 'sql',
+        modelUsed: 'sql',
+        pipelineTrace: JSON.stringify({ ...extraTrace, route_alternatives: trace }),
+      })
+      return this.finalizeResponse(
+        {
+          answer,
+          sources,
+          query_id: queryId,
+          query_route: 'sql',
+          suggested_questions: [],
+        },
+        query,
+        request.locale
+      )
+    }
 
     // 對話歷史
     const recentHistory: AIChatMessage[] = chat_history ? chat_history.slice(-6) : []
@@ -193,7 +236,7 @@ export class QueryService {
     const userPrefix = userId ? `${userId}:` : ''
     // 非中文介面的回答語言不同，快取鍵加 locale 後綴避免互相汙染
     const localeSuffix = request.locale && request.locale !== 'zh' ? `:l${request.locale}` : ''
-    const cacheKey = `ai:ask:${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
+    const cacheKey = `${ANSWER_CACHE_PREFIX}${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
     const startTime = Date.now()
 
     // KV 快取前置檢查
@@ -210,7 +253,7 @@ export class QueryService {
           cacheHit: true,
           pipelineTrace: JSON.stringify({ cache: { type: 'kv' } }),
         }).catch(() => {})
-        return this.finalizeResponse(JSON.parse(cached) as AIAskResponse, request.locale)
+        return this.finalizeResponse(JSON.parse(cached) as AIAskResponse, query, request.locale)
       }
     }
 
@@ -542,7 +585,7 @@ export class QueryService {
           // 寫入 query log
           const reactSources: AISource[] = reactResult.sources.map((s, i) => ({
             id: s.id || `react-${i}`,
-            type: s.type === 'crag' ? ('crag' as const) : ('route' as const),
+            type: s.type ?? 'route',
             title: s.title,
             url: s.url,
             excerpt: s.excerpt ?? '',
@@ -588,13 +631,14 @@ export class QueryService {
           })
 
           // KV cache 寫入
-          const response: AIAskResponse = this.finalizeResponse(
+          const response: AIAskResponse = await this.finalizeResponse(
             {
               answer: parsedReactAnswer,
               sources: reactSources,
               query_id: queryId,
               suggested_questions: reactSuggestions,
             },
+            query,
             request.locale
           )
 
@@ -633,7 +677,11 @@ export class QueryService {
           pipelineCfg.pipeline_timeout_ms,
           'pipeline'
         )
-        return this.finalizeResponse(result.earlyReturn ?? result.finalResponse!, request.locale)
+        return this.finalizeResponse(
+          result.earlyReturn ?? result.finalResponse!,
+          query,
+          request.locale
+        )
       } else {
         // 原有引擎（feature flag 預設 false）
         const engine = new PipelineEngine(this.env)
@@ -642,7 +690,11 @@ export class QueryService {
           pipelineCfg.pipeline_timeout_ms,
           'pipeline'
         )
-        return this.finalizeResponse(result.earlyReturn ?? result.finalResponse!, request.locale)
+        return this.finalizeResponse(
+          result.earlyReturn ?? result.finalResponse!,
+          query,
+          request.locale
+        )
       }
     } catch (err) {
       controller.abort()

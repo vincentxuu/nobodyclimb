@@ -1,0 +1,14 @@
+{
+  "name": "nc-preview-golden-check",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": false,
+  "services": [
+    { "binding": "API", "service": "nobodyclimb-api-preview", "remote": true },
+    {
+      "binding": "TRACE",
+      "service": "nobodyclimb-api-preview",
+      "entrypoint": "PreviewGolden",
+      "remote": true
+    }
+  ]
+}

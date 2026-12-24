@@ -48,10 +48,11 @@ pnpm i18n:emit    # 重新產生 src/i18n/client-namespaces.ts
 | 簡中同步 | `gen-zh-cn.mjs --check` | `zh-CN` 與繁中轉換結果不一致（改了繁中沒重跑 `pnpm i18n:zh-cn`） |
 | 部署後冒煙 | `smoke-locales.mjs`（`deploy.yml` 部署後自動跑） | en / ko 列表頁出現漢字、zh-CN 列表頁出現繁體，或頁面非 200 |
 
-> **部署後冒煙在 CI 回 403 時**：Cloudflare 的防護會擋 GitHub Actions 的資料中心 IP，
-> 這時檢查只會給警告、不讓部署失敗（看不到內容就無法判斷）。要讓 CI 真的檢查到，
-> 需在 Cloudflare 對這個檢查開放存取（例如 WAF 自訂規則：帶特定密鑰 header 的請求略過防護，
-> 再把密鑰存成 GitHub secret 由腳本送出）。在那之前，部署後請在本機跑一次 `pnpm i18n:smoke`。
+**部署後冒煙在 CI 全部回 403 時**，工作流程只給警告，無法判定翻譯是否通過。請保留 Ray ID 並對照 Cloudflare Security Events。若來源為 Bot Fight Mode，WAF 自訂 Skip 規則無效，參考 [Cloudflare 說明](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/#limitations)。
+
+從可信工作站的專案根目錄跑 `bash scripts/release/verify-preview.sh`，核對 Preview 33 個頁面的 HTML、語系與漏翻，以及 API health。嚴格模式遇到 challenge、轉址、錯誤語系或無法取得頁面會以 2 結束，漏翻以 1 結束。此結果與 Actions 分開記錄。
+
+另需驗證 Golden 時，在可信環境設定 Preview 專用的 `EVAL_EMAIL`、`EVAL_PASSWORD`，再執行 `bash scripts/release/verify-preview.sh --golden`。這會送出真實評測請求並消耗配額，報告存於本機暫存目錄。缺少登入資訊或未跑完以 2 結束，完成但未達品質門檻以 1 結束。
 
 寫死中文檢查不看後台（`/admin/`、`Admin*.tsx`），後台只給管理員用，刻意不做 i18n。
 不是 UI 文字的中文（資料值、比對用）在該行或上一行加 `// i18n-ignore`。

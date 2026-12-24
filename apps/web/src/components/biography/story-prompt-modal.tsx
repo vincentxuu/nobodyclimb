@@ -1,10 +1,11 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
-import { BarChart, ChevronRight, Info, Loader2, MessageCircle, Users, X } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { BarChart, ChevronRight, Info, Loader2, MessageCircle, Users } from 'lucide-react'
 import { useMessages, useTranslations } from 'next-intl'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useBiographyQuestionText } from '@/lib/hooks/useBiographyQuestions'
 import {
@@ -115,7 +116,7 @@ interface StoryPromptModalProps {
 }
 
 /**
- * 每次登入推題彈窗
+ * 故事推薦彈窗
  * 用於引導用戶漸進式填寫人物誌故事
  */
 export function StoryPromptModal({
@@ -137,6 +138,7 @@ export function StoryPromptModal({
       | { promptExamples?: Record<string, string> }
       | undefined
   )?.promptExamples
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const [currentQuestion, setCurrentQuestion] = useState<PromptStoryQuestion | null>(null)
   const [value, setValue] = useState('')
   const [isSaving, setIsSaving] = useState(false)
@@ -249,161 +251,149 @@ export function StoryPromptModal({
   const Icon = MessageCircle
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <>
-          {/* 背景遮罩 */}
-          <motion.div
-            className="fixed inset-0 z-50 bg-black/50"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-
-          {/* 彈窗 */}
-          <motion.div
-            className="fixed inset-x-4 top-1/2 z-50 mx-auto max-h-[85vh] max-w-lg -translate-y-1/2 overflow-auto rounded-lg bg-white shadow-2xl sm:max-h-[90vh]"
-            initial={{ opacity: 0, scale: 0.95, y: '-45%' }}
-            animate={{ opacity: 1, scale: 1, y: '-50%' }}
-            exit={{ opacity: 0, scale: 0.95, y: '-45%' }}
-            transition={{ duration: 0.2 }}
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) handleSkip()
+      }}
+    >
+      <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-y-auto rounded-lg bg-white p-0"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          titleRef.current?.focus()
+        }}
+      >
+        <div className="shrink-0 border-b border-gray-100 py-4 pl-4 pr-12 sm:pl-6">
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="break-words text-lg text-gray-900 outline-none"
           >
-            {/* 標題列 */}
-            <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">
-                  {t('storyPromptWelcome', { name: userName ?? t('defaultUserName') })}
-                </h2>
-                <p className="text-sm text-gray-500">{t('storyPromptSubtitle')}</p>
-              </div>
-              <button
-                onClick={onClose}
-                className="rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+            {t('storyPromptWelcome', { name: userName ?? t('defaultUserName') })}
+          </DialogTitle>
+          <DialogDescription className="text-sm text-gray-500">
+            {t('storyPromptSubtitle')}
+          </DialogDescription>
+        </div>
 
-            {/* 內容 */}
-            <div className="px-6 py-5">
-              {/* 問題卡片 */}
-              <div className="mb-4 rounded-lg border border-gray-100 bg-gray-50 p-3">
-                <div className="mb-2 flex items-start gap-2">
-                  <div
-                    className={cn(
-                      'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                      'bg-white shadow-xs'
-                    )}
-                  >
-                    <Icon className={cn('h-4 w-4', categoryInfo?.color || 'text-gray-500')} />
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-sm font-medium text-gray-900">
-                      {getStoryTitle(currentQuestion.field, currentQuestion.title)}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-gray-500">{currentQuestion.subtitle}</p>
-                  </div>
-                </div>
-
-                {/* 輸入區 */}
-                <Textarea
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  placeholder={currentQuestion.placeholder || t('storyPromptPlaceholder')}
-                  className="min-h-[100px] resize-none border-gray-200 bg-white text-sm"
-                  autoFocus
-                />
-
-                {/* 字數 */}
-                <div className="mt-2 text-right text-xs text-gray-400">
-                  {value.length} {t('advancedStoryCharCount')}
-                </div>
-
-                {/* 錯誤提示 */}
-                {error && (
-                  <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-                    {error}
-                  </div>
+        {/* 內容 */}
+        <div className="min-h-24 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+          {/* 問題卡片 */}
+          <div className="mb-4 rounded-lg border border-gray-100 bg-gray-50 p-3">
+            <div className="mb-2 flex items-start gap-2">
+              <div
+                className={cn(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+                  'bg-white shadow-xs'
                 )}
-              </div>
-
-              {/* 進度資訊 */}
-              <div className="mb-4 flex items-center gap-4 text-xs text-gray-500">
-                {categoryInfo && categoryProgress && (
-                  <div className="flex items-center gap-1">
-                    <Info className="h-3.5 w-3.5" />
-                    <span>
-                      {t('storyPromptCategoryProgress', {
-                        category: categoryInfo.name,
-                        current: categoryProgress.filled + 1,
-                        total: categoryProgress.total,
-                      })}
-                    </span>
-                  </div>
-                )}
-                <div className="flex items-center gap-1">
-                  <BarChart className="h-3.5 w-3.5" />
-                  <span>
-                    {t('storyPromptOverallProgress', {
-                      completed: storyProgress.completed,
-                      total: storyProgress.total,
-                      percentage: storyProgress.percentage,
-                    })}
-                  </span>
-                </div>
-              </div>
-
-              {/* 其他人分享（可選） */}
-              <button
-                className="mb-4 flex w-full items-center justify-between rounded-lg bg-gray-50 px-4 py-3 text-left text-sm text-gray-600 transition-colors hover:bg-gray-100"
-                onClick={() => setShowExamples(!showExamples)}
               >
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4" />
-                  <span>{t('storyPromptShowExamples')}</span>
-                </div>
-                <ChevronRight
-                  className={cn('h-4 w-4 transition-transform', showExamples && 'rotate-90')}
-                />
-              </button>
-
-              {showExamples && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="mb-4 rounded-lg bg-gray-50 p-4"
-                >
-                  <p className="text-sm italic text-gray-500">
-                    「{promptExamples?.[currentQuestion.field] ?? t('promptExampleDefault')}」
-                  </p>
-                  <p className="mt-2 text-right text-xs text-gray-400">
-                    — {t('storyPromptExampleAuthor')}
-                  </p>
-                </motion.div>
-              )}
-            </div>
-
-            {/* 底部按鈕 */}
-            <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50 px-6 py-4">
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" onClick={handleSkip}>
-                  {t('storyPromptSkip')}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={handleChangeQuestion}>
-                  {t('storyPromptShuffle')}
-                </Button>
+                <Icon className={cn('h-4 w-4', categoryInfo?.color || 'text-gray-500')} />
               </div>
-              <Button onClick={handleSave} disabled={!value.trim() || isSaving}>
-                {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {t('storyPromptSave')}
-              </Button>
+              <div className="flex-1">
+                <h3 className="text-sm font-medium text-gray-900">
+                  {getStoryTitle(currentQuestion.field, currentQuestion.title)}
+                </h3>
+                <p className="mt-0.5 text-xs text-gray-500">{currentQuestion.subtitle}</p>
+              </div>
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+
+            {/* 輸入區 */}
+            <Textarea
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={currentQuestion.placeholder || t('storyPromptPlaceholder')}
+              className="min-h-[100px] resize-none border-gray-200 bg-white text-sm"
+              aria-label={getStoryTitle(currentQuestion.field, currentQuestion.title)}
+            />
+
+            {/* 字數 */}
+            <div className="mt-2 text-right text-xs text-gray-400">
+              {value.length} {t('advancedStoryCharCount')}
+            </div>
+
+            {/* 錯誤提示 */}
+            {error && (
+              <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+                {error}
+              </div>
+            )}
+          </div>
+
+          {/* 進度資訊 */}
+          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+            {categoryInfo && categoryProgress && (
+              <div className="flex items-center gap-1">
+                <Info className="h-3.5 w-3.5" />
+                <span>
+                  {t('storyPromptCategoryProgress', {
+                    category: categoryInfo.name,
+                    current: categoryProgress.filled + 1,
+                    total: categoryProgress.total,
+                  })}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center gap-1">
+              <BarChart className="h-3.5 w-3.5" />
+              <span>
+                {t('storyPromptOverallProgress', {
+                  completed: storyProgress.completed,
+                  total: storyProgress.total,
+                  percentage: storyProgress.percentage,
+                })}
+              </span>
+            </div>
+          </div>
+
+          {/* 其他人分享（可選） */}
+          <button
+            className="mb-4 flex w-full items-center justify-between rounded-lg bg-gray-50 px-4 py-3 text-left text-sm text-gray-600 transition-colors hover:bg-gray-100"
+            onClick={() => setShowExamples(!showExamples)}
+          >
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              <span>{t('storyPromptShowExamples')}</span>
+            </div>
+            <ChevronRight
+              className={cn('h-4 w-4 transition-transform', showExamples && 'rotate-90')}
+            />
+          </button>
+
+          {showExamples && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-4 rounded-lg bg-gray-50 p-4"
+            >
+              <p className="text-sm italic text-gray-500">
+                「{promptExamples?.[currentQuestion.field] ?? t('promptExampleDefault')}」
+              </p>
+              <p className="mt-2 text-right text-xs text-gray-400">
+                — {t('storyPromptExampleAuthor')}
+              </p>
+            </motion.div>
+          )}
+        </div>
+
+        {/* 底部按鈕 */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-gray-100 bg-gray-50 px-2 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={handleSkip}>
+              {t('storyPromptSkip')}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleChangeQuestion}>
+              {t('storyPromptShuffle')}
+            </Button>
+          </div>
+          <Button className="ml-auto" onClick={handleSave} disabled={!value.trim() || isSaving}>
+            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {t('storyPromptSave')}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

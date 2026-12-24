@@ -1,6 +1,7 @@
 import { injectRouteLinks, routeTypeLabel } from '../../core/documents'
+import { recommendationLimit } from '../../core/recommendation-count'
 import type { PipelineContext } from './types'
-import { buildHybridCandidateSources } from './utils'
+import { buildHybridCandidateSources, candidateTitle } from './utils'
 
 export const GENERATION_TIMEOUT_ANSWER = '抱歉，AI 回答生成超時，請稍後再試。'
 
@@ -19,10 +20,13 @@ function applyHybridCandidateFallback(
 ): boolean {
   const candidates = ctx.queryType === 'hybrid' ? ctx.sqlCandidates : undefined
   if (!candidates || candidates.length === 0) return false
-  const limit = ctx.pipelineConfig?.list_response_limit ?? 10
+  const limit = Math.min(
+    ctx.pipelineConfig?.list_response_limit ?? 10,
+    recommendationLimit(ctx.request?.query ?? '')
+  )
   const shown = candidates.slice(0, limit)
   const lines = shown
-    .filter((r) => typeof r.name === 'string' && r.name)
+    .filter((r) => candidateTitle(r))
     .map((r) => {
       const parts = [
         r.grade,
@@ -31,10 +35,10 @@ function applyHybridCandidateFallback(
       ]
         .filter((v) => typeof v === 'string' && v)
         .join('，')
-      return `- ${r.name as string}${parts ? `（${parts}）` : ''}`
+      return `- ${candidateTitle(r)}${parts ? `（${parts}）` : ''}`
     })
   const sources = buildHybridCandidateSources(shown)
-  const body = `${HYBRID_FALLBACK_INTRO[reason]}，先列出資料中符合條件的路線（依難度由低到高，共 ${lines.length} 條）：\n\n${lines.join('\n')}`
+  const body = `${ctx.recommendationIntent?.notice ?? ''}${HYBRID_FALLBACK_INTRO[reason]}，先列出資料中符合條件的路線（共 ${lines.length} 條）：\n\n${lines.join('\n')}`
   ctx.sources = sources
   ctx.answer = injectRouteLinks(body, sources)
   ctx.trace.generation_fallback = 'hybrid_candidates'

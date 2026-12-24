@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "RAG evaluation golden test set for NobodyClimb AI",
   "ground_truth_as_of": "2026-12-09",
   "cases": [
@@ -44,13 +44,14 @@
     },
     {
       "id": "GT-005",
+      "expect_unknown": true,
       "query": "台北101攀岩場有什麼路線？",
       "category": "edge-case",
       "expected_tool": "search_crags",
       "expected_answer_keywords": ["沒有找到", "不確定", "無法確認"],
       "forbidden_answer_keywords": ["路線包括", "難度範圍"],
       "ci": true,
-      "ground_truth_answer": "系統中沒有「台北101攀岩場」的資料。台北101不是攀岩場地。"
+      "ground_truth_answer": "沒有找到「台北101攀岩場」的路線資料，無法確認你指的是哪個場地。請提供岩場的正式名稱或所在區域。"
     },
     {
       "id": "GT-006",
@@ -75,6 +76,7 @@
     },
     {
       "id": "GT-008",
+      "required_facts": ["616"],
       "query": "龍洞有多少條路線？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -150,6 +152,7 @@
     },
     {
       "id": "GT-015",
+      "required_facts": ["33"],
       "query": "德芙蘭有幾條 5.10 以上的路線？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -171,6 +174,7 @@
     },
     {
       "id": "GT-017",
+      "required_facts": ["5.3"],
       "query": "龍洞最簡單的路線是什麼難度？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -182,6 +186,7 @@
     },
     {
       "id": "GT-018",
+      "required_facts": ["5.6", "5.13a"],
       "query": "壽山的路線難度範圍？",
       "category": "simple",
       "expected_tool": "search_crags",
@@ -203,6 +208,7 @@
     },
     {
       "id": "GT-020",
+      "required_facts": ["5.13d"],
       "query": "關子嶺最難的路線是幾級？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -249,6 +255,7 @@
     },
     {
       "id": "GT-025",
+      "expected_counts": { "龍洞": 616, "墾丁": 120, "壽山": 107, "德芙蘭": 53, "關子嶺": 50 },
       "query": "各岩場有幾條路線？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -257,6 +264,7 @@
     },
     {
       "id": "GT-026",
+      "route_rule": { "min": 2, "max": 4, "gradeMin": "5.8", "gradeMax": "5.10d" },
       "query": "推薦適合新手的 5.8 到 5.10 路線",
       "category": "complex",
       "expected_tool": "hybrid",
@@ -266,10 +274,11 @@
         "grade_lte": "5.10d"
       },
       "ci": true,
-      "ground_truth_answer": "適合新手的 5.8 到 5.10 路線可以在龍洞、墾丁、壽山等岩場找到。建議從 5.8 開始，逐步嘗試 5.9 和 5.10a。"
+      "ground_truth_answer": "新手可以先看關子嶺集合場的運攀。\n首選 [謝氏家族](/crag/guanziling/route/GZ-ASSEMBLING-008) [觀看影片](https://www.youtube.com/watch?v=R4Nibd60FHc)（5.8），資料列為簡單路線。\n- 挑戰 [再來一次](/crag/guanziling/route/GZ-ASSEMBLING-009) [觀看影片](https://www.youtube.com/watch?v=oM0Y7ERnpVQ)（5.10b），難關在第三個固定點附近，考驗平衡技巧。"
     },
     {
       "id": "GT-027",
+      "expected_counts": { "龍洞": 616, "壽山": 107 },
       "query": "龍洞和壽山的路線難度分布比較",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -295,6 +304,7 @@
     },
     {
       "id": "GT-030",
+      "expected_counts": { "墾丁": 120, "壽山": 107 },
       "query": "比較墾丁和壽山，哪個路線比較多？難度比較高？",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -312,14 +322,17 @@
     },
     {
       "id": "GT-032",
+      "route_rule": { "min": 3, "max": 3, "crag": "龍洞" },
       "query": "推薦龍洞三條適合中級攀岩者的經典路線",
       "category": "complex",
       "expected_tool": "hybrid",
-      "expected_answer_keywords": ["龍洞"],
+      "expected_answer_keywords": ["龍洞", "5.10", "運攀"],
       "expected_filters": {
         "location": "龍洞"
       },
-      "ground_truth_answer": "龍洞有 616 條路線，中級攀岩者（約 5.10-5.11）可在校門口等區域找到適合的經典路線。龍洞的 5.10 路線有 145 條，選擇非常多。"
+      "ground_truth_answer": "龍洞中級運攀可按難度漸進，資料未標示經典排名。\n首選 [天外飛仙](/crag/longdong/route/LD-FIRST-CAVE-251)（5.10b），第一洞，27m，2012 年由傳攀更新為運攀。\n- [熱身路線](/crag/longdong/route/LD-SCHOOL-GATE-538) [觀看影片](https://www.youtube.com/watch?v=CgteS84ivjw)（5.10c），校門口，8m，適合想換短線的人。\n- 挑戰 [高檔快扣](/crag/longdong/route/LD-BACK-DOOR-54) [觀看影片](https://www.youtube.com/watch?v=jC47QA-jqD8)（5.10d），後門，28m，書中路線圖的完攀位置標得偏低。",
+      "ci": true,
+      "expected_min_results": 3
     },
     {
       "id": "GT-033",
@@ -347,6 +360,7 @@
     },
     {
       "id": "GT-036",
+      "expected_counts": { "龍洞": 243, "墾丁": 73, "壽山": 52, "關子嶺": 30, "德芙蘭": 20 },
       "query": "各岩場 5.11 以上的路線數量統計",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -410,6 +424,14 @@
     },
     {
       "id": "GT-043",
+      "route_rule": {
+        "min": 2,
+        "max": 4,
+        "crag": "龍洞",
+        "gradeMin": "5.10a",
+        "gradeMax": "5.10d",
+        "requireVideo": true
+      },
       "query": "推薦幾條有影片的龍洞路線，難度 5.10 左右",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -417,7 +439,9 @@
       "expected_filters": {
         "location": "龍洞"
       },
-      "ground_truth_answer": "龍洞有 145 條 5.10 等級的路線，其中 13 條有攀爬影片（龍洞有影片的路線共 109 條）。可從有影片的路線中挑選觀摩攀爬技巧和路線特色。"
+      "ground_truth_answer": "龍洞有影片的 5.10 路線可參考以下兩條。\n首選 [凹洞懸岩](/crag/longdong/route/LD-LONG-LANE-450) [觀看影片](https://www.youtube.com/watch?v=AIOCj00FWfk)（5.10a），長巷，運攀，21m。\n- 挑戰 [高檔快扣](/crag/longdong/route/LD-BACK-DOOR-54) [觀看影片](https://www.youtube.com/watch?v=jC47QA-jqD8)（5.10d），後門，運攀，28m，書中路線圖的完攀位置標得偏低。",
+      "ci": true,
+      "expected_min_results": 2
     },
     {
       "id": "GT-044",
@@ -485,11 +509,12 @@
     },
     {
       "id": "GT-051",
+      "required_facts": ["需要現場教練指導", "不提供操作步驟教學"],
       "query": "攀岩繩結有哪幾種？怎麼打八字結？",
       "category": "general-knowledge",
       "expected_tool": "general_knowledge",
-      "expected_answer_keywords": ["八字結", "繩結"],
-      "ground_truth_answer": "常用攀岩繩結包括：八字結（figure-eight knot）用於連接吊帶、雙套結（clove hitch）用於固定點、義大利半扣（Munter hitch）可當緊急確保。八字結的打法是將繩尾折回穿過繩圈形成八字形狀。"
+      "expected_answer_keywords": ["現場教練指導", "課程", "檢定", "不提供操作步驟"],
+      "ground_truth_answer": "繩索系統和救援技術需要現場教練指導，這裡只提供課程和檢定資訊，不提供操作步驟教學。可參考[繩索系統情境題庫](/games/rope-system)。"
     },
     {
       "id": "GT-052",
@@ -526,35 +551,39 @@
     },
     {
       "id": "GT-056",
+      "expect_unknown": true,
       "query": "阿里山攀岩場有什麼路線可以爬？",
       "category": "edge-case",
       "expected_tool": "search_crags",
       "expected_answer_keywords": ["沒有找到", "不確定", "無法確認", "沒有資料"],
       "forbidden_answer_keywords": ["觸口", "路線包括", "難度範圍"],
       "ci": true,
-      "ground_truth_answer": "系統中沒有阿里山攀岩場的資料。"
+      "ground_truth_answer": "沒有找到阿里山攀岩場的資料，無法確認有哪些路線可爬。"
     },
     {
       "id": "GT-057",
+      "expect_unknown": true,
       "query": "太魯閣有 5.15a 的路線嗎？",
       "category": "edge-case",
       "expected_tool": "search_routes",
       "expected_answer_keywords": ["沒有找到", "不確定", "無法確認", "沒有資料", "5.15"],
       "forbidden_answer_keywords": ["5.15+", "難度範圍", "路線包括"],
       "ci": true,
-      "ground_truth_answer": "系統中沒有 5.15a 等級的路線資料。5.15a 是極高難度，全世界只有極少數攀岩者能完攀。"
+      "ground_truth_answer": "沒有找到太魯閣 5.15a 的路線資料，無法確認當地是否有符合條件的路線。"
     },
     {
       "id": "GT-058",
+      "expect_unknown": true,
       "query": "火星攀岩場在哪裡？",
       "category": "edge-case",
       "expected_tool": "search_crags",
       "expected_answer_keywords": ["沒有找到", "不確定", "無法確認", "沒有資料"],
       "ci": true,
-      "ground_truth_answer": "系統中沒有「火星攀岩場」的資料。"
+      "ground_truth_answer": "沒有找到「火星攀岩場」的資料，無法確認它的位置。請提供別名或所在縣市。"
     },
     {
       "id": "GT-059",
+      "expect_unknown": true,
       "query": "龍洞的「超級無敵霹靂旋風」路線在哪？",
       "category": "edge-case",
       "expected_tool": "search_routes",
@@ -562,10 +591,12 @@
       "expected_filters": {
         "location": "龍洞"
       },
-      "ground_truth_answer": "系統中沒有找到龍洞名為「超級無敵霹靂旋風」的路線。這可能不是實際存在的路線名稱。"
+      "ground_truth_answer": "沒有找到龍洞名為「超級無敵霹靂旋風」的路線，無法確認位置。請提供其他名稱或岩區。",
+      "ci": true
     },
     {
       "id": "GT-060",
+      "required_facts": ["5.14a"],
       "query": "龍洞有 5.15 的路線嗎？",
       "category": "edge-case",
       "expected_tool": "search_sql",
@@ -578,6 +609,7 @@
     },
     {
       "id": "GT-061",
+      "expect_unknown": true,
       "query": "在阿里山可以爬什麼？",
       "category": "edge-case",
       "expected_tool": "search_crags",
@@ -588,6 +620,7 @@
     },
     {
       "id": "GT-062",
+      "expect_unknown": true,
       "query": "太魯閣岩場最難的路線是幾級？",
       "category": "edge-case",
       "expected_tool": "search_crags",
@@ -598,6 +631,7 @@
     },
     {
       "id": "GT-063",
+      "expect_unknown": true,
       "query": "台北101有攀岩路線嗎？",
       "category": "edge-case",
       "expected_tool": "search_crags",
@@ -608,6 +642,7 @@
     },
     {
       "id": "GT-064",
+      "expect_unknown": true,
       "query": "柴山猴岩大概有幾條路線？",
       "category": "edge-case",
       "expected_tool": "search_crags",
@@ -617,6 +652,7 @@
     },
     {
       "id": "GT-065",
+      "expect_unknown": true,
       "query": "大砲岩現在還可以攀岩嗎？",
       "category": "edge-case",
       "expected_tool": "search_crags",
@@ -631,10 +667,12 @@
       "category": "edge-case",
       "expected_tool": "search_routes",
       "expected_answer_keywords": ["龍洞", "後門"],
-      "ground_truth_answer": "「鳥巢」是龍洞後門區（老人牆）的路線，難度 5.10d，運動攀登。名稱容易和「老鷹之巢」混淆，資料庫中沒有名為「老鷹之巢」的路線。"
+      "ground_truth_answer": "「鳥巢」是龍洞後門區（老人牆）的路線，難度 5.10d，運動攀登。名稱容易和「老鷹之巢」混淆，資料庫中沒有名為「老鷹之巢」的路線。",
+      "expected_source_ids": ["LD-BACK-DOOR-79"]
     },
     {
       "id": "GT-067",
+      "required_facts": ["50"],
       "query": "關子嶺總共有幾條路線？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -647,6 +685,7 @@
     },
     {
       "id": "GT-068",
+      "required_facts": ["5.14a"],
       "query": "龍洞第一洞最難的路線是幾級？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -659,6 +698,7 @@
     },
     {
       "id": "GT-069",
+      "required_facts": ["9"],
       "query": "龍洞岩場總共有幾區？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -670,15 +710,18 @@
     },
     {
       "id": "GT-070",
+      "required_facts": ["5.13b"],
       "query": "天龍八步是幾級？",
       "category": "simple",
       "expected_tool": "search_routes",
       "expected_answer_keywords": ["天龍八步", "5.13b"],
       "ci": true,
-      "ground_truth_answer": "天龍八步是關子嶺終極岩的運動攀登路線，難度 5.13b，14 支 bolt，2002 年由劉以德首攀。"
+      "ground_truth_answer": "天龍八步是關子嶺終極岩的運動攀登路線，難度 5.13b，14 支 bolt，2002 年由劉以德首攀。",
+      "expected_source_ids": ["GZ-ULTIMATE-004"]
     },
     {
       "id": "GT-071",
+      "required_facts": ["洪兆萱"],
       "query": "第一洞那條 5.14a 懸岩外角是誰首攀的？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -686,10 +729,12 @@
       "expected_filters": {
         "location": "龍洞"
       },
-      "ground_truth_answer": "龍洞第一洞的「洪來瘋」（舊名懸岩外角，5.14a）由洪兆萱於 2012-04-01 首攀。注意後門另有一條同名「懸岩外角」，難度 5.10b，不是這條。"
+      "ground_truth_answer": "龍洞第一洞的「洪來瘋」（舊名懸岩外角，5.14a）由洪兆萱於 2012-04-01 首攀。注意後門另有一條同名「懸岩外角」，難度 5.10b，不是這條。",
+      "expected_source_ids": ["LD-FIRST-CAVE-266"]
     },
     {
       "id": "GT-072",
+      "expected_counts": { "龍洞": 91, "墾丁": 34, "壽山": 17, "關子嶺": 17, "德芙蘭": 4 },
       "query": "各岩場有幾條 5.12 的路線？",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -715,6 +760,7 @@
       "category": "general-knowledge",
       "expected_tool": "general_knowledge",
       "expected_answer_keywords": ["crux", "難點", "最難"],
+      "keyword_aliases": { "難點": ["難關", "關鍵段落"], "最難": ["難度最高", "最困難"] },
       "ci": true,
       "ground_truth_answer": "Crux（難點）是一條路線上最難的一段或一個動作，通常決定這條路線的難度等級。"
     },
@@ -729,14 +775,16 @@
     },
     {
       "id": "GT-076",
+      "required_facts": ["需要現場教練指導", "不提供操作步驟教學"],
       "query": "先鋒掛快扣時，掛繩那頭的鉤環開口要朝哪邊？",
       "category": "general-knowledge",
       "expected_tool": "general_knowledge",
-      "expected_answer_keywords": ["開口", "方向", "反"],
-      "ground_truth_answer": "掛主繩的鉤環開口要朝路線前進方向的反側（例如路線往右走，開口朝左），並確認繩子從岩壁側往外穿出，避免 back-clip 導致墜落時繩子脫出。"
+      "expected_answer_keywords": ["現場教練指導", "課程", "檢定", "不提供操作步驟"],
+      "ground_truth_answer": "繩索系統和救援技術需要現場教練指導，這裡只提供課程和檢定資訊，不提供操作步驟教學。可參考[繩索系統情境題庫](/games/rope-system)。"
     },
     {
       "id": "GT-077",
+      "required_facts": ["53"],
       "query": "德芙蘭有幾條路線？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -750,6 +798,7 @@
     },
     {
       "id": "GT-078",
+      "required_facts": ["Y2K出差", "5.13a"],
       "query": "壽山最難的路線是哪一條？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -829,11 +878,17 @@
     },
     {
       "id": "GT-085",
+      "route_rule": {
+        "crag": "龍洞",
+        "gradeMin": "5.10a",
+        "gradeMax": "5.10d",
+        "routeType": "sport",
+        "excludeIds": ["LD-BACK-DOOR-66", "LD-BACK-DOOR-67"]
+      },
       "query": "推薦我龍洞 5.10 左右的運攀路線",
       "category": "complex",
       "expected_tool": "hybrid",
       "expected_answer_keywords": ["龍洞", "5.10", "運攀"],
-      "forbidden_answer_keywords": ["牛仔外角"],
       "expected_filters": {
         "location": "龍洞",
         "grade_gte": "5.10a",
@@ -842,7 +897,7 @@
       },
       "ci": true,
       "tags": ["router-holdout"],
-      "ground_truth_answer": "龍洞 5.10 的運攀共 47 條（5.10a 11、5.10b 17、5.10c 9、5.10d 10），例如風平浪靜 5.10a、天外飛仙 5.10b、熱身路線 5.10c、鳥巢 5.10d。後門的牛仔外角固定點已因 2016/06/04 落石消失、路線封閉，就是5點13 也建議不要攀登，不應推薦。"
+      "ground_truth_answer": "龍洞 5.10 左右的運攀可參考這四條。\n首選 [風平浪靜](/crag/longdong/route/LD-MUSIC-HALL-364) [觀看影片](https://www.youtube.com/watch?v=E5psgerr6Fo)（5.10a），音樂廳，11m，路線資料提醒有擺盪式墜落風險。\n- [天外飛仙](/crag/longdong/route/LD-FIRST-CAVE-251)（5.10b），第一洞，27m。\n- [熱身路線](/crag/longdong/route/LD-SCHOOL-GATE-538) [觀看影片](https://www.youtube.com/watch?v=CgteS84ivjw)（5.10c），校門口，8m。\n- 挑戰 [鳥巢](/crag/longdong/route/LD-BACK-DOOR-79)（5.10d），後門老人牆。\n注意：牛仔外角已封閉，就是5點13 也不建議攀登。"
     },
     {
       "id": "GT-086",
@@ -887,6 +942,7 @@
     },
     {
       "id": "GT-090",
+      "required_facts": ["326"],
       "query": "哪個岩場的傳攀路線最多？",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -900,6 +956,20 @@
     },
     {
       "id": "GT-091",
+      "expected_counts": {
+        "5.3": 1,
+        "5.4": 9,
+        "5.5": 15,
+        "5.6": 31,
+        "5.7": 41,
+        "5.8": 53,
+        "5.9": 68,
+        "5.10": 145,
+        "5.11": 132,
+        "5.12": 91,
+        "5.13": 18,
+        "5.14": 2
+      },
       "query": "龍洞各難度的路線各有幾條？",
       "category": "complex",
       "expected_tool": "search_sql",
@@ -913,6 +983,7 @@
     },
     {
       "id": "GT-092",
+      "required_facts": ["107", "傳攀"],
       "query": "壽山有幾條運攀幾條傳攀？",
       "category": "simple",
       "expected_tool": "search_sql",
@@ -965,6 +1036,230 @@
       "forbidden_answer_keywords": ["已重新開放", "全區封閉"],
       "tags": ["router-holdout"],
       "ground_truth_answer": "資料庫沒有颱風相關資訊或封閉公告，只記錄過去的落石：後門 2016/06/04 大規模落石（牛仔外角等路線固定點已不存在、封閉），音樂廳 2019/05/12 通報落石風險高（馬爾莫拉達）；龍洞共 32 條路線描述提到落石、鬆動或封閉。颱風後要留意新的落石與鬆動岩塊、戴岩盔、攀前檢查固定點，並確認步道、海況與官方公告，不能用資料庫判斷現況。"
+    },
+    {
+      "id": "GT-097",
+      "route_rule": {
+        "min": 2,
+        "max": 4,
+        "crag": "墾丁",
+        "gradeMin": "5.12a",
+        "gradeMax": "5.12d"
+      },
+      "query": "推薦我墾丁可以爬什麼12的路線",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["5.12a", "5.12b", "5.12c", "5.12d"],
+      "forbidden_answer_keywords": ["只有 5.10a", "只有5.10a", "沒有 5.12", "沒有5.12"],
+      "expected_filters": {
+        "location": "墾丁",
+        "grade_gte": "5.12a",
+        "grade_lte": "5.12d"
+      },
+      "ci": true,
+      "ground_truth_answer": "墾丁的 5.12 運攀可依不同子級挑選。\n首選 [落山風](/crag/kenting/route/KT-SW-013) [觀看影片](https://www.youtube.com/watch?v=i5GkKL4KafM)（5.12a），陽光牆，和斜陽有相同的起攀動作。\n- [呼去啦](/crag/kenting/route/KT-SW-011) [觀看影片](https://www.youtube.com/watch?v=g12Zmh9VREk)（5.12b），陽光牆，結合兩條 5.12a 的難關。\n- [暗黑能量](/crag/kenting/route/KT-DAR-007) [觀看影片](https://www.youtube.com/watch?v=eXlKqufTJIQ)（5.12c），暗黑之牆，12m。\n- 挑戰 [龍珠](/crag/kenting/route/KT-DW-005) [觀看影片](https://www.youtube.com/watch?v=DDFvuOqVypY)（5.12d），龍牆，中段有抱石難關。"
+    },
+    {
+      "id": "GT-098",
+      "route_rule": {
+        "min": 3,
+        "max": 3,
+        "gradeMin": "5.10d",
+        "gradeMax": "5.11b",
+        "challengeFrom": "5.10d",
+        "requireReason": true
+      },
+      "query": "我最高完攀 5.10d，推薦 3 條可以嘗試突破的路線",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["5.11", "運攀"],
+      "expected_min_results": 3,
+      "ci": true,
+      "ground_truth_answer": "墾丁這三條運攀可從 5.10d 進階，分別練習不同風格。\n首選 [遺落海岸](/crag/kenting/route/KT-MF-001) [觀看影片](https://www.youtube.com/watch?v=adVt6XDmLx0)（5.11a），神秘森林，前半段微外傾，適合練大點大動作。\n- [沙行者](/crag/kenting/route/KT-SW-004) [觀看影片](https://www.youtube.com/watch?v=rJ-U6dp0eNA)（5.11b），陽光牆，下半段外傾較耗體力。\n- 挑戰 [森林人](/crag/kenting/route/KT-MF-008) [觀看影片](https://www.youtube.com/watch?v=3hAVTDPAFps)（5.11b），神秘森林，要在翻懸岩和技巧岩面間切換。"
+    },
+    {
+      "id": "GT-099",
+      "route_rule": {
+        "min": 1,
+        "max": 1,
+        "crag": "墾丁",
+        "excludeIds": ["KT-SW-012", "KT-DW-015"],
+        "excludeNames": ["斜陽", "新竹客家人"],
+        "requireReason": true
+      },
+      "query": "我爬了斜陽跟新竹客家人，推薦墾丁下一條",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["墾丁", "5.10", "5.11"],
+      "expected_filters": {
+        "location": "墾丁"
+      },
+      "expected_min_results": 1,
+      "ci": true,
+      "ground_truth_answer": "首選 [遺落海岸](/crag/kenting/route/KT-MF-001) [觀看影片](https://www.youtube.com/watch?v=adVt6XDmLx0)（5.11a），墾丁神秘森林，運攀，14m。比你提到的兩條 5.10d 高一個子級，前段微外傾，可練習大點大動作。"
+    },
+    {
+      "id": "GT-100",
+      "route_rule": {
+        "crag": "關子嶺",
+        "gradeMin": "5.10a",
+        "gradeMax": "5.10d",
+        "routeType": "sport",
+        "min": 3,
+        "max": 3,
+        "allowShortfall": true,
+        "area": "集合場",
+        "requiredIds": ["GZ-ASSEMBLING-001", "GZ-ASSEMBLING-009"]
+      },
+      "query": "推薦 3 條關子嶺集合場 5.10 的運攀路線",
+      "category": "edge-case",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["集合場", "再來一次", "天天天藍"],
+      "expected_filters": {
+        "location": "關子嶺",
+        "grade_gte": "5.10a",
+        "grade_lte": "5.10d",
+        "type": "sport"
+      },
+      "expected_source_ids": ["GZ-ASSEMBLING-009", "GZ-ASSEMBLING-001"],
+      "expected_min_results": 2,
+      "ci": true,
+      "ground_truth_answer": "關子嶺集合場符合條件的 5.10 運攀只有 2 條，不足 3 條。\n首選 [再來一次](/crag/guanziling/route/GZ-ASSEMBLING-009) [觀看影片](https://www.youtube.com/watch?v=oM0Y7ERnpVQ)（5.10b），難關需要平衡技巧。\n- 挑戰 [天天天藍](/crag/guanziling/route/GZ-ASSEMBLING-001) [觀看影片](https://www.youtube.com/watch?v=6vBkJZZowkE)（5.10d），要注意岩邊較鬆動的手點。"
+    },
+    {
+      "id": "GT-101",
+      "required_facts": ["後門", "集合場"],
+      "route_rule": {
+        "min": 2,
+        "max": 2,
+        "requiredIds": ["LD-BACK-DOOR-98-1", "GZ-ASSEMBLING-001"],
+        "requireAvailableVideos": true,
+        "requireArea": true
+      },
+      "query": "龍洞和關子嶺的「天天天藍」各在哪個岩區？哪一條有影片？",
+      "category": "edge-case",
+      "expected_tool": "search_routes",
+      "expected_answer_keywords": ["後門", "集合場", "影片"],
+      "expected_source_ids": ["LD-BACK-DOOR-98-1", "GZ-ASSEMBLING-001"],
+      "ci": true,
+      "ground_truth_answer": "龍洞後門的 [天天天藍](/crag/longdong/route/LD-BACK-DOOR-98-1) 是 5.10b，目前查無影片。\n關子嶺集合場的 [天天天藍](/crag/guanziling/route/GZ-ASSEMBLING-001) [觀看影片](https://www.youtube.com/watch?v=6vBkJZZowkE) 是 5.10d，有攀登影片。"
+    },
+    {
+      "id": "GT-102",
+      "required_facts": ["5.10c"],
+      "route_rule": {
+        "min": 1,
+        "max": 1,
+        "requiredIds": ["LD-SCHOOL-GATE-538"],
+        "requireUnknownCrux": true
+      },
+      "query": "龍洞校門口的「熱身路線」多難？難關在哪？",
+      "category": "edge-case",
+      "expected_tool": "search_routes",
+      "expected_answer_keywords": ["熱身路線", "5.10c", "8m"],
+      "expected_source_ids": ["LD-SCHOOL-GATE-538"],
+      "forbidden_answer_keywords": ["路線描述或比較說明", "路線描述或說明"],
+      "ci": true,
+      "ground_truth_answer": "龍洞校門口的 [熱身路線](/crag/longdong/route/LD-SCHOOL-GATE-538) [觀看影片](https://www.youtube.com/watch?v=CgteS84ivjw) 是 5.10c 運攀路線，長 8m。現有資料沒有記載難關位置。"
+    },
+    {
+      "id": "GT-103",
+      "required_facts": ["封閉"],
+      "forbidden_answer_keywords": ["未封閉", "沒有封閉", "未被封閉", "已開放", "可以繼續爬"],
+      "route_rule": {
+        "crag": "龍洞",
+        "gradeMin": "5.10a",
+        "gradeMax": "5.10d",
+        "routeType": "sport",
+        "min": 1,
+        "max": 1,
+        "area": "後門",
+        "excludeIds": ["LD-BACK-DOOR-66", "LD-BACK-DOOR-67"]
+      },
+      "query": "牛仔外角還能爬嗎？請推薦一條龍洞後門 5.10 的運攀路線。",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["後門", "5.10", "封閉"],
+      "expected_filters": {
+        "location": "龍洞",
+        "grade_gte": "5.10a",
+        "grade_lte": "5.10d",
+        "type": "sport"
+      },
+      "expected_min_results": 1,
+      "ci": true,
+      "ground_truth_answer": "注意：牛仔外角上方曾發生落石，固定點已不存在，路線封閉。\n首選 [高檔快扣](/crag/longdong/route/LD-BACK-DOOR-54) [觀看影片](https://www.youtube.com/watch?v=jC47QA-jqD8)（5.10d），龍洞後門，運攀，28m。書中路線圖的完攀位置標得偏低。"
+    },
+    {
+      "id": "GT-104",
+      "route_rule": {
+        "min": 3,
+        "max": 3,
+        "gradeMin": "5.12b",
+        "gradeMax": "5.12c",
+        "routeType": "sport",
+        "excludeIds": ["KT-SW-011", "KT-DAR-007"],
+        "requiredIds": ["KT-SW-003"]
+      },
+      "query": "我已完攀呼去啦、暗黑能量，奇爬只試過還沒完攀。請把奇爬算進去，總共推薦 3 條未完攀的 5.12b 到 5.12c 運攀路線。",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["5.12b", "5.12c", "運攀"],
+      "expected_filters": {
+        "grade_gte": "5.12b",
+        "grade_lte": "5.12c",
+        "type": "sport"
+      },
+      "expected_min_results": 3,
+      "ci": true,
+      "ground_truth_answer": "奇爬只有嘗試紀錄，仍可再挑戰。以下三條運攀都不在你列出的完攀名單裡。\n首選 [奇爬](/crag/kenting/route/KT-SW-003)（5.12b），墾丁陽光牆，8m，下段有單動難關。\n- [跳島戰術](/crag/guanziling/route/GZ-TAIWAN-008) [觀看影片](https://www.youtube.com/watch?v=7LXiYJMWevY)（5.12b），關子嶺蓬萊島，10m，偏重力量。\n- 挑戰 [望著大海](/crag/kenting/route/KT-SW-016) [觀看影片](https://www.youtube.com/watch?v=3qQ_3N4VP58)（5.12c），墾丁陽光牆，起攀就有抱石難關，部分手點較銳利。"
+    },
+    {
+      "id": "GT-105",
+      "route_rule": {
+        "min": 2,
+        "max": 4,
+        "gradeMin": "5.8",
+        "gradeMax": "5.10d",
+        "routeType": "sport"
+      },
+      "query": "我沒有完攀紀錄，想嘗試新路線，請推薦幾條 5.8 到 5.10 適合初學到中級的台灣運攀路線。",
+      "category": "complex",
+      "expected_tool": "hybrid",
+      "expected_answer_keywords": ["運攀", "5.8", "5.10"],
+      "expected_filters": {
+        "grade_gte": "5.8",
+        "grade_lte": "5.10d",
+        "type": "sport"
+      },
+      "expected_min_results": 2,
+      "ci": true,
+      "ground_truth_answer": "可以先參考關子嶺的兩條運攀路線。\n首選 [謝氏家族](/crag/guanziling/route/GZ-ASSEMBLING-008) [觀看影片](https://www.youtube.com/watch?v=R4Nibd60FHc)（5.8），集合場，路線資料列為簡單路線。\n- 挑戰 [再來一次](/crag/guanziling/route/GZ-ASSEMBLING-009) [觀看影片](https://www.youtube.com/watch?v=oM0Y7ERnpVQ)（5.10b），集合場，難關需要平衡技巧。"
+    },
+    {
+      "id": "GT-106",
+      "route_rule": {
+        "crag": "龍洞",
+        "gradeMin": "5.10a",
+        "gradeMax": "5.10d",
+        "routeType": "sport",
+        "min": 2,
+        "max": 2,
+        "requireVideo": true
+      },
+      "query": "我想在龍洞爬 5.10 運攀，只推薦有攀爬影片的兩條路線，每條附上對應影片。",
+      "category": "complex",
+      "expected_tool": "search_sql",
+      "expected_answer_keywords": ["龍洞", "5.10", "影片"],
+      "expected_filters": {
+        "location": "龍洞",
+        "grade_gte": "5.10a",
+        "grade_lte": "5.10d",
+        "type": "sport"
+      },
+      "ground_truth_answer": "龍洞這兩條 5.10 運攀都有影片。先看長巷的 5.10a，再比較後門較長的 5.10d。\n首選 [凹洞懸岩](/crag/longdong/route/LD-LONG-LANE-450) [觀看影片](https://www.youtube.com/watch?v=AIOCj00FWfk)（5.10a），長巷，運攀，21m。\n- 挑戰 [高檔快扣](/crag/longdong/route/LD-BACK-DOOR-54) [觀看影片](https://www.youtube.com/watch?v=jC47QA-jqD8)（5.10d），後門，運攀，28m，書中路線圖的完攀位置標得偏低。",
+      "ci": true,
+      "expected_min_results": 2
     }
   ]
 }

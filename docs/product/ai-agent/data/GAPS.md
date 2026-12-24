@@ -1,4 +1,4 @@
-# Beta 參考資料缺口
+# 攀岩助理參考資料缺口
 
 每項格式：缺什麼 → 為什麼 → 建議怎麼取得。標「需決策」的要使用者決定。
 
@@ -190,7 +190,7 @@
   - `closed` 在前台完全不顯示。
   - `suspended` 顯示，加「暫停開放」標籤。
   - `unverified` 照常顯示。
-  - 前台與 Beta 工具的查詢一律加 `deleted_at IS NULL`。
+  - 前台與攀岩助理工具的查詢一律加 `deleted_at IS NULL`。
 - 現有 `gyms` 表沒有這些欄位，要新增 migration；`routes/gyms.ts`、`routes/search.ts`、`routes/stats.ts` 的前台查詢要補過濾，管理刪除也要改成軟刪除。這一輪沒有改程式。
 
 ### 21. 車程依賴 OSRM 公開 demo

@@ -246,20 +246,51 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   rag-evaluation:
-    name: RAG CI Evaluation
+    name: Preview Golden via Service Bindings
     needs: deploy
-    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-    uses: ./.github/workflows/evaluate-rag.yml
-    with:
-      api_url: 'https://api-preview.nobodyclimb.cc'
-      mode: 'ci'
-    secrets:
-      EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
-      EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
-      EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
-      NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
-      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-      GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
-      GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
-      GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: Preview
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 跟 production 的 ai_mode 評估，和發布閘門一致（見 docs/release-process.md）
+      - name: Resolve eval mode from production
+        id: eval-mode
+        run: bash scripts/release/resolve-eval-mode.sh
+        env:
+          REQUESTED: production
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Run Golden with Preview credentials
+        run: bash scripts/release/run-rag-eval.sh golden
+        env:
+          API_URL: https://api-preview.nobodyclimb.cc
+          MODE: ci
+          EVAL_MODE: ${{ steps.eval-mode.outputs.mode }}
+          PREVIEW_BINDINGS: '1'
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EVAL_EMAIL: ${{ secrets.PREVIEW_EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.PREVIEW_EVAL_PASSWORD }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
+      - name: Upload Golden report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-evaluation-report
+          path: golden-report.json
+          if-no-files-found: warn
+          retention-days: 90

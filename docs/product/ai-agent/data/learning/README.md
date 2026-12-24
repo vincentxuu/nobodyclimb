@@ -1,6 +1,6 @@
 # 學習路徑與社群活動資料（M9 / M10）
 
-Beta「學習路徑」（PRD M9）與「社群與活動」（M10）用的內容索引。每筆資料都對到學習路徑 stage，讓 agent 能依使用者所在階段推薦。任務說明見 `BRIEF.md`。
+攀岩助理「學習路徑」（PRD M9）與「社群與活動」（M10）用的內容索引。每筆資料都對到學習路徑 stage，讓 agent 能依使用者所在階段推薦。任務說明見 `BRIEF.md`。
 
 - 學習路徑 stage：`bouldering` → `toprope` → `lead` → `outdoor_sport` → `trad_multipitch`；跨階段或無法判定者標 `general`
 - topic：technique, training, injury_prevention, safety, gear, mental, nutrition, outdoor_ethics, competition

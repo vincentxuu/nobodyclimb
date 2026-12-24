@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "YouTube で見る",
+    "watchRouteVideo": "「{route}」を YouTube で見る",
     "subtitle": "クライミングアシスタント",
     "noQuotaLimit": "利用制限なし",
     "remaining": "残り {remaining}/{limit}",
@@ -57,6 +59,15 @@
     "goodAria": "良い回答",
     "badAria": "悪い回答",
     "sources": "参考情報",
+    "routeDetails": {
+      "sport": "スポート",
+      "trad": "トラッド",
+      "boulder": "ボルダリング",
+      "mixed": "ミックス",
+      "toprope": "トップロープ",
+      "closed": "閉鎖中・登攀禁止",
+      "not_recommended": "登攀非推奨"
+    },
     "sourceType": {
       "route": "ルート",
       "crag": "岩場",

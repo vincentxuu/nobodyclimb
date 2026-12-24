@@ -367,6 +367,43 @@ describe('useChatSession', () => {
     expect(mocked.getChatMessages).toHaveBeenCalledWith('s9')
     expect(hook.result.current.messages[1].sources).toHaveLength(1)
     expect(hook.result.current.messages[1].suggestedQuestions).toEqual(['x'])
+    expect(hook.result.current.suggestedQuestions).toEqual(['x'])
+  })
+
+  it('明確開啟空白對話，不抓最近的 session，但仍載入配額', async () => {
+    mocked.getMyQuota.mockResolvedValue(QUOTA)
+    const hook = renderHook(() => useChatSession({ locale: 'zh', startFresh: true }))
+    await waitFor(() => expect(hook.result.current.quota).toEqual(QUOTA))
+    expect(mocked.getChatSessionsPage).not.toHaveBeenCalled()
+    expect(mocked.getChatMessages).not.toHaveBeenCalled()
+    expect(hook.result.current.messages).toEqual([])
+  })
+
+  it('切換歷史後只顯示最後完成的回答所附追問，清理路線網址並去重', async () => {
+    const { hook } = await setup()
+    const answer = {
+      id: '2',
+      role: 'assistant' as const,
+      content: '回答',
+      created_at: 2,
+      suggested_questions: '["[錦蛇](/crag/x/route/y)呢？", "錦蛇呢？", null]',
+    }
+    mocked.getChatMessages.mockResolvedValueOnce([answer])
+    await act(async () => {
+      await hook.result.current.switchSession('s2')
+    })
+    expect(hook.result.current.suggestedQuestions).toEqual(['錦蛇呢？'])
+    for (const last of [
+      { ...answer, status: 'stopped' },
+      { ...answer, role: 'user' as const },
+      { ...answer, content: '' },
+    ]) {
+      mocked.getChatMessages.mockResolvedValueOnce([answer, last])
+      await act(async () => {
+        await hook.result.current.switchSession('s3')
+      })
+      expect(hook.result.current.suggestedQuestions).toEqual([])
+    }
   })
 
   it('歷史列表分頁載入更多', async () => {

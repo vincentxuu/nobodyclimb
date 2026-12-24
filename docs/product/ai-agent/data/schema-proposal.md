@@ -1,4 +1,4 @@
-# Beta 參考資料 D1 表結構草稿
+# 攀岩助理參考資料 D1 表結構草稿
 
 這是草稿，還不是 migration。實作時走 `add-db-migration` skill。
 慣例沿用 `backend/src/db/schema.sql`：`id TEXT PRIMARY KEY`、`latitude`／`longitude REAL`、JSON 陣列存成 TEXT、`created_at TEXT DEFAULT (datetime('now'))`。
@@ -19,14 +19,14 @@
 
 顯示規則：
 
-| status | 前台（列表、搜尋、地圖、Beta 推薦、出攀規劃） | 管理後台 |
+| status | 前台（列表、搜尋、地圖、攀岩助理推薦、出攀規劃） | 管理後台 |
 |---|---|---|
 | `active` | 正常顯示 | 顯示 |
 | `unverified` | 正常顯示，不加標籤 | 顯示 |
 | `suspended` | 正常顯示，加「暫停開放」標籤 | 顯示 |
 | `closed` | **完全不顯示** | 顯示，可還原 |
 
-- 前台 API 與 Beta agent 工具的**每一個**查詢都要加 `deleted_at IS NULL`，包括：
+- 前台 API 與攀岩助理工具的**每一個**查詢都要加 `deleted_at IS NULL`，包括：
   - 列表、單筆（id／slug）、精選
   - 搜尋與自動完成
   - 地圖、統計數字

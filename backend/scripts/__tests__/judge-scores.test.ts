@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   aggregateJudgeScores,
+  summarizeServerJudge,
   collectJudgeScores,
   fetchTraceJudgeScores,
   scoreValue,
@@ -184,4 +185,14 @@ describe('aggregateJudgeScores', () => {
     expect(r.by_category.simple).toMatchObject({ traced: 2, judged: 1, coverage: 0.5 })
     expect(r.by_category.simple.scores['judge.groundedness']).toEqual({ avg: 1, count: 1 })
   })
+})
+
+it('後端評分只計入應評且兩項分數完整的答案，零分仍屬完整', () => {
+  expect(summarizeServerJudge([
+    { judge_expected: true, groundedness_score: 0, auto_score: 0 },
+    { judge_expected: true, groundedness_score: null, auto_score: 1 },
+    { judge_expected: true, groundedness_score: 1 },
+    { judge_expected: false },
+    {},
+  ])).toEqual({ expected: 3, complete: 1, skipped: 1, unknown: 1 })
 })

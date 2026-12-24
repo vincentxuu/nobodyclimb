@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createProvider } from '../../orchestrators/ai-graph/providers'
 import { AnthropicProvider } from '../../orchestrators/ai-graph/providers/anthropic'
 import { CloudflareProvider } from '../../orchestrators/ai-graph/providers/cloudflare'
-import { GitHubModelsProvider } from '../../orchestrators/ai-graph/providers/github'
 import { GoogleProvider } from '../../orchestrators/ai-graph/providers/google'
 import { OpenAIProvider } from '../../orchestrators/ai-graph/providers/openai'
 import type { ToolSchema } from '../../orchestrators/ai-graph/providers/types'
@@ -397,10 +397,13 @@ describe('GoogleProvider.chatWithTools', () => {
 })
 
 // ---------------------------------------------------------------------------
-// GitHub Models — chatWithTools (delegates to OpenAI adapter)
+// OpenRouter / OpenCode — chatWithTools (delegates to OpenAI adapter)
 // ---------------------------------------------------------------------------
 
-describe('GitHubModelsProvider.chatWithTools', () => {
+describe.each([
+  ['openrouter', 'OPENROUTER_API_KEY', 'https://openrouter.ai/api/v1/chat/completions'],
+  ['opencode', 'OPENCODE_API_KEY', 'https://opencode.ai/zen/v1/chat/completions'],
+] as const)('%s chatWithTools', (name, key, endpoint) => {
   function mockFetch(responseBody: unknown, status = 200) {
     return vi.fn().mockResolvedValue({
       ok: status >= 200 && status < 300,
@@ -410,7 +413,7 @@ describe('GitHubModelsProvider.chatWithTools', () => {
     })
   }
 
-  it('uses token auth header', async () => {
+  it('uses Bearer auth header', async () => {
     const originalFetch = globalThis.fetch
     const fetchMock = mockFetch({
       choices: [
@@ -423,11 +426,11 @@ describe('GitHubModelsProvider.chatWithTools', () => {
     })
     globalThis.fetch = fetchMock
     try {
-      const provider = new GitHubModelsProvider('gh-token')
+      const provider = createProvider(name, { [key]: 'test-key' } as never)
       await provider.chatWithTools!(MESSAGES, SAMPLE_TOOLS)
       const callArgs = fetchMock.mock.calls[0]
-      expect(callArgs[0]).toContain('models.github.ai')
-      expect(callArgs[1].headers.Authorization).toBe('token gh-token')
+      expect(callArgs[0]).toBe(endpoint)
+      expect(callArgs[1].headers.Authorization).toBe('Bearer test-key')
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -442,7 +445,7 @@ describe('GitHubModelsProvider.chatWithTools', () => {
             content: null,
             tool_calls: [
               {
-                id: 'gh-call-1',
+                id: 'tool-call-1',
                 function: { name: 'search_routes', arguments: '{"query":"大砲岩"}' },
               },
             ],
@@ -453,7 +456,7 @@ describe('GitHubModelsProvider.chatWithTools', () => {
       usage: { prompt_tokens: 100, completion_tokens: 30 },
     })
     try {
-      const provider = new GitHubModelsProvider('gh-token')
+      const provider = createProvider(name, { [key]: 'test-key' } as never)
       const result = await provider.chatWithTools!(MESSAGES, SAMPLE_TOOLS)
       expect(result.stopReason).toBe('tool_use')
       expect(result.toolCalls[0].name).toBe('search_routes')

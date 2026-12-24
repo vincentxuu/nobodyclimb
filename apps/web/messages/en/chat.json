@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "Watch on YouTube",
+    "watchRouteVideo": "Watch {route} on YouTube",
     "subtitle": "Climbing assistant",
     "noQuotaLimit": "No quota limit",
     "remaining": "{remaining}/{limit} left",
@@ -57,6 +59,15 @@
     "goodAria": "Good response",
     "badAria": "Bad response",
     "sources": "Sources",
+    "routeDetails": {
+      "sport": "Sport",
+      "trad": "Trad",
+      "boulder": "Bouldering",
+      "mixed": "Mixed",
+      "toprope": "Top rope",
+      "closed": "Closed to climbing",
+      "not_recommended": "Climbing not recommended"
+    },
     "sourceType": {
       "route": "Route",
       "crag": "Crag",

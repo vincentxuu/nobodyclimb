@@ -3,6 +3,7 @@ import type { AiLocale, Env } from '../../types'
 import { buildAgentBasePrompt } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
 import { injectRouteLinks } from '../core/documents'
+import { limitRouteRecommendations } from '../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../domain/memory'
 import {
   buildAscentContext,
@@ -68,11 +69,14 @@ type PartialModelConfig = Partial<ModelConfig> & {
 
 function normalizeModelConfig(
   value: PartialModelConfig | undefined,
-  fallback: ModelConfig
+  fallback: ModelConfig,
+  allowDecision = false
 ): ModelConfig {
+  if ((value?.provider as string | undefined) === 'github') return fallback
+  if (value?.provider === 'opencode-go' && !allowDecision) return fallback
   return {
     provider: value?.provider ?? fallback.provider,
-    model: value?.model ?? fallback.model,
+    model: value?.model ?? (value?.provider === 'opencode-go' ? 'jev-1.14' : fallback.model),
     temperature: value?.temperature ?? fallback.temperature,
     maxTokens: value?.maxTokens ?? fallback.maxTokens,
     // admin 可在 agent_models JSON 加 "thinking": true 重新開啟推理模型的 thinking
@@ -105,7 +109,7 @@ export async function loadModelMap(db: D1Database): Promise<ModelMap> {
       multiQuery: normalizeModelConfig(parsed.multiQuery, DEFAULT_MODEL_MAP.multiQuery),
       textToSql: normalizeModelConfig(parsed.textToSql, DEFAULT_MODEL_MAP.textToSql),
       rerank: normalizeModelConfig(parsed.rerank, DEFAULT_MODEL_MAP.rerank),
-      judge: normalizeModelConfig(parsed.judge, DEFAULT_MODEL_MAP.judge),
+      judge: normalizeModelConfig(parsed.judge, DEFAULT_MODEL_MAP.judge, true),
       embedding: normalizeModelConfig(parsed.embedding, DEFAULT_MODEL_MAP.embedding),
     }
   } catch {
@@ -378,7 +382,11 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         const guarded = await runPostLoopGuards(result.answer, query, env, models)
         // 與 pipeline 一致：後處理注入站內路線連結與影片連結
         const aiSources = gathered.sources.map(toAISource)
-        const finalAnswer = injectRouteLinks(guarded, aiSources)
+        const finalAnswer = limitRouteRecommendations(
+          injectRouteLinks(guarded, aiSources),
+          query,
+          aiSources
+        )
 
         if (waitUntilCtx && userId) {
           waitUntilCtx.waitUntil(extractMemoriesFromQuery(query, userId, env.DB, env.AI))
@@ -473,8 +481,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     memorySummary,
     ascentContext,
     abilityLevel,
-    buildAgentBasePrompt(toolsSection, capabilitySection) +
-      (params.formatRules ? `\n\n${params.formatRules}` : '')
+    buildAgentBasePrompt(toolsSection, capabilitySection, params.formatRules)
   )
   const proactiveSection = buildProactivePromptSection(proactiveCtx)
   const systemPrompt = [
@@ -530,7 +537,11 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   }
   // 與 pipeline 一致：後處理注入站內路線連結與影片連結
   const aiSources = result.sources.map(toAISource)
-  const finalAnswer = injectRouteLinks(guardedAnswer, aiSources)
+  const finalAnswer = limitRouteRecommendations(
+    injectRouteLinks(guardedAnswer, aiSources),
+    query,
+    aiSources
+  )
 
   // 7. Async observers + tool stats（非同步，不擋回應）
   if (waitUntilCtx) {
@@ -540,6 +551,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         answer: finalAnswer,
         userId,
         totalTokens: tracker.getTotalTokens(),
+        judgeContext: result.sources
+          .filter((source) => source.excerpt)
+          .slice(0, 8)
+          .map((source) => `${source.title}: ${source.excerpt}`)
+          .join('\n')
+          .slice(0, 2000),
       })
     )
     waitUntilCtx.waitUntil(updateToolStats(env.DB, tracker.getTurnRecords()))

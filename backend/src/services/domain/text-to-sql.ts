@@ -6,6 +6,8 @@ import {
   ROUTE_CLOSURE_LABELS,
   routeClosureExclusionSql,
 } from '../core/route-closure'
+import { VALID_YOUTUBE_ID_SQL } from '../core/route-video'
+import { rankCandidatesSql } from './candidate-ranking'
 import { gradeOrderSql, normalizeGradeSort } from './grade-order'
 
 export class SqlExecutionError extends Error {
@@ -29,6 +31,9 @@ const ROUTE_TYPE_MAP: Record<string, string> = {
   trad: 'trad',
   boulder: 'boulder',
   mixed: 'mixed',
+  上方架繩: 'toprope',
+  上方確保: 'toprope',
+  toprope: 'toprope',
 }
 
 // ascent_type 縮寫→enum 對應
@@ -131,7 +136,7 @@ export function buildGradeFilter(
     const [min, max] = grade.split('-')
     push(gradeCompareSql(col, '>=', min.trim()))
     push(gradeCompareSql(col, '<=', max.trim()))
-  } else if (grade && /^5\.\d+$/.test(grade)) {
+  } else if (grade && /^5\.\d{2}$/.test(grade)) {
     // 基礎難度（如 "5.10"）→ LIKE 前綴匹配 5.10/5.10a/5.10b/...
     clauses.push(`${col} LIKE ?`)
     binds.push(`${grade}%`)
@@ -274,27 +279,66 @@ export class TextToSqlService {
   // Hybrid 候選集查詢（最多 20 條）
   async queryCandidates(
     params: Record<string, unknown>,
-    excluded_ids?: string[]
+    excluded_ids?: string[],
+    preferredIds?: string[]
   ): Promise<Record<string, unknown>[]> {
     params = normalizeGradeParams(params)
     try {
-      const cragId = params.crag_id as string | undefined
       const grade = params.grade as string | undefined
       const gradeMin = params.grade_min as string | undefined
       const gradeMax = params.grade_max as string | undefined
       const routeType = this.normalizeRouteType(params.route_type as string | undefined)
 
-      let sql =
-        'SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE 1=1'
+      // 避免未知類型、無效範圍被共用的寬鬆清單查詢忽略。
+      if (params.route_type && !routeType) return []
+      if (grade && (gradeMin || gradeMax)) return []
+      if ((gradeMin && !parseYdsGrade(gradeMin)) || (gradeMax && !parseYdsGrade(gradeMax)))
+        return []
+      if (grade?.includes('-') && !grade.endsWith('-')) {
+        const range = grade.split('-')
+        if (range.length !== 2 || !range.every(parseYdsGrade)) return []
+      }
+
+      let sql = `SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.bolt_count, r.height, c.name as crag_name, a.name as area_name
+                 FROM routes r JOIN crags c ON r.crag_id = c.id LEFT JOIN areas a ON a.id = r.area_id AND a.crag_id = r.crag_id WHERE r.status = 'published'`
       const binds: unknown[] = []
 
-      if (cragId) {
-        sql += ' AND r.crag_id = ?'
-        binds.push(cragId)
+      // 名稱無法解析成 ID 時仍以原始名稱精確比對，不能退化為全站查詢。
+      for (const [key, column] of Object.entries({
+        crag_id: 'r.crag_id',
+        crag_name: 'c.name',
+        area_id: 'r.area_id',
+        region: 'c.region',
+      })) {
+        if (params[key]) {
+          sql += ` AND ${column} = ?`
+          binds.push(params[key])
+        }
       }
-      const gradeFilter = buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
-      sql += gradeFilter.sql
-      binds.push(...gradeFilter.binds)
+      if (params.area_name) {
+        sql += ' AND r.area_id IN (SELECT id FROM areas WHERE crag_id = r.crag_id AND name = ?)'
+        binds.push(params.area_name)
+      }
+      if (grade && (/^5\.\d$/.test(grade) || grade.endsWith('-'))) {
+        // 5.1 不可前綴比對到 5.10，5.10- 也不是開放區間。
+        sql += ' AND r.grade = ?'
+        binds.push(grade)
+      } else {
+        const gradeFilter = buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
+        sql += gradeFilter.sql
+        binds.push(...gradeFilter.binds)
+      }
+      // 整級推薦只採用明確標示該級或 a–d 的路線，不能把 5.11? 算進總數。
+      const wholeGrade = !!grade && /^5\.1[0-5]$/.test(grade)
+      if (wholeGrade) {
+        sql += ' AND (r.grade = ? OR lower(r.grade) GLOB ?)'
+        binds.push(grade, grade + '[a-d]')
+        // 有些舊資料仍沿用改線前的級數，文字已明示難度不確定。
+        for (const field of ['r.description', 'r.tips']) {
+          sql += ` AND COALESCE(${field}, '') NOT LIKE '%難度未定%'
+                   AND COALESCE(${field}, '') NOT LIKE '%難度評級低於%' `
+        }
+      }
       if (routeType) {
         sql += ' AND r.route_type = ?'
         binds.push(routeType)
@@ -305,15 +349,18 @@ export class TextToSqlService {
       binds.push(...closure.binds)
       // 排除已完攀路線（推薦情境）
       if (excluded_ids && excluded_ids.length > 0) {
-        const placeholders = excluded_ids.map(() => '?').join(', ')
-        sql += ` AND r.id NOT IN (${placeholders})`
-        binds.push(...excluded_ids)
+        sql += ' AND r.id NOT IN (SELECT value FROM json_each(?))'
+        binds.push(JSON.stringify(excluded_ids))
       }
 
-      sql += ` ORDER BY ${gradeOrderSql('r.grade')}, r.name ASC LIMIT 20`
-
+      if (preferredIds?.length) binds.push(JSON.stringify(preferredIds))
       const result = await this.db
-        .prepare(sql)
+        .prepare(
+          rankCandidatesSql(sql, {
+            groupByType: wholeGrade && !routeType && !preferredIds?.length,
+            prefer: !!preferredIds?.length,
+          })
+        )
         .bind(...binds)
         .all<Record<string, unknown>>()
       // SQL 已排除；這裡再用同一份關鍵字擋一次，避免 description 以外的寫法漏網
@@ -468,7 +515,7 @@ export class TextToSqlService {
     const routeId = this.requireParam(params, 'route_id')
     const result = await this.db
       .prepare(
-        'SELECT r.name, r.grade, r.bolt_count, r.height, r.route_type, r.description, r.tips, r.first_ascent, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE r.id = ?'
+        'SELECT r.id, r.crag_id, r.name, r.grade, r.bolt_count, r.height, r.route_type, r.description, r.tips, r.first_ascent, c.name as crag_name FROM routes r JOIN crags c ON r.crag_id = c.id WHERE r.id = ?'
       )
       .bind(routeId)
       .all<Record<string, unknown>>()
@@ -484,7 +531,7 @@ export class TextToSqlService {
     const [cragResult, areaResult] = await Promise.all([
       this.db
         .prepare(
-          'SELECT name, region, description, climbing_types, difficulty_range, route_count, bolt_count, rock_type, best_seasons, access_info FROM crags WHERE id = ?'
+          'SELECT id, name, region, description, climbing_types, difficulty_range, route_count, bolt_count, rock_type, best_seasons, access_info FROM crags WHERE id = ?'
         )
         .bind(cragId)
         .all<Record<string, unknown>>(),
@@ -513,7 +560,7 @@ export class TextToSqlService {
       gradeMax: params.grade_max as string | undefined,
     })
     let sql =
-      'SELECT c.name, c.region, COUNT(r.id) as route_count FROM crags c LEFT JOIN routes r ON c.id = r.crag_id'
+      'SELECT c.id, c.name, c.region, COUNT(r.id) as route_count FROM crags c LEFT JOIN routes r ON c.id = r.crag_id'
     sql += gradeFilter.sql
     const binds: unknown[] = [...gradeFilter.binds]
     if (routeType) {
@@ -527,6 +574,19 @@ export class TextToSqlService {
       .bind(...binds)
       .all<Record<string, unknown>>()
     return result.results || []
+  }
+
+  // 一次取回問題中各岩場的分布。未標級的路線仍計入總數，與單岩場統計一致。
+  async gradeDistributions(cragIds: string[]) {
+    const result = await this.db
+      .prepare(
+        `SELECT crag_id, grade, COUNT(*) AS count
+       FROM routes WHERE crag_id IN (SELECT value FROM json_each(?))
+       GROUP BY crag_id, grade ORDER BY ${gradeOrderSql('grade')}, grade`
+      )
+      .bind(JSON.stringify(cragIds))
+      .all<{ crag_id: string; grade: string | null; count: number }>()
+    return result.results
   }
 
   private async gradeDistribution(
@@ -572,7 +632,7 @@ export class TextToSqlService {
   ): Promise<Record<string, unknown>[]> {
     const routeId = this.requireParam(params, 'route_id')
     const result = await this.db
-      .prepare('SELECT name, grade, first_ascent FROM routes WHERE id = ?')
+      .prepare('SELECT id, crag_id, name, grade, first_ascent FROM routes WHERE id = ?')
       .bind(routeId)
       .all<Record<string, unknown>>()
     return result.results || []
@@ -588,7 +648,7 @@ export class TextToSqlService {
     const routeId = this.requireParam(params, 'route_id')
     const result = await this.db
       .prepare(
-        'SELECT v.title, v.youtube_id, v.thumbnail_url FROM videos v JOIN route_videos rv ON v.id = rv.video_id JOIN routes r ON rv.route_id = r.id WHERE r.id = ? ORDER BY rv.sort_order ASC'
+        'SELECT v.id, v.title, v.youtube_id, v.thumbnail_url FROM videos v JOIN route_videos rv ON v.id = rv.video_id JOIN routes r ON rv.route_id = r.id WHERE r.id = ? ORDER BY rv.sort_order ASC'
       )
       .bind(routeId)
       .all<Record<string, unknown>>()
@@ -600,11 +660,56 @@ export class TextToSqlService {
   ): Promise<Record<string, unknown>[]> {
     const cragId = this.requireParam(params, 'crag_id')
     const limit = this.safeLimit(params, 'limit', 50, 50)
+    const routeType = this.normalizeRouteType(params.route_type as string | undefined)
+    if (params.route_type && !routeType) return []
+    const grade = params.grade as string | undefined
+    const gradeMin = params.grade_min as string | undefined
+    const gradeMax = params.grade_max as string | undefined
+    if ((gradeMin && !parseYdsGrade(gradeMin)) || (gradeMax && !parseYdsGrade(gradeMax))) return []
+    const grades =
+      grade && /^5\.\d$/.test(grade)
+        ? { sql: ' AND r.grade = ?', binds: [grade] }
+        : buildGradeFilter('r.grade', { grade, gradeMin, gradeMax })
+    const closure = routeClosureExclusionSql(['r.description', 'r.tips'])
+    const binds = [cragId, ...grades.binds, ...closure.binds]
+    let extra = ''
+    for (const [field, value] of [
+      ['r.route_type', routeType],
+      ['r.area_id', params.area_id],
+      ['a.name', params.area_name],
+    ]) {
+      if (!value) continue
+      extra += ` AND ${field} = ?`
+      binds.push(value)
+    }
+    if (Array.isArray(params.excluded_ids) && params.excluded_ids.length) {
+      extra += ' AND r.id NOT IN (SELECT value FROM json_each(?))'
+      binds.push(JSON.stringify(params.excluded_ids))
+    }
+    let priority = ''
+    if (Array.isArray(params.preferred_ids) && params.preferred_ids.length) {
+      priority = 'CASE WHEN id IN (SELECT value FROM json_each(?)) THEN 0 ELSE 1 END, '
+      binds.push(JSON.stringify(params.preferred_ids))
+    }
+    // 先依路線取最新可用影片，再排序與截斷，避免同一條路線占去多個名額。
     const result = await this.db
       .prepare(
-        `SELECT r.name, r.grade, r.route_type, r.description, r.tips, COUNT(rv.id) as video_count, COUNT(*) OVER() AS total_count FROM routes r JOIN route_videos rv ON r.id = rv.route_id WHERE r.crag_id = ? GROUP BY r.id ORDER BY ${gradeOrderSql('r.grade', normalizeGradeSort(params.sort))}, r.name ASC LIMIT ?`
+        `WITH clips AS (
+          SELECT r.id, r.crag_id, r.name, r.grade, r.route_type, r.description, r.tips,
+                 c.name AS crag_name, a.name AS area_name, r.height, v.youtube_id,
+                 COUNT(*) OVER (PARTITION BY r.id) AS video_count,
+                 ROW_NUMBER() OVER (PARTITION BY r.id ORDER BY COALESCE(v.published_at, rv.created_at) DESC, rv.id) AS position
+          FROM routes r JOIN crags c ON c.id = r.crag_id LEFT JOIN areas a ON a.id = r.area_id
+          JOIN route_videos rv ON r.id = rv.route_id JOIN videos v ON v.id = rv.video_id
+          WHERE r.crag_id = ? AND r.status = 'published' AND ${VALID_YOUTUBE_ID_SQL}
+          ${grades.sql} ${closure.sql} ${extra}
+        )
+        SELECT id, crag_id, name, grade, route_type, description, tips, crag_name, area_name, height,
+               youtube_id, video_count, COUNT(*) OVER() AS total_count
+        FROM clips WHERE position = 1
+        ORDER BY ${priority}${gradeOrderSql('grade', normalizeGradeSort(params.sort))}, name, id LIMIT ?`
       )
-      .bind(cragId, limit)
+      .bind(...binds, limit)
       .all<Record<string, unknown>>()
     return result.results || []
   }

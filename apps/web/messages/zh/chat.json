@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "在 YouTube 觀看影片",
+    "watchRouteVideo": "在 YouTube 觀看「{route}」的影片",
     "subtitle": "攀岩助理",
     "noQuotaLimit": "無配額限制",
     "remaining": "剩餘 {remaining}/{limit}",
@@ -57,6 +59,15 @@
     "goodAria": "好評",
     "badAria": "差評",
     "sources": "參考來源",
+    "routeDetails": {
+      "sport": "運攀",
+      "trad": "傳攀",
+      "boulder": "抱石",
+      "mixed": "混合",
+      "toprope": "上方架繩",
+      "closed": "已封閉，不可攀登",
+      "not_recommended": "不建議攀登"
+    },
     "sourceType": {
       "route": "路線",
       "crag": "岩場",

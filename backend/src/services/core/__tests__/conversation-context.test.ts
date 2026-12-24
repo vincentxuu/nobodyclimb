@@ -111,6 +111,13 @@ describe('isSameResponse', () => {
     expect(isSameResponse(body, `${body}\n---SUGGESTIONS---\n1. 這些路線有影片嗎？`)).toBe(true)
   })
 
+  it('補上 YouTube 圖示連結後，追問仍能找到同一輪的來源', () => {
+    const raw = '首選 [高檔快扣](/crag/longdong/route/A)，岩場區域：後門，路線長度：28m。'
+    const enriched = raw.replace('，岩場', ' [觀看影片](https://youtube.com/watch?v=abc)，岩場')
+    expect(isSameResponse(raw, enriched)).toBe(true)
+    expect(isSameResponse(raw, enriched.replace('高檔快扣', '秘密開關'))).toBe(false)
+  })
+
   it('不同回答不會誤配', () => {
     expect(isSameResponse('龍洞校門口有以下幾條入門路線可以參考看看', body)).toBe(false)
   })

@@ -14,6 +14,7 @@ import {
 import { deleteMemory, getUserMemories } from '../repositories/memory'
 import { type ClefGuardrailTrace, runClefInputGuardrail } from '../services/core/clef-guardrail'
 import { EmbeddingService } from '../services/core/embedding'
+import { enrichStoredRoutes } from '../services/core/route-details'
 import { RecommendationService } from '../services/domain/recommendation'
 import { QueryService } from '../services/entry'
 import { IndexingService } from '../services/indexing'
@@ -887,6 +888,7 @@ aiRoutes.get(
       }
       return { ...row, sources }
     })
+    await enrichStoredRoutes(c.env.DB, data)
 
     return c.json({ success: true, data })
   }

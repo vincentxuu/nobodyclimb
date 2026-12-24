@@ -1,8 +1,19 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import { limitRouteRecommendations } from '../../../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
-import { mergeCarryOverSources, parseSuggestedQuestions } from '../../pipeline/utils'
+import {
+  buildHybridCandidateSources,
+  mergeCarryOverSources,
+  parseSuggestedQuestions,
+  pickMentionedSources,
+} from '../../pipeline/utils'
+import {
+  gradeSelectionPrompt,
+  needsGradeSelection,
+  renderGradeSelection,
+} from '../../recommendation-candidates'
 import { ChatMessage } from '../providers/types'
 import { GraphState } from '../state'
 
@@ -147,7 +158,10 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
       state.carryOverContext && !retrievedContext.startsWith(state.carryOverContext)
         ? `${state.carryOverContext}\n\n---\n\n${retrievedContext}`
         : retrievedContext
-    const prompt = prompts['QUERY_TEMPLATE'].replace('{context}', context).replace('{query}', query)
+    const selectGrades = needsGradeSelection(state)
+    const prompt = selectGrades
+      ? `使用者問題：${query}\n本輪候選：\n${retrievedContext}`
+      : prompts['QUERY_TEMPLATE'].replace('{context}', context).replace('{query}', query)
 
     const recentHistory = state.recentHistory
     const historyLLMMessages = recentHistory.slice(-pipelineConfig.chat_history_depth).map((m) => ({
@@ -162,11 +176,14 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
       state.memorySummary ?? null,
       state.ascentContext ?? null,
       state.abilityLevel ?? null,
-      prompts['SYSTEM_PROMPT']
+      selectGrades ? gradeSelectionPrompt(query) : prompts['SYSTEM_PROMPT']
     )
 
     const llmMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-      { role: 'system' as const, content: personalizedSystemPrompt },
+      {
+        role: 'system' as const,
+        content: personalizedSystemPrompt,
+      },
       ...historyLLMMessages,
       { role: 'user' as const, content: prompt },
     ]
@@ -185,7 +202,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
         thinking: false,
         maxTokens: pipelineConfig.max_tokens_generation,
         gatewayOptions: state.gatewayOptions,
-        onToken: state.onToken,
+        onToken: selectGrades ? async () => {} : state.onToken,
         signal: state.abortSignal,
       })
       rawLLMAnswer = streamResult.content || '抱歉，無法生成回答，請稍後再試。'
@@ -226,9 +243,17 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
       state.circuitBreaker.recordSuccess().catch(() => {})
     }
 
+    const selection =
+      selectGrades && state.sqlCandidates
+        ? renderGradeSelection(rawLLMAnswer, state.sqlCandidates, query)
+        : undefined
+    if (selection) {
+      rawLLMAnswer = selection.answer
+    }
     let { answer: parsedAnswer, suggested_questions } = parseSuggestedQuestions(rawLLMAnswer)
 
     const generationTrace: Record<string, unknown> = {}
+    if (selection) generationTrace.selection_fallback = selection.fallback
     if (suggested_questions.length > 0) {
       generationTrace.suggested_questions = suggested_questions
     }
@@ -247,14 +272,30 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
     // 回答有提到的上一輪路線併入 sources：來源卡片、連結注入、下一輪追問的來源鏈都靠它
     const finalSources = cannotAnswer
       ? []
-      : mergeCarryOverSources(parsedAnswer, state.carryOverSources, state.sources)
+      : selection
+        ? buildHybridCandidateSources(selection.rows)
+        : mergeCarryOverSources(
+            parsedAnswer,
+            state.carryOverSources,
+            state.queryType === 'hybrid'
+              ? [
+                  ...(state.sources ?? []),
+                  ...pickMentionedSources(
+                    parsedAnswer,
+                    buildHybridCandidateSources(state.sqlCandidates)
+                  ),
+                ]
+              : state.sources
+          )
 
     // 注入路線連結
-    const answer =
+    const linkedAnswer =
       !cannotAnswer && finalSources.length > 0
         ? queryService.injectRouteLinks(parsedAnswer, finalSources)
         : parsedAnswer
+    const answer = limitRouteRecommendations(linkedAnswer, query, finalSources)
 
+    if (selection && state.streamingMode) await state.onToken?.(answer)
     endSpan(span, { output: { answerLength: answer.length } })
 
     return {

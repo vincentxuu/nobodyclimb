@@ -1,4 +1,48 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./.dev.vars)",
+      "Read(./**/.dev.vars)",
+      "Bash(git push origin main)",
+      "Bash(git push origin main *)",
+      "Bash(git push origin develop)",
+      "Bash(git push origin develop *)",
+      "Bash(git push origin HEAD:main*)",
+      "Bash(git push origin HEAD:develop*)",
+      "Bash(git push origin main:main*)",
+      "Bash(git push origin develop:develop*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(pnpm deploy:production*)",
+      "Bash(pnpm run deploy:production*)",
+      "Bash(pnpm --filter * deploy:production*)",
+      "Bash(pnpm db:migrate:remote*)",
+      "Bash(pnpm db:migrate:production*)",
+      "Bash(pnpm run db:migrate:remote*)",
+      "Bash(pnpm run db:migrate:production*)",
+      "Bash(wrangler deploy --env production*)",
+      "Bash(npx wrangler deploy --env production*)",
+      "Bash(scripts/restore-*)",
+      "Bash(./scripts/restore-*)",
+      "Bash(bash scripts/restore-*)",
+      "Bash(*restore-preview-to-prod*)",
+      "Bash(*restore-d1.sh*production*)"
+    ],
+    "ask": [
+      "Bash(wrangler deploy*)",
+      "Bash(npx wrangler deploy*)",
+      "Bash(wrangler d1*)",
+      "Bash(npx wrangler d1*)",
+      "Bash(pnpm deploy*)",
+      "Bash(pnpm run deploy*)",
+      "Bash(pnpm db:migrate*)",
+      "Bash(pnpm run db:migrate*)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {

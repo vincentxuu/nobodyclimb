@@ -83,7 +83,8 @@ grep -n "<table>" backend/src/db/schema.sql || grep -rln "CREATE TABLE.*<table>"
 ## Provider 與模型
 
 - Provider 由 env `LLM_PROVIDER`/`EMBEDDING_PROVIDER` 選（default `cloudflare`＝Workers AI binding，免 key）。
-  其他 provider 需 secret：`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/**`GOOGLE_AI_API_KEY`**（不是 GEMINI_API_KEY）。
+  其他 provider 需 secret：`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/**`GOOGLE_AI_API_KEY`**（不是 GEMINI_API_KEY）/`OPENROUTER_API_KEY`/`OPENCODE_API_KEY`（相容 `OPENCODE_ZEN_API_KEY`）。
+  Agent Judge 可選 `opencode-go` Decision API，使用 `OPENCODE_GO_API_KEY`。
 - 預設模型（`react-agent/index.ts:27`、`query/config.ts:6`）：orchestrator `@cf/meta/llama-4-scout-17b-16e-instruct`
   （fallback `llama-3.1-8b-instruct`）、embedding `@cf/baai/bge-m3`、baseline LLM `@cf/google/gemma-3-12b-it`。
 - **LLM 回傳絕不假設是 string**：一律走 `query/types.ts` 的 `extractResponseText()`（事故 `7f949d9`：

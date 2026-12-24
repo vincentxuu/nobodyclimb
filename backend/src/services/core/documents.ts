@@ -45,6 +45,7 @@ export function routeTypeLabel(type: string): string {
     trad: '傳攀',
     boulder: '抱石',
     mixed: '混合',
+    toprope: '上方架繩',
   }
   return map[type.toLowerCase()] ?? type
 }
@@ -90,6 +91,12 @@ export function formatRouteLength(value: unknown): string {
   return text
 }
 
+// 路線描述可能本來就有句末標點，影片連結須放在句子之後。
+function finishSentence(text: string): string {
+  const trimmed = text.trimEnd()
+  return /[。！？.!?…]$/.test(trimmed) ? trimmed : `${trimmed}。`
+}
+
 // 統一路線摘要格式化：供 pipeline / agent / SQL 路徑共用
 // 輸入為純物件（Record<string, unknown>），欄位名稱參照 formatRouteForLLm / formatSqlRowForLLm 的慣例
 // 格式：⛰ 路線名稱，難度等級：5.10a，類型：運攀，岩場：龍洞，岩場區域：長巷，路線長度：22m。描述。
@@ -117,7 +124,7 @@ export function formatRouteSummary(data: Record<string, unknown>, videoUrl?: str
     if (closure) parts.push(`路線狀態：${ROUTE_CLOSURE_LABELS[closure]}`)
   }
 
-  let result = parts.join('，') + '。'
+  let result = finishSentence(parts.join('，'))
   if (videoUrl) {
     result += ` [觀看影片](${videoUrl})`
   }
@@ -202,9 +209,9 @@ export function formatSqlRowForLLM(row: Record<string, unknown>): string {
     .map(([key, value]) => formatSqlExtraField(key, value))
     .filter((part): part is string => part !== null)
   if (extras.length === 0) return summary
-  // formatRouteSummary 一律以「。」結尾；沒有路線欄位時只會是「。」
   const head = summary.endsWith('。') ? summary.slice(0, -1) : summary
-  return [head, ...extras].filter(Boolean).join('，') + '。'
+  const separator = /[！？.!?…]$/.test(head) ? '' : '，'
+  return finishSentence([head, extras.join('，')].filter(Boolean).join(separator))
 }
 
 // 依文件類型建立 URL
@@ -228,50 +235,89 @@ export function buildUrl(doc: AIDocument): string | undefined {
   return undefined
 }
 
+// 僅合併 YouTube 主機別名，保留時間戳與其他查詢參數。
+function videoKey(url: string): string {
+  return url.replace(/^https:\/\/www\.youtube\.com\//i, 'https://youtube.com/')
+}
+
+function linkRouteNames(body: string, routeSources: AISource[]) {
+  // 同名路線可能位於不同岩區，僅靠文字無法決定要連到哪一條。
+  const byTitle = new Map<string, AISource | null>()
+  for (const source of routeSources) {
+    const key = source.title.toLowerCase()
+    const previous = byTitle.get(key)
+    byTitle.set(key, previous === undefined || previous?.url === source.url ? source : null)
+  }
+
+  // 一次比對長短名稱，保護已有的連結與行內程式碼，避免在連結中再補連結。
+  const names = Array.from(byTitle.keys(), (name) =>
+    name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ).join('|')
+  const pattern = new RegExp(
+    '`[^`\\n]*`|\\[[^\\]\\n]+\\]\\([^)\\n]+\\)|https?://\\S+|(?:\\*\\*(' +
+      names +
+      ')\\*\\*|(' +
+      names +
+      '))',
+    'gi'
+  )
+  return body.replace(pattern, (match, bold, plain) => {
+    const name = bold || plain
+    const source = name && byTitle.get(name.toLowerCase())
+    if (!source) return match
+    const label = bold ? `**${source.title}**` : source.title
+    return `[${label}](${source.url})`
+  })
+}
+
 // LLM 回答後處理：將已知路線名稱替換為 markdown 連結，並於第一次出現時附上影片連結
 // 依名稱長度由長到短排序，避免短名稱提前匹配到長名稱的一部分
-export function injectRouteLinks(text: string, sources: AISource[]): string {
-  let result = text
+export function injectRouteLinks(
+  text: string,
+  sources: AISource[],
+  options?: { existingLinksOnly?: boolean }
+): string {
   const routeSources = sources
     .filter((s) => s.type === 'route' && s.url && s.title)
     .sort((a, b) => b.title.length - a.title.length)
 
+  if (!routeSources.length) return text
+
+  // Agent 路徑可能還沒拆出追問，不能把觀看影片按鈕加進下一輪問題。
+  const separator = text.search(/---\s*SUGGESTIONS---/)
+  const body = separator < 0 ? text : text.slice(0, separator)
+  const suggestions = text.slice(body.length)
+
+  const latestByUrl = new Map<string, string>()
   for (const source of routeSources) {
-    const name = source.title
-    const url = source.url!
-    const videoUrl = source.latestVideoUrl
-    const videoSuffix = videoUrl ? ` [觀看影片](${videoUrl})` : ''
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    let videoAdded = false
-
-    // Step 1: 獨立的 **name**（前面沒有 [，後面沒有 ](）→ [**name**](url) + 影片連結（僅第一次）
-    result = result.replace(new RegExp(`(?<!\\[)\\*\\*${escaped}\\*\\*(?!\\]\\()`, 'gi'), () => {
-      const suffix = !videoAdded && videoSuffix ? videoSuffix : ''
-      if (suffix) videoAdded = true
-      return `[**${name}**](${url})${suffix}`
-    })
-
-    // Step 2: 純文字 name（排除已在連結內的）→ [name](url)
-    result = result.replace(
-      new RegExp(`(?<!\\[\\*\\*|\\[)${escaped}(?!\\*\\*\\]|\\])`, 'gi'),
-      `[${name}](${url})`
-    )
-
-    // Step 3: LLM 已自行生成的連結 → 補上影片連結（僅第一次）
-    if (videoUrl && !videoAdded) {
-      result = result.replace(
-        new RegExp(`(\\[(?:\\*\\*)?${escaped}(?:\\*\\*)?\\]\\([^)]+\\))(?! \\[觀看影片\\])`, 'gi'),
-        (match) => {
-          if (!videoAdded) {
-            videoAdded = true
-            return `${match} [觀看影片](${videoUrl})`
-          }
-          return match
-        }
-      )
-    }
+    if (source.latestVideoUrl) latestByUrl.set(source.url!, source.latestVideoUrl)
   }
-  return result
+  let result = options?.existingLinksOnly ? body : linkRouteNames(body, routeSources)
+  if (!latestByUrl.size) return result + suggestions
+
+  // 同一支影片可能涵蓋多條路線。依前一個對應的站內連結分配按鈕，
+  // 保留模型已經放在說明末尾的影片，再替缺少影片的路線補上。
+  const seen = new Set<string>()
+  const lastRoute = new Map<string, string>()
+  result = result.replace(/ ?\[([^\]\n]+)\]\(([^)\n]+)\)/g, (match, label: string, url: string) => {
+    const video = latestByUrl.get(url)
+    if (video) lastRoute.set(videoKey(video), url)
+    if (!/^(觀看影片|观看影片|Watch video|動画を見る|동영상 보기)$/i.test(label.trim()))
+      return match
+    const route = lastRoute.get(videoKey(url))
+    if (!route) return match
+    if (seen.has(route)) return ''
+    seen.add(route)
+    return match
+  })
+  // 按實際 href 配對，不讓同名路線或外部同名連結帶到錯誤影片。
+  result = result.replace(/\[[^\]\n]+\]\(([^)\n]+)\)/g, (match, href: string) => {
+    const videoUrl = latestByUrl.get(href)
+    if (!videoUrl || seen.has(href)) return match
+    seen.add(href)
+    return `${match} [觀看影片](${videoUrl})`
+  })
+  return result + suggestions
 }
 
 // 輸出正規化保底：確保所有 RAG 模式（pipeline / agent / GK / SQL）回覆格式一致
@@ -291,7 +337,13 @@ export function normalizeResponseFormat(answer: string): string {
   // 4. 壓縮連續空行（超過 2 個換行壓為 2 個）
   result = result.replace(/\n{3,}/g, '\n\n')
 
-  return result.trim()
+  // 舊對話中的格式範例仍可能被模型照抄。只移除路線行內獨立成句的占位字串。
+  result = result.replace(/^.*(?:⛰|難度等級：|\/route\/).*$/gm, (line) =>
+    line.replace(/。(?:[ \t]*(?:路線描述或比較說明|描述)。)+/g, '。')
+  )
+
+  // 模型有時會在已有句末標點的路線描述後再加句號。保留縮寫與難度中的小數點。
+  return result.replace(/([。！？!?])。+(?=\s|$)/g, '$1').trim()
 }
 
 // SQL 路徑的程式化回答（組答案 LLM 逾時、回空字串或無 LLM provider 時使用）

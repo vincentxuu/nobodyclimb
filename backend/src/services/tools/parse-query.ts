@@ -1,3 +1,4 @@
+import { BOULDER_STYLE, parseRouteType } from '../core/climbing-schema'
 /**
  * parse-query 共用工具
  *
@@ -8,6 +9,7 @@
  */
 
 import type { ModelCallMeta } from '../core/model-fallback'
+import { parseYdsFilter } from '../core/yds-filter'
 import toolRegistry from '../orchestrators/tool-registry'
 import { detectUnknownPlace } from './unknown-place-guard'
 
@@ -54,23 +56,9 @@ export const RECOMMENDATION_PATTERN = /推薦|建議|類似|相似|差不多|下
  * 「5.11 到 5.12」→ grade_min + grade_max（text-to-sql 以數值比較，基礎難度上限含 a–d）
  */
 export function extractRouteFilters(query: string): Record<string, unknown> {
-  const params: Record<string, unknown> = {}
-  const rangeMatch = query.match(/(5\.\d+[a-d]?)\s*(?:到|至|~|～|-)\s*(5\.\d+[a-d]?)/i)
-  const gradeMatch = rangeMatch
-    ? null
-    : query.match(/(5\.\d+[a-d]?)\s*\+?\s*(含|及|或)?(以上|以下)?/i)
-  if (rangeMatch) {
-    params.grade_min = rangeMatch[1].toLowerCase()
-    params.grade_max = rangeMatch[2].toLowerCase()
-  } else if (gradeMatch) {
-    const grade = gradeMatch[1].toLowerCase()
-    if (gradeMatch[3] === '以上') params.grade_min = grade
-    else if (gradeMatch[3] === '以下') params.grade_max = grade
-    else params.grade = grade
-  }
-  if (/運攀|sport/i.test(query)) params.route_type = 'sport'
-  else if (/傳攀|trad/i.test(query)) params.route_type = 'trad'
-  else if (/抱石|boulder/i.test(query)) params.route_type = 'boulder'
+  const params: Record<string, unknown> = { ...parseYdsFilter(query) }
+  const type = parseRouteType(query)
+  if (type) params.route_type = type
   return params
 }
 
@@ -295,6 +283,35 @@ export async function parseQuery(
       config.fallback_model
     )
     parsedQuery = llm.result
+    // 文字分類器可能把「抱石難關」填成硬性類型，改以問題中的明確類型為準。
+    if (
+      parsedQuery?.params?.route_type &&
+      query.match(BOULDER_STYLE) &&
+      typeof parsedQuery.params.route_type === 'string' &&
+      parseRouteType(parsedQuery.params.route_type) === 'boulder'
+    ) {
+      const params = { ...parsedQuery.params }
+      const type = parseRouteType(query)
+      if (type) params.route_type = type
+      else delete params.route_type
+      parsedQuery = { ...parsedQuery, params }
+    }
+    // LLM 漏掉明確條件時才補上，保留既有的個人化區間與類型。
+    if (parsedQuery?.tool === 'hybrid') {
+      const params = { ...parsedQuery.params }
+      if (!params.crag_name) {
+        const crag = cragNames
+          .filter((name) => name && query.includes(name))
+          .sort((a, b) => b.length - a.length)[0]
+        if (crag) params.crag_name = crag
+      }
+      const { route_type, ...explicitGrade } = extractRouteFilters(query)
+      if (!params.grade && !params.grade_min && !params.grade_max) {
+        Object.assign(params, explicitGrade)
+      }
+      if (!params.route_type && route_type) params.route_type = route_type
+      parsedQuery = { ...parsedQuery, params }
+    }
     usage = llm.usage
     llmModelMeta = llm.modelMeta
   }

@@ -1,3 +1,5 @@
+import { parseYdsFilter, ydsNumericRange } from './yds-filter'
+
 // NLP 解析與難度轉換工具函式
 
 // 從 query 中偵測岩場區域/岩場/地區，接受預載資料避免重複查詢 DB
@@ -34,33 +36,7 @@ export function extractLocationFilter(
 // 從 query 文字中偵測 YDS 難度，回傳 Vectorize grade_numeric 範圍
 // 支援完整格式（5.12a）與縮寫格式（12a、12）
 export function extractGradeFilter(query: string): { $gte: number; $lte: number } | null {
-  const fullMatches = [...query.matchAll(/5\.(\d+)([a-d])?/gi)]
-  const shortMatches = [...query.matchAll(/\b(1[0-5])([a-d])?\b/gi)].filter(
-    (m) => !query.slice(Math.max(0, m.index! - 2), m.index!).includes('5.')
-  )
-  const allMatches = fullMatches.length > 0 ? fullMatches : shortMatches
-  if (allMatches.length === 0) return null
-
-  const numerics = allMatches.map((m) => {
-    const base = parseInt(m[1], 10) * 10
-    const suffix = m[2] ? 'abcd'.indexOf(m[2].toLowerCase()) : 0
-    return base + suffix
-  })
-
-  const min = Math.min(...numerics)
-  const maxMatch = allMatches.reduce((prev, curr) => {
-    const prevNum =
-      parseInt(prev[1], 10) * 10 + (prev[2] ? 'abcd'.indexOf(prev[2].toLowerCase()) : 0)
-    const currNum =
-      parseInt(curr[1], 10) * 10 + (curr[2] ? 'abcd'.indexOf(curr[2].toLowerCase()) : 0)
-    return currNum > prevNum ? curr : prev
-  })
-  // 若最大值的 grade 沒有 a-d 後綴，擴展到 +3（含 a/b/c/d 子等級）
-  const maxBase =
-    parseInt(maxMatch[1], 10) * 10 + (maxMatch[2] ? 'abcd'.indexOf(maxMatch[2].toLowerCase()) : 0)
-  const max = maxMatch[2] ? maxBase : maxBase + 3
-
-  return { $gte: min, $lte: max }
+  return ydsNumericRange(parseYdsFilter(query))
 }
 
 // 從 query 文字偵測使用者意圖，回傳適合的文件類型過濾（'crag' | 'route' | null）

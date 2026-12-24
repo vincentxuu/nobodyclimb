@@ -1,14 +1,14 @@
-import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import {
   buildSqlResultHeader,
-  formatRouteLength,
   formatSqlFallback,
   formatSqlRowForLLM,
 } from '../../../core/documents'
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
+import { prepareSqlAnswer } from '../../pipeline/utils'
+import { recommendationCandidates } from '../../recommendation-candidates'
 import { GraphState } from '../state'
 
 export async function textToSqlNode(state: GraphState): Promise<Partial<GraphState>> {
@@ -240,11 +240,12 @@ async function handleSqlPath(
       return sum
     }, 0)
 
+    const prepared = prepareSqlAnswer(answer, template, result.rows)
     const queryId = await queryService.logQuery({
       userId: state.userId ?? null,
       query,
-      response: answer,
-      sources: [],
+      response: prepared.answer,
+      sources: prepared.sources,
       latencyMs: Date.now() - state.startTime,
       tokenCount:
         totalTokens > 0 ? totalTokens : (tokenBreakdownUpdate.text_to_sql?.total_tokens ?? null),
@@ -256,10 +257,8 @@ async function handleSqlPath(
     })
 
     const response = {
-      answer,
-      sources: [] as AISource[],
+      ...prepared,
       query_id: queryId,
-      suggested_questions: [] as string[],
       query_route: 'sql' as const,
     }
 
@@ -314,105 +313,9 @@ async function handleHybridPath(
     return fallbackToRag('personal_template_not_supported_in_hybrid')
   }
 
-  const { queryService } = state
-  const params = { ...(state.sqlParams || {}) } as Record<string, unknown>
-
-  try {
-    // 解析 crag_name → crag_id
-    if (params.crag_name && !params.crag_id) {
-      const crags = state.preloadedCrags ?? []
-      const areas = state.preloadedAreas ?? []
-      const locationFilter = queryService.extractLocationFilter(state.request.query, crags, areas)
-      if (locationFilter?.cragIds?.length) {
-        params.crag_id = locationFilter.cragIds[0]
-      } else {
-        const crag = crags.find(
-          (c) => c.name === params.crag_name || c.name.includes(params.crag_name as string)
-        )
-        if (crag) params.crag_id = crag.id
-      }
-    }
-
-    const excludedIds: string[] | undefined =
-      state.climbed_route_ids && state.climbed_route_ids.length > 0
-        ? state.climbed_route_ids
-        : undefined
-    const candidates = await sqlService.queryCandidates(params, excludedIds)
-
-    if (candidates.length === 0) {
-      endSpan(span, {
-        output: { path: 'hybrid', fallback: 'empty_candidates' },
-      })
-      return fallbackToRag('empty_candidates')
-    }
-
-    // 格式化為 context 文字
-    const sqlContext = candidates
-      .map((r) => {
-        const routeType =
-          r.route_type === 'sport'
-            ? '運攀'
-            : r.route_type === 'trad'
-              ? '傳攀'
-              : r.route_type === 'boulder'
-                ? '抱石'
-                : r.route_type === 'mixed'
-                  ? '混合攀登'
-                  : (r.route_type ?? '')
-        const parts = [`路線名稱：${r.name}`, `難度：${r.grade ?? '未知'}`]
-        if (routeType) parts.push(`類型：${routeType}`)
-        if (r.crag_name) parts.push(`岩場：${r.crag_name}`)
-        if (r.bolt_count) parts.push(`bolt 數：${r.bolt_count}`)
-        const length = formatRouteLength(r.height)
-        if (length) parts.push(`路線長度：${length}`)
-        if (r.description) parts.push(`描述：${(r.description as string).slice(0, 100)}`)
-        return parts.join('，')
-      })
-      .join('\n')
-
-    const candidateDetails = candidates.map((r) => ({
-      name: r.name,
-      grade: r.grade ?? null,
-      route_type: r.route_type ?? null,
-      crag_name: r.crag_name ?? null,
-      bolt_count: typeof r.bolt_count === 'number' ? r.bolt_count : null,
-      height: formatRouteLength(r.height) || null,
-      description:
-        typeof r.description === 'string' && r.description.trim().length > 0
-          ? r.description.trim().slice(0, 200)
-          : null,
-    }))
-    const contextPreview = sqlContext.length > 1200 ? `${sqlContext.slice(0, 1200)}…` : sqlContext
-
-    const traceUpdate = {
-      text_to_sql: {
-        path: 'hybrid',
-        candidate_count: candidates.length,
-        context_preview: contextPreview,
-        candidates: candidateDetails,
-      },
-    }
-
-    endSpan(span, {
-      output: { path: 'hybrid', candidateCount: candidates.length },
-    })
-
-    return {
-      sqlCandidates: candidates,
-      sqlContext,
-      trace: traceUpdate,
-    }
-  } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err)
-    endSpan(span, {
-      level: 'ERROR',
-      metadata: { error: errorMessage, path: 'hybrid' },
-    })
-    return {
-      ...fallbackToRag('hybrid_error'),
-      trace: { hybrid_error: errorMessage },
-    }
-  }
+  const result = await recommendationCandidates(state, sqlService)
+  endSpan(span, { output: result.trace.text_to_sql })
+  return result
 }
 
 // Clarification 路徑：組裝回問

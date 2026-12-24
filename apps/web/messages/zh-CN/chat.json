@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "在 YouTube 观看视频",
+    "watchRouteVideo": "在 YouTube 观看「{route}」的视频",
     "subtitle": "攀岩助理",
     "noQuotaLimit": "无配额限制",
     "remaining": "剩余 {remaining}/{limit}",
@@ -57,6 +59,15 @@
     "goodAria": "好评",
     "badAria": "差评",
     "sources": "参考来源",
+    "routeDetails": {
+      "sport": "运攀",
+      "trad": "传攀",
+      "boulder": "抱石",
+      "mixed": "混合",
+      "toprope": "上方架绳",
+      "closed": "已封闭，不可攀登",
+      "not_recommended": "不建议攀登"
+    },
     "sourceType": {
       "route": "路线",
       "crag": "岩场",

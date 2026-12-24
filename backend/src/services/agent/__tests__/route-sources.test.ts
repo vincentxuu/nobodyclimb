@@ -81,6 +81,100 @@ describe('agent route sources（站內連結重現測試）', () => {
     expect(answer).toContain('[觀看影片](https://youtube.com/watch?v=abc123)')
   })
 
+  describe('同一路線只補一次影片', () => {
+    const url = '/crag/kenting/route/KT-SW-015'
+    const video = 'https://youtube.com/watch?v=abc123'
+    const link = `[觀看影片](${video})`
+    const source = toAISource({
+      type: 'route',
+      id: 'KT-SW-015',
+      title: 'Happy Crimper',
+      url,
+      latestVideoUrl: video,
+    })
+
+    it.each([
+      'Happy Crimper',
+      '**Happy Crimper**',
+      `[Happy Crimper](${url})`,
+    ])('保留 %s 描述末尾已有的影片，重複執行不會多加按鈕', (title) => {
+      const answer = injectRouteLinks(`- ${title}，5.12a，小摳點。 ${link}\n再試 Happy Crimper。`, [
+        source,
+      ])
+      expect(answer.split(link)).toHaveLength(2)
+      expect(answer.split(url)).toHaveLength(3)
+      expect(injectRouteLinks(answer, [source])).toBe(answer)
+    })
+
+    it('同名路線依實際網址配對影片，不猜測裸名稱或外部連結', () => {
+      const a = { ...source, title: '無名' }
+      const b = {
+        ...a,
+        id: 'B',
+        url: '/crag/kenting/route/B',
+        latestVideoUrl: 'https://youtu.be/other',
+      }
+      const text = '無名、**無名**、[無名](https://example.com)、[無名](/crag/kenting/route/B)'
+      const expected = text + ' [觀看影片](https://youtu.be/other)'
+      expect(injectRouteLinks(text, [a, b])).toBe(expected)
+      expect(injectRouteLinks(expected, [b, a])).toBe(expected)
+      expect(injectRouteLinks('[無名](/crag/kenting/route/B)', [a])).toBe(
+        '[無名](/crag/kenting/route/B)'
+      )
+    })
+
+    it.each(['---SUGGESTIONS---', '---\nSUGGESTIONS---'])('不將影片注入追問 %s', (marker) => {
+      const raw = '推薦下列幾條。\n' + marker + '\n1. 錦蛇的難度如何？'
+      expect(injectRouteLinks(raw, [{ ...source, title: '錦蛇' }])).toBe(raw)
+    })
+
+    it('不改寫較長名稱中的短名或既有連結中的路線名', () => {
+      const short = { ...source, title: '錦蛇' }
+      const long = {
+        ...source,
+        title: '白色錦蛇',
+        url: '/crag/kenting/route/B',
+        latestVideoUrl: undefined,
+      }
+      const raw = '[白色錦蛇](/crag/kenting/route/B) 和 [錦蛇資料](https://example.com)'
+      expect(injectRouteLinks(raw, [short, long])).toBe(raw)
+      expect(injectRouteLinks('白色錦蛇', [short, long])).toBe('[白色錦蛇](/crag/kenting/route/B)')
+    })
+
+    it('保留其他語言的影片標籤而不補第二支相同影片', () => {
+      const raw = `[Happy Crimper](${url})，5.12a。 [Watch video](${video})`
+      expect(injectRouteLinks(raw, [source])).toBe(raw)
+    })
+
+    it('兩條路線共用影片時各自保留一個按鈕', () => {
+      const other = { ...source, id: 'other', title: '另一條', url: '/crag/kenting/route/other' }
+      const result = injectRouteLinks(`Happy Crimper ${link} ${link}\n另一條`, [source, other])
+      expect(result.split('\n').map((line) => line.split(link).length - 1)).toEqual([1, 1])
+      expect(injectRouteLinks(result, [source, other])).toBe(result)
+    })
+
+    it('同一影片的 www 別名只保留一次，保留不同時間戳', () => {
+      const alias = link.replace('youtube.com', 'www.youtube.com')
+      const timestamp = `[觀看影片](${video}&t=20)`
+      expect(injectRouteLinks(`Happy Crimper ${alias} ${link} ${timestamp}`, [source])).toBe(
+        `[Happy Crimper](${url}) ${alias} ${timestamp}`
+      )
+    })
+
+    it('先出現純文字後出現粗體時，只在首處補影片', () => {
+      expect(injectRouteLinks('Happy Crimper 和 **Happy Crimper**', [source])).toBe(
+        `[Happy Crimper](${url}) ${link} 和 [**Happy Crimper**](${url})`
+      )
+    })
+
+    it('去除同一來源已重複的影片按鈕，保留其他影片', () => {
+      const other = '[觀看影片](https://youtube.com/watch?v=another)'
+      expect(injectRouteLinks(`Happy Crimper ${link}，小摳點。 ${link}\n${other}`, [source])).toBe(
+        `[Happy Crimper](${url}) ${link}，小摳點。\n${other}`
+      )
+    })
+  })
+
   it('無 url 的來源不會被注入（避免誤殺純文字）', () => {
     const answer = injectRouteLinks('推薦你爬古風。', [])
     expect(answer).toBe('推薦你爬古風。')

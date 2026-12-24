@@ -1,6 +1,8 @@
 {
   "Chat": {
     "title": "NobodyClimb AI",
+    "watchVideo": "YouTube에서 보기",
+    "watchRouteVideo": "YouTube에서 {route} 동영상 보기",
     "subtitle": "클라이밍 어시스턴트",
     "noQuotaLimit": "사용 한도 없음",
     "remaining": "남은 횟수 {remaining}/{limit}",
@@ -57,6 +59,15 @@
     "goodAria": "좋아요",
     "badAria": "별로예요",
     "sources": "참고 자료",
+    "routeDetails": {
+      "sport": "스포츠",
+      "trad": "트래드",
+      "boulder": "볼더링",
+      "mixed": "혼합",
+      "toprope": "톱로프",
+      "closed": "폐쇄 · 등반 금지",
+      "not_recommended": "등반 비권장"
+    },
     "sourceType": {
       "route": "루트",
       "crag": "암장",

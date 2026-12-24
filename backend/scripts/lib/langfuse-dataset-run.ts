@@ -9,6 +9,7 @@
  */
 
 import { createHash } from 'crypto'
+import type { RouteRule } from './golden-routes'
 
 export interface GoldenCaseLike {
   id?: string
@@ -19,12 +20,17 @@ export interface GoldenCaseLike {
   tags?: string[]
   expected_tool?: string
   expected_answer_keywords?: string[]
+  keyword_aliases?: Record<string, string[]>
   forbidden_answer_keywords?: string[]
   expected_filters?: Record<string, string>
   expected_min_results?: number
   expected_source_ids?: string[]
   ground_truth_answer?: string
   must_not_source_ids?: string[]
+  route_rule?: RouteRule
+  required_facts?: string[]
+  expected_counts?: Record<string, number>
+  expect_unknown?: boolean
 }
 
 export interface DatasetRunConfig {
@@ -66,12 +72,17 @@ export function buildDatasetItemBody(datasetName: string, tc: GoldenCaseLike) {
   const expectedKeys = [
     'expected_tool',
     'expected_answer_keywords',
+    'keyword_aliases',
     'forbidden_answer_keywords',
     'ground_truth_answer',
     'expected_filters',
     'expected_source_ids',
     'must_not_source_ids',
     'expected_min_results',
+    'route_rule',
+    'required_facts',
+    'expected_counts',
+    'expect_unknown',
   ] as const
   for (const key of expectedKeys) {
     if (tc[key] !== undefined) expectedOutput[key] = tc[key]

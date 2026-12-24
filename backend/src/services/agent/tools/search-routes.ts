@@ -1,7 +1,10 @@
+import { parseRouteType } from '../../core/climbing-schema'
 import { loadPipelineConfig } from '../../core/config'
 import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
-import { extractGradeFilter } from '../../core/nlp'
+import { detectRouteClosure, isRecommendationQuery } from '../../core/route-closure'
+import { matchesRouteFilter, routeMetadata } from '../../core/route-filter'
+import { parseYdsFilter, ydsNumericRange } from '../../core/yds-filter'
 import { hybridSearch } from '../../tools/hybrid-search'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { isSmallModel } from '../types'
@@ -9,6 +12,80 @@ import { type AgentRouteSource, fetchLatestVideoMap } from './route-sources'
 
 // 复用 formatRouteForLLM 的參數型別，避免跨目錄模組解析問題
 type RouteDoc = Parameters<typeof formatRouteForLLM>[0]
+
+// Agent 混合查詢可能從全文搜尋或放寬條件的備援取回候選，輸出前一律重驗必要條件。
+export async function routeConstraints(db: D1Database, crag: string | undefined, query: string) {
+  const cragName = crag?.trim()
+  const row = cragName
+    ? await db
+        .prepare('SELECT id FROM crags WHERE name = ? OR slug = ? COLLATE NOCASE LIMIT 1')
+        .bind(cragName, cragName)
+        .first<{ id: string }>()
+    : query && !crag
+      ? await db
+          .prepare(
+            "SELECT id FROM crags WHERE name <> '' AND instr(?, name) > 0 ORDER BY length(name) DESC LIMIT 1"
+          )
+          .bind(query)
+          .first<{ id: string }>()
+      : null
+  if (cragName && !row) return null
+
+  const yds = parseYdsFilter(query)
+  const grade = ydsNumericRange(yds)
+  const wholeGrade = /^5\.1[0-5]$/.test(yds.grade ?? '') ? yds.grade : undefined
+  const routeType = parseRouteType(query)
+  const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
+  if (row) vectorFilter.crag_id = { $eq: row.id }
+  if (grade) vectorFilter.grade_numeric = grade
+  if (routeType) vectorFilter.route_type = { $eq: routeType }
+
+  const matches = (doc: RouteDoc) => matchesRouteFilter(doc, vectorFilter)
+  return { vectorFilter, matches, wholeGrade }
+}
+
+// Agent 的向量結果只代表取回的候選。以可推薦子級覆蓋率選一種類型，不影響一般清單。
+function sameTypeCandidates<T extends { _doc: RouteDoc }>(routes: T[], grade: string) {
+  const grades = new Set([grade, ...['a', 'b', 'c', 'd'].map((suffix) => grade + suffix)])
+  const groups = new Map<string, { items: T[]; grades: Set<string> }>()
+  for (const route of routes) {
+    const { grade: value, route_type: type = '' } = routeMetadata(route._doc)
+    if (typeof value !== 'string' || !grades.has(value.toLowerCase())) continue
+    if (/難度未定|難度評級低於/.test(route._doc.text) || detectRouteClosure(route._doc.text))
+      continue
+    const group = groups.get(type) ?? { items: [] as T[], grades: new Set<string>() }
+    group.items.push(route)
+    if (value !== grade) group.grades.add(value.toLowerCase())
+    groups.set(type, group)
+  }
+  const first = [...groups].sort(
+    ([a, x], [b, y]) =>
+      y.grades.size - x.grades.size ||
+      Number(b === 'sport') - Number(a === 'sport') ||
+      y.items.length - x.items.length
+  )[0]
+  return first?.[1].items ?? []
+}
+
+// 工具結果有筆數與字數上限。先列出各子級最相關的可推薦路線，其他候選維持檢索順序。
+function prioritizeSubgrades<T extends { _doc: RouteDoc }>(routes: T[], grade: string) {
+  const best = new Map<string, T>()
+  for (const route of routes) {
+    const value = routeMetadata(route._doc).grade
+    const level = typeof value === 'string' ? value.toLowerCase() : undefined
+    if (!level || best.has(level) || detectRouteClosure(route._doc.text)) continue
+    best.set(level, route)
+  }
+  const first = new Set<T>()
+  for (const suffix of ['a', 'b', 'c', 'd']) {
+    const route = best.get(grade + suffix)
+    if (route) first.add(route)
+  }
+  return {
+    ranked: [...first, ...routes.filter((route) => !first.has(route))],
+    representativeCount: first.size,
+  }
+}
 
 export const searchRoutesTool: Tool = {
   name: 'search_routes',
@@ -22,7 +99,7 @@ export const searchRoutesTool: Tool = {
     properties: {
       query: {
         type: 'string',
-        description: '搜尋攀岩路線的查詢文字（中文或英文）',
+        description: '保留難度與攀登類型的查詢文字（中文或英文），指定的岩場請填入 crag',
       },
       crag: {
         type: 'string',
@@ -38,7 +115,7 @@ export const searchRoutesTool: Tool = {
 
     if (isSmallModel(ctx.models.orchestrator)) {
       desc +=
-        '\n\n使用範例：\n- 「龍洞 5.10 的裂隙路線」→ { "query": "裂隙", "crag": "龍洞" }\n- 「適合新手的 sport 路線」→ { "query": "新手 sport" }\n- 「大砲岩簡單的路線」→ { "query": "簡單", "crag": "大砲岩" }'
+        '\n\n使用範例：\n- 「龍洞 5.10 的裂隙路線」→ { "query": "5.10 裂隙", "crag": "龍洞" }\n- 「適合新手的 sport 路線」→ { "query": "新手 sport" }\n- 「大砲岩簡單的路線」→ { "query": "簡單", "crag": "大砲岩" }'
     }
 
     if (ctx.availableTools.includes('weather')) {
@@ -51,24 +128,9 @@ export const searchRoutesTool: Tool = {
   async execute(input: unknown, ctx: ToolContext): Promise<unknown> {
     const { query, crag } = input as { query: string; crag?: string }
 
-    // 建構 vector filter
-    const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
-
-    // 岩場篩選
-    if (crag) {
-      const cragRow = await ctx.env.DB.prepare('SELECT id FROM crags WHERE name LIKE ? LIMIT 1')
-        .bind(`%${crag}%`)
-        .first<{ id: string }>()
-      if (cragRow) vectorFilter['crag_id'] = { $eq: cragRow.id }
-    }
-
-    // NLP 提取難度篩選
-    // 注意：不可把 extractTypeFilter() 的結果塞進 route_type。它回傳的是「文件類型」
-    // （'crag' | 'route'），而 route_type 的值是 sport / trad / boulder / mixed；
-    // 誤用會讓含「路線」「5.」的查詢變成 route_type = 'route'，向量搜尋永遠 0 筆。
-    // 文件類型已由上方 type = 'route' 限定。
-    const gradeFilter = extractGradeFilter(query)
-    if (gradeFilter) vectorFilter['grade_numeric'] = gradeFilter
+    const constraints = await routeConstraints(ctx.env.DB, crag, query)
+    if (!constraints) return { results: [], count: 0 }
+    const { vectorFilter, matches, wholeGrade } = constraints
 
     // Embed query
     const embeddingService = new EmbeddingService(ctx.env)
@@ -88,7 +150,7 @@ export const searchRoutesTool: Tool = {
       retrievalMethod: 'hybrid',
       config: {
         bm25_top_k: cfg.bm25_top_k,
-        merge_top_k: cfg.merge_top_k,
+        merge_top_k: wholeGrade ? Math.max(cfg.merge_top_k, 20) : cfg.merge_top_k,
         min_rrf_score: cfg.min_rrf_score,
         min_rrf_score_filtered: cfg.min_rrf_score_filtered,
       },
@@ -96,11 +158,10 @@ export const searchRoutesTool: Tool = {
     const retrievalMs = Date.now() - retrievalStart
 
     // 轉換為 Agent 格式（保留 url，供後續注入站內連結）
-    const routes = result.candidateMatches
-      .slice(0, 10)
+    const candidates = result.candidateMatches
       .map((match) => {
         const doc = result.documents.get(match.id)
-        if (!doc) return null
+        if (!doc || !matches(doc)) return null
         return {
           id: doc.source_id,
           title: extractTitle(doc),
@@ -112,15 +173,16 @@ export const searchRoutesTool: Tool = {
           _doc: doc as RouteDoc,
         }
       })
-      .filter(Boolean) as Array<{
-      id: string
-      title: string
-      excerpt: string
-      score: number
-      text: string
-      url?: string
-      _doc: RouteDoc
-    }>
+      .filter((route) => route !== null)
+
+    const eligible =
+      wholeGrade && isRecommendationQuery(query)
+        ? sameTypeCandidates(candidates, wholeGrade)
+        : candidates
+    const { ranked, representativeCount } = wholeGrade
+      ? prioritizeSubgrades(eligible, wholeGrade)
+      : { ranked: candidates, representativeCount: 0 }
+    const routes = ranked.slice(0, 10)
 
     // 補上最新影片連結（與 pipeline 的 popularity-rerank 共用同一資料來源）
     const latestVideoMap = await fetchLatestVideoMap(
@@ -139,6 +201,7 @@ export const searchRoutesTool: Tool = {
     return {
       results: enriched,
       count: enriched.length,
+      representativeCount,
       _trace: {
         embedding: { duration_ms: embeddingMs },
         filter: { applied: vectorFilter },
@@ -165,6 +228,7 @@ export const searchRoutesTool: Tool = {
         formattedText?: string
       }>
       count: number
+      representativeCount?: number
       _trace?: Record<string, unknown>
     }
     if (!data.results?.length) {
@@ -174,6 +238,14 @@ export const searchRoutesTool: Tool = {
       }
     }
     const lines = data.results.map((r) => r.formattedText ?? r.title)
+    // 工具只提供分組資料，保留其他候選供指定條數、風格或完整清單使用。
+    const count = data.representativeCount ?? 0
+    const sections = count
+      ? [
+          `【各子級代表】\n${lines.slice(0, count).join('\n\n')}`,
+          count < lines.length ? `【其他候選】\n${lines.slice(count).join('\n\n')}` : '',
+        ].filter(Boolean)
+      : lines
     // 結構化來源保留給 post_loop 注入站內連結與影片連結用
     const sources: AgentRouteSource[] = data.results
       .filter((r) => r.url)
@@ -187,7 +259,7 @@ export const searchRoutesTool: Tool = {
         latestVideoUrl: r.latestVideoUrl,
       }))
     return {
-      content: `找到 ${data.count} 條路線：\n\n${lines.join('\n\n')}`,
+      content: `找到 ${data.count} 條路線：\n\n${sections.join('\n\n')}`,
       metadata: { resultCount: data.count, _trace: data._trace, sources },
     }
   },

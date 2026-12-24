@@ -1,4 +1,5 @@
 import { OMIT_MISSING_FIELDS_RULE } from '../../../utils/ai-prompts'
+import { buildSqlSources } from '../../core/sql-sources'
 import { CLAIM_AWARE_TEMPLATES, CLAIMED_ASCENT_RULES } from '../../domain/claimed-ascents'
 import { TextToSqlService } from '../../domain/text-to-sql'
 import type { Tool, ToolContext, ToolResult } from '../types'
@@ -134,7 +135,12 @@ export const sqlQueryTool: Tool = {
           ? `符合條件共 ${data.total} 筆，以下只列出前 ${data.rows.length} 筆`
           : `${data.rows.length} 筆`
       }）：\n\n${header}\n${'-'.repeat(header.length)}\n${rows.join('\n')}\n\n格式提醒：${OMIT_MISSING_FIELDS_RULE}。${claimNote}`,
-      metadata: { resultCount: data.rows.length, template: data.template, _trace: data._trace },
+      metadata: {
+        resultCount: data.rows.length,
+        template: data.template,
+        sources: buildSqlSources(data.template, data.rows),
+        _trace: data._trace,
+      },
     }
   },
 }

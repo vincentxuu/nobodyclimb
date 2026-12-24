@@ -1,4 +1,4 @@
-import { pickRandomSuggestions } from '@/lib/chat/suggestions'
+import { normalizeSuggestions, pickRandomSuggestions } from '@/lib/chat/suggestions'
 
 const POOL = ['a', 'b', 'c', 'd', 'e']
 
@@ -42,4 +42,30 @@ describe('pickRandomSuggestions', () => {
       expect(counts.get(q) ?? 0).toBeLessThan(1250)
     }
   })
+})
+
+it('建議去除連結並合併相同問題，保留一般括號', () => {
+  const q = '關子嶺神秘谷的錦蛇路線難度如何？'
+  expect(
+    normalizeSuggestions([
+      '關子嶺神秘谷的[錦蛇](/crag/guanziling/route/GZ-MYSTERIOUS-006)路線難度如何？',
+      q,
+      ' ',
+      '比較 [A](https://example.org/a(b)) 與 B (5.11)',
+    ])
+  ).toEqual([q, '比較 A 與 B (5.11)'])
+})
+
+it('還原追問時只移除路線後附的系統影片，不刪除一般影片名稱或原本的問句', () => {
+  const route = '[**錦蛇**](/crag/guanziling/route/GZ-MYSTERIOUS-006)'
+  const video = '[觀看影片](https://youtu.be/abc)'
+  expect(
+    normalizeSuggestions([
+      `${route} ${video}的難度如何？`,
+      `${route}的難度如何？`,
+      `${route} [錦蛇完攀](https://youtu.be/abc) 有哪些動作？`,
+      `如何${video}？`,
+      `${route} [觀看影片](https://example.org/abc)？`,
+    ])
+  ).toEqual(['錦蛇的難度如何？', '錦蛇 錦蛇完攀 有哪些動作？', '如何觀看影片？', '錦蛇 觀看影片？'])
 })

@@ -6,8 +6,6 @@ import {
   History,
   MessageCircle,
   RefreshCw,
-  Send,
-  Square,
   SquarePen,
   Trash2,
   X,
@@ -20,12 +18,12 @@ import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
+import { expandChatUrl } from '@/lib/chat/expand'
 import { pickRandomSuggestions } from '@/lib/chat/suggestions'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/store/authStore'
+import { ChatComposer } from './ChatComposer'
 import { ChatMessage } from './ChatMessage'
-
-// textarea 自動長高的上限
-const INPUT_MAX_HEIGHT = 120
 
 type ChatT = ReturnType<typeof useTranslations<'Chat'>>
 
@@ -41,6 +39,7 @@ export function ChatWidget() {
   const t = useTranslations('Chat')
   const locale = useLocale() as AiLocale
   const router = useRouter()
+  const userId = useAuthStore((s) => s.user?.id ?? null)
   const [isOpen, setIsOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [input, setInput] = useState('')
@@ -108,13 +107,9 @@ export function ChatWidget() {
     setMounted(true)
   }, [])
 
-  // textarea 隨內容自動長高（上限 INPUT_MAX_HEIGHT，超過改為捲動）
   useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX_HEIGHT)}px`
-  }, [input, isOpen, showHistory])
+    setInput('')
+  }, [userId])
 
   const handleSubmit = useCallback(
     (query: string) => {
@@ -149,15 +144,9 @@ export function ChatWidget() {
   // 展開全頁：帶著目前 session，讓 /chat 接續同一段對話
   const handleExpand = useCallback(() => {
     setIsOpen(false)
-    router.push(sessionId ? `/chat?session=${encodeURIComponent(sessionId)}` : '/chat')
-  }, [router, sessionId])
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault()
-      handleSubmit(input)
-    }
-  }
+    router.push(expandChatUrl(sessionId, userId, input))
+    setInput('')
+  }, [router, sessionId, userId, input])
 
   const widget = (
     <>
@@ -354,7 +343,7 @@ export function ChatWidget() {
                         <button
                           type="button"
                           key={suggestion}
-                          onClick={() => handleSubmit(suggestion)}
+                          onClick={() => send(suggestion)}
                           className="w-full rounded-lg border border-border px-3 py-2 text-left text-sm hover:bg-muted transition-colors"
                         >
                           {suggestion}
@@ -407,8 +396,8 @@ export function ChatWidget() {
                           <button
                             key={q}
                             type="button"
-                            onClick={() => handleSubmit(q)}
-                            className="w-full rounded-lg border border-border px-3 py-1.5 text-left text-xs hover:bg-muted transition-colors"
+                            onClick={() => send(q)}
+                            className="w-full rounded-2xl border border-border px-4 py-2 text-left text-sm [overflow-wrap:anywhere] hover:bg-muted transition-colors"
                           >
                             {q}
                           </button>
@@ -421,39 +410,14 @@ export function ChatWidget() {
 
               {/* 輸入區 */}
               <div className="shrink-0 border-t border-border p-3">
-                <div className="flex items-end gap-2 rounded-xl border border-border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-ring">
-                  <textarea
-                    ref={inputRef}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={t('inputPlaceholder')}
-                    rows={1}
-                    className="flex-1 resize-none bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
-                    style={{ maxHeight: `${INPUT_MAX_HEIGHT}px` }}
-                    aria-label={t('inputAria')}
-                  />
-                  {isBusy ? (
-                    <button
-                      type="button"
-                      onClick={stop}
-                      className="rounded-lg bg-muted p-1.5 text-foreground hover:bg-muted/80 transition-colors"
-                      aria-label={t('stopAria')}
-                    >
-                      <Square className="h-3.5 w-3.5" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSubmit(input)}
-                      disabled={!input.trim()}
-                      className="rounded-lg bg-primary p-1.5 text-primary-foreground disabled:opacity-50 hover:bg-primary/90 transition-colors"
-                      aria-label={t('sendAria')}
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+                <ChatComposer
+                  inputRef={inputRef}
+                  value={input}
+                  onChange={setInput}
+                  onSend={handleSubmit}
+                  onStop={stop}
+                  busy={isBusy}
+                />
               </div>
             </>
           )}

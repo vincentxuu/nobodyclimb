@@ -257,3 +257,14 @@ export function aggregateJudgeScores(
     waited_ms: waitedMs,
   }
 }
+
+export function summarizeServerJudge(rows: ReadonlyArray<Record<string, unknown>>) {
+  const expected = rows.filter((r) => r.judge_expected === true)
+  const skipped = rows.filter((r) => r.judge_expected === false).length
+  return {
+    expected: expected.length,
+    complete: expected.filter((r) => Number.isFinite(r.groundedness_score) && Number.isFinite(r.auto_score)).length,
+    skipped,
+    unknown: rows.length - expected.length - skipped,
+  }
+}

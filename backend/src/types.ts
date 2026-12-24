@@ -1,4 +1,4 @@
-import type { AiLocale } from '@nobodyclimb/types'
+import type { AISource, AiLocale } from '@nobodyclimb/types'
 
 // ============================================
 // Cloudflare AI Bindings
@@ -161,15 +161,7 @@ export interface AIQueryLog {
 // AI API Source Types
 // ============================================
 
-export interface AISource {
-  id: string
-  type: 'route' | 'crag' | 'video'
-  title: string
-  excerpt: string
-  url?: string
-  score: number
-  latestVideoUrl?: string // 路線最新影片 YouTube URL（僅 route 類型）
-}
+export type { AISource }
 
 // ============================================
 // AI API Request / Response Types
@@ -183,6 +175,8 @@ export interface AIChatMessage {
 export type { AiLocale }
 
 export interface AIAskRequest {
+  session_id?: string
+  regenerate?: boolean
   query: string
   limit?: number // 搜尋結果數量，預設 5
   include_sources?: boolean // 是否回傳來源，預設 true
@@ -278,11 +272,16 @@ export interface Env {
   LANGFUSE_SECRET_KEY?: string
   LANGFUSE_BASEURL?: string
   LANGFUSE_TRACING_ENVIRONMENT?: string
+  PREVIEW_GOLDEN_ENABLED?: string
+  PREVIEW_EVAL_USER_ID?: string
   OPENAI_API_KEY?: string
   ANTHROPIC_API_KEY?: string
   GOOGLE_AI_API_KEY?: string
-  GITHUB_TOKEN?: string
-  // AI Provider 選擇（cloudflare | openai | anthropic | google | github），預設 cloudflare
+  OPENROUTER_API_KEY?: string
+  OPENCODE_API_KEY?: string
+  OPENCODE_ZEN_API_KEY?: string
+  OPENCODE_GO_API_KEY?: string
+  // AI Provider 選擇（cloudflare | openai | anthropic | google | openrouter | opencode），預設 cloudflare
   LLM_PROVIDER?: string
   EMBEDDING_PROVIDER?: string
 }

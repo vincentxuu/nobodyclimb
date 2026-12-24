@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from 'cloudflare:workers'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
@@ -35,6 +36,7 @@ import { gymsRoutes } from './routes/gyms'
 import { mediaRoutes } from './routes/media'
 import { notificationsRoutes } from './routes/notifications'
 import { postsRoutes } from './routes/posts'
+import { previewGolden } from './routes/preview-golden'
 import { quizRoutes } from './routes/quiz'
 import { routeStoriesRoutes } from './routes/route-stories'
 import { searchRoutes } from './routes/search'
@@ -46,6 +48,13 @@ import { usersRoutes } from './routes/users'
 import { videosRoutes } from './routes/videos'
 import { weatherRoutes } from './routes/weather'
 import { Env } from './types'
+
+// 僅供 Service Binding 指名呼叫，不能掛到公開的 app 或 v1。
+export class PreviewGolden extends WorkerEntrypoint<Env> {
+  fetch(request: Request) {
+    return previewGolden.fetch(request, this.env, this.ctx)
+  }
+}
 
 const app = new Hono<{ Bindings: Env }>()
 
