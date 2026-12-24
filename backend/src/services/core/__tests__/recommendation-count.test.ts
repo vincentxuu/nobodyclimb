@@ -101,3 +101,15 @@ describe('推薦條數', () => {
     expect(limitRouteRecommendations(linked, '列出所有適合新手的路線', sources)).toBe(linked)
   })
 })
+
+it('明確偏好優先，不為了補齊子級換掉模型選中的裂隙路線', () => {
+  const candidates = ['a', 'a', 'a', 'a', 'b', 'c', 'd'].map((letter, i) => ({
+    id: String(i),
+    name: '測試' + i,
+    grade: '5.11' + letter,
+    route_type: 'trad',
+    description: i < 4 ? '裂隙' : '岩板',
+  }))
+  const result = renderGradeSelection('["0","1","2","3"]', candidates, '推薦龍洞 5.11 裂隙路線')
+  expect(result.rows.map((r) => r.id)).toEqual(['0', '1', '2', '3'])
+})

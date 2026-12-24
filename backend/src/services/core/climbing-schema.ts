@@ -21,11 +21,14 @@ const ROUTE_TYPES = [
   ['sport', /運動?攀|\bsport\b/i],
   ['trad', /傳統?攀|\btrad(?:itional)?\b/i],
   ['boulder', /抱石|\bboulder(?:ing)?\b/i],
+  ['toprope', /上方架繩|上方確保|\btop[ -]?rope\b/i],
   ['mixed', /混合攀登|^混合$|\bmixed\b/i],
 ] as const
 
 /** 解析明確的單一路線類型，多個類型並列時不限制成第一個。 */
-export function parseRouteType(input: string): 'sport' | 'trad' | 'boulder' | 'mixed' | null {
+export function parseRouteType(
+  input: string
+): 'sport' | 'trad' | 'boulder' | 'mixed' | 'toprope' | null {
   const text = input.replace(BOULDER_STYLE, ' ')
   const matches = ROUTE_TYPES.filter(([, pattern]) => pattern.test(text))
   return matches.length === 1 ? matches[0][0] : null

@@ -30,6 +30,9 @@ const ROUTE_TYPE_MAP: Record<string, string> = {
   trad: 'trad',
   boulder: 'boulder',
   mixed: 'mixed',
+  上方架繩: 'toprope',
+  上方確保: 'toprope',
+  toprope: 'toprope',
 }
 
 // ascent_type 縮寫→enum 對應
@@ -323,6 +326,17 @@ export class TextToSqlService {
         sql += gradeFilter.sql
         binds.push(...gradeFilter.binds)
       }
+      // 整級推薦只採用明確標示該級或 a–d 的路線，不能把 5.11? 算進總數。
+      const wholeGrade = !!grade && /^5\.1[0-5]$/.test(grade)
+      if (wholeGrade) {
+        sql += ' AND (r.grade = ? OR lower(r.grade) GLOB ?)'
+        binds.push(grade, grade + '[a-d]')
+        // 有些舊資料仍沿用改線前的級數，文字已明示難度不確定。
+        for (const field of ['r.description', 'r.tips']) {
+          sql += ` AND COALESCE(${field}, '') NOT LIKE '%難度未定%'
+                   AND COALESCE(${field}, '') NOT LIKE '%難度評級低於%' `
+        }
+      }
       if (routeType) {
         sql += ' AND r.route_type = ?'
         binds.push(routeType)
@@ -338,7 +352,7 @@ export class TextToSqlService {
       }
 
       const result = await this.db
-        .prepare(rankCandidatesSql(sql))
+        .prepare(rankCandidatesSql(sql, wholeGrade && !routeType))
         .bind(...binds)
         .all<Record<string, unknown>>()
       // SQL 已排除；這裡再用同一份關鍵字擋一次，避免 description 以外的寫法漏網

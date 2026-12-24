@@ -2,14 +2,26 @@ import type { AISource, AiRouteDetails } from '@nobodyclimb/types'
 import type { ElementContent, Root, RootContent } from 'hast'
 import { useTranslations } from 'next-intl'
 
-const typeNames = { sport: '運攀', trad: '傳攀', boulder: '抱石', mixed: '混合' }
+const typeNames = {
+  sport: '運攀',
+  trad: '傳攀',
+  boulder: '抱石',
+  mixed: '混合',
+  toprope: '上方架繩',
+}
 
 // 只移除與來源相符的欄位，保留動作描述、其他數字、警示與未辨識的內容。
 export function stripRepeatedDetails(text: string, details: AiRouteDetails) {
   const { grade, route_type, crag_name, area_name, length } = details
   const type = route_type && typeNames[route_type]
   const compact = [crag_name, grade, type, length].filter(Boolean).join(' · ')
-  for (const prefix of [compact && `（${compact}）`, grade && ` (${grade})`]) {
+  // 舊對話的上方架繩會直接顯示英文代碼。
+  const legacy = route_type === 'toprope' && compact.replace(typeNames.toprope, 'toprope')
+  for (const prefix of [
+    compact && `（${compact}）`,
+    legacy && `（${legacy}）`,
+    grade && ` (${grade})`,
+  ]) {
     if (prefix && text.startsWith(prefix)) return text.slice(prefix.length).trimStart()
   }
   const fields = new Map([
@@ -110,7 +122,11 @@ export function RouteSummary({
 }: Record<string, unknown>) {
   const t = useTranslations('Chat')
   const type =
-    kind === 'sport' || kind === 'trad' || kind === 'boulder' || kind === 'mixed'
+    kind === 'sport' ||
+    kind === 'trad' ||
+    kind === 'boulder' ||
+    kind === 'mixed' ||
+    kind === 'toprope'
       ? t(`routeDetails.${kind}`)
       : ''
   const warning =

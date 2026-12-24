@@ -45,6 +45,7 @@ export function routeTypeLabel(type: string): string {
     trad: '傳攀',
     boulder: '抱石',
     mixed: '混合',
+    toprope: '上方架繩',
   }
   return map[type.toLowerCase()] ?? type
 }

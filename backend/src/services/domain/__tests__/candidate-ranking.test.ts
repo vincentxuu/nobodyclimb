@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import kenting from '../../../../../apps/web/src/data/crags/kenting.json'
+import longdong from '../../../../../apps/web/src/data/crags/longdong.json'
+import { renderGradeSelection } from '../../orchestrators/recommendation-candidates'
 import { TextToSqlService } from '../text-to-sql'
 
 function makeDb() {
@@ -125,4 +127,66 @@ it.each(['pipeline', 'graph'])('%s 從原句到回覆都保留墾丁 5.12，攔�
     expect(route?.grade).toMatch(/^5\.12[a-d]$/)
     expect(ctx.answer).toContain('/crag/kenting/route/' + source.id)
   }
+})
+
+it('龍洞 5.11 從首輪到用盡，每批只推薦同類型、不重複且難度明確的路線', async () => {
+  const sqlite = new DatabaseSync(':memory:')
+  sqlite.exec(`
+    CREATE TABLE crags(id,name);
+    INSERT INTO crags VALUES ('longdong','龍洞');
+    CREATE TABLE routes(id,crag_id,name,grade,route_type,description,tips,bolt_count,height,status);
+  `)
+  const stmt = sqlite.prepare("INSERT INTO routes VALUES (?,'longdong',?,?,?,?,?,?,?,?)")
+  for (const r of longdong.routes)
+    stmt.run(
+      r.id,
+      r.name,
+      r.grade,
+      r.type,
+      r.description ?? null,
+      r.tips ?? null,
+      r.boltCount ?? null,
+      r.length ?? null,
+      r.status
+    )
+  const service = new TextToSqlService({
+    prepare: (sql: string) => ({
+      bind: (...args: string[]) => ({
+        all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+      }),
+    }),
+  } as unknown as D1Database)
+  const params = { grade: '5.11', crag_name: '龍洞' }
+  const seen = new Set<string>()
+  for (let i = 0; i < 60; i++) {
+    const candidates = await service.queryCandidates(params, [...seen])
+    if (!candidates.length) break
+    expect(candidates[0].total_count).toBe(126 - seen.size)
+    const query = i ? '推薦其他5.11路線' : '推薦龍洞5.11路線'
+    const raw = i
+      ? { mode: 'alternatives' as const }
+      : JSON.stringify(candidates.slice(0, 4).map((r) => r.id))
+    const { rows, answer } = renderGradeSelection(raw, candidates, query)
+    expect(new Set(rows.map((r) => r.route_type)).size).toBe(1)
+    if (i < 3) {
+      expect(rows.map((r) => r.grade)).toEqual(['5.11a', '5.11b', '5.11c', '5.11d'])
+      expect(answer).toContain('4 條運攀')
+      expect(answer).toContain('本批最長')
+    }
+    for (const r of rows) {
+      expect(r.grade).toMatch(/^5\.11[a-d]$/)
+      expect(r.description ?? '').not.toMatch(/難度未定|難度評級低於/)
+      expect(seen.has(String(r.id))).toBe(false)
+      seen.add(String(r.id))
+    }
+  }
+  expect(seen.size).toBe(126)
+  for (const type of ['trad', 'toprope']) {
+    const candidates = await service.queryCandidates({ ...params, route_type: type })
+    expect(candidates.length).toBeGreaterThan(0)
+    expect(candidates.every((row) => row.route_type === type)).toBe(true)
+    if (type === 'toprope')
+      expect(renderGradeSelection('[]', candidates).answer).toContain('上方架繩')
+  }
+  sqlite.close()
 })

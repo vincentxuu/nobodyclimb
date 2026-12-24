@@ -2,7 +2,7 @@ import { parseRouteType } from '../../core/climbing-schema'
 import { loadPipelineConfig } from '../../core/config'
 import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
-import { detectRouteClosure } from '../../core/route-closure'
+import { detectRouteClosure, isRecommendationQuery } from '../../core/route-closure'
 import { matchesRouteFilter, routeMetadata } from '../../core/route-filter'
 import { parseYdsFilter, ydsNumericRange } from '../../core/yds-filter'
 import { hybridSearch } from '../../tools/hybrid-search'
@@ -42,6 +42,29 @@ export async function routeConstraints(db: D1Database, crag: string | undefined,
 
   const matches = (doc: RouteDoc) => matchesRouteFilter(doc, vectorFilter)
   return { vectorFilter, matches, wholeGrade }
+}
+
+// Agent 的向量結果只代表取回的候選。以可推薦子級覆蓋率選一種類型，不影響一般清單。
+function sameTypeCandidates<T extends { _doc: RouteDoc }>(routes: T[], grade: string) {
+  const grades = new Set([grade, ...['a', 'b', 'c', 'd'].map((suffix) => grade + suffix)])
+  const groups = new Map<string, { items: T[]; grades: Set<string> }>()
+  for (const route of routes) {
+    const { grade: value, route_type: type = '' } = routeMetadata(route._doc)
+    if (typeof value !== 'string' || !grades.has(value.toLowerCase())) continue
+    if (/難度未定|難度評級低於/.test(route._doc.text) || detectRouteClosure(route._doc.text))
+      continue
+    const group = groups.get(type) ?? { items: [] as T[], grades: new Set<string>() }
+    group.items.push(route)
+    if (value !== grade) group.grades.add(value.toLowerCase())
+    groups.set(type, group)
+  }
+  const first = [...groups].sort(
+    ([a, x], [b, y]) =>
+      y.grades.size - x.grades.size ||
+      Number(b === 'sport') - Number(a === 'sport') ||
+      y.items.length - x.items.length
+  )[0]
+  return first?.[1].items ?? []
 }
 
 // 工具結果有筆數與字數上限。先列出各子級最相關的可推薦路線，其他候選維持檢索順序。
@@ -152,8 +175,12 @@ export const searchRoutesTool: Tool = {
       })
       .filter((route) => route !== null)
 
+    const eligible =
+      wholeGrade && isRecommendationQuery(query)
+        ? sameTypeCandidates(candidates, wholeGrade)
+        : candidates
     const { ranked, representativeCount } = wholeGrade
-      ? prioritizeSubgrades(candidates, wholeGrade)
+      ? prioritizeSubgrades(eligible, wholeGrade)
       : { ranked: candidates, representativeCount: 0 }
     const routes = ranked.slice(0, 10)
 

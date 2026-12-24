@@ -102,6 +102,7 @@ import type {
   StageTokenUsage,
 } from './orchestrators/pipeline/types'
 import { isAssistantVoiceQuestion, parseSuggestedQuestions } from './orchestrators/pipeline/utils'
+import { routeAlternatives } from './orchestrators/route-alternatives'
 
 /** ask() 的串流控制選項 */
 export interface AskStreamOptions {
@@ -173,6 +174,35 @@ export class QueryService {
   ): Promise<AIAskResponse> {
     const streamingMode = !!onToken
     const { query, chat_history, no_cache = false } = request
+
+    // 換批依整段對話排除已展示的路線，不能用只有最近六則訊息的快取鍵。
+    const started = Date.now()
+    const alternatives = await routeAlternatives(this.env.DB, request, userId)
+    if (alternatives) {
+      const { answer, sources, trace } = alternatives
+      const queryId = await this.logQuery({
+        userId: userId ?? null,
+        query,
+        response: answer,
+        sources,
+        latencyMs: Date.now() - started,
+        tokenCount: 0,
+        queryType: 'sql',
+        modelUsed: 'sql',
+        pipelineTrace: JSON.stringify({ ...extraTrace, route_alternatives: trace }),
+      })
+      return this.finalizeResponse(
+        {
+          answer,
+          sources,
+          query_id: queryId,
+          query_route: 'sql',
+          suggested_questions: [],
+        },
+        query,
+        request.locale
+      )
+    }
 
     // 對話歷史
     const recentHistory: AIChatMessage[] = chat_history ? chat_history.slice(-6) : []

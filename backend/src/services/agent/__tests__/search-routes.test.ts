@@ -181,3 +181,14 @@ it('指定子級或範圍不套用整級推薦策略', async () => {
     expect(result.content).not.toContain('【其他候選】')
   }
 })
+
+it('整級推薦從明確難度中選擇子級齊全的類型，排除不確定的難度', async () => {
+  const crag_id = 'longdong'
+  mockCandidates([
+    { crag_id, grade: '5.11?', route_type: 'sport' },
+    { crag_id, grade: '5.11a', route_type: 'trad' },
+    ...['a', 'b', 'c', 'd'].map((s) => ({ crag_id, grade: '5.11' + s, route_type: 'sport' })),
+  ])
+  const result = await searchRoutesTool.execute({ query: '推薦龍洞 5.11 路線' }, makeCtx(crag_id))
+  expect(result).toMatchObject({ count: 4, results: ['2', '3', '4', '5'].map((id) => ({ id })) })
+})
