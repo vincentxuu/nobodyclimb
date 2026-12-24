@@ -8,6 +8,10 @@
 
 <!-- 合併進 develop 的使用者可見變更寫在這裡；留空時 prepare-release 會依 commit 標題自動產生 -->
 
+### 其他
+
+- 發布閘門改用 production 實際的 AI 模式評估：原本沿用 preview 自己的 `ai_mode`（agent），production 跑的卻是 pipeline，pipeline 的退步閘門看不到。現在 Prepare Release 預設 `eval_mode=production`，先讀 production 的 `ai_mode` 再評估
+
 ## [v2026.12.5] - 2026-12-14
 
 ### 修正
