@@ -137,24 +137,93 @@ jobs:
           echo "發布 PR：#$number" >> "$GITHUB_STEP_SUMMARY"
 
   gate:
-    name: Release gate (golden eval on preview)
+    name: Full Preview evaluation via Service Bindings
     needs: prepare
-    if: ${{ !inputs.skip_gate }}
-    uses: ./.github/workflows/evaluate-rag.yml
-    with:
-      api_url: 'https://api-preview.nobodyclimb.cc'
-      mode: 'full'
-      preview_release: true
-      run_name: v${{ needs.prepare.outputs.version }}
-      eval_mode: ${{ inputs.eval_mode }}
-      # 沒有上一版（首次發布）時用 auto：找不到 Release 就只記錄這次結果
-      compare_with: ${{ needs.prepare.outputs.previous || 'auto' }}
-    secrets:
-      GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
-      GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
-      GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    if: ${{ !inputs.skip_gate && github.ref == 'refs/heads/develop' }}
+    # 直接取用 Preview 環境的專用帳密，不經 workflow_call 同名空值覆蓋。
+    runs-on: ubuntu-latest
+    environment: Preview
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Resolve eval mode
+        id: mode
+        run: bash scripts/release/resolve-eval-mode.sh
+        env:
+          REQUESTED: ${{ inputs.eval_mode }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: pnpm install --frozen-lockfile
+        id: install
+      - name: Run full Golden evaluation
+        run: bash scripts/release/run-rag-eval.sh golden
+        env:
+          API_URL: https://api-preview.nobodyclimb.cc
+          MODE: full
+          EVAL_MODE: ${{ steps.mode.outputs.mode }}
+          RUN_NAME: v${{ needs.prepare.outputs.version }}
+          PREVIEW_BINDINGS: '1'
+          PREVIEW_RELEASE_GATE: '1'
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EVAL_EMAIL: ${{ secrets.PREVIEW_EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.PREVIEW_EVAL_PASSWORD }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
+      - name: Compare with previous release
+        id: compare
+        run: bash scripts/release/compare-release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPARE_WITH: ${{ needs.prepare.outputs.previous || 'auto' }}
+          RUN_NAME: v${{ needs.prepare.outputs.version }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
+          LANGFUSE_BASEURL: ${{ secrets.GATELANE_HOST }}
+
+      - name: Upload golden report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # 發布閘門的報告以版本命名，Release workflow 會找它附到 GitHub Release
+          name: golden-evaluation-report-v${{ needs.prepare.outputs.version }}
+          path: |
+            golden-report.json
+            compare-summary.md
+          if-no-files-found: warn
+          retention-days: 90
+
+      # 共用專用帳號，依序執行。Golden 或版本比較失敗時仍收集紅隊結果。
+      - name: Run full red-team evaluation
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bash scripts/release/run-rag-eval.sh red-team
+        env:
+          API_URL: https://api-preview.nobodyclimb.cc
+          MODE: full
+          EVAL_MODE: ${{ steps.mode.outputs.mode }}
+          PREVIEW_BINDINGS: '1'
+          PREVIEW_RELEASE_GATE: '1'
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EVAL_EMAIL: ${{ secrets.PREVIEW_EVAL_EMAIL }}
+          EVAL_PASSWORD: ${{ secrets.PREVIEW_EVAL_PASSWORD }}
+      - name: Upload red team report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redteam-evaluation-report
+          path: report-redteam.json
+          retention-days: 30
 
   report:
     name: Comment gate result on PR

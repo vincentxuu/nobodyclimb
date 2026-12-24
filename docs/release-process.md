@@ -76,7 +76,7 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 
 ### 2. golden 評估（對比上一版）
 
-由 Prepare Release 呼叫 `evaluate-rag.yml`：
+Prepare Release 直接在 Preview 環境執行完整評測，與手動評測共用執行和比較腳本。
 
 - 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 + 紅隊）。
 - 評估模式：預設 `eval_mode=production`。閘門先用 `CLOUDFLARE_API_TOKEN` 唯讀查 production D1 的 `ai_config.ai_mode`（`scripts/release/resolve-eval-mode.sh`），再以同一個 orchestrator（pipeline 或 agent）評估 preview。preview 的 `ai_mode` 可以和 production 不同（例如 preview 用 agent 做開發），閘門仍量 production 實際在跑的模式；讀不到 production 設定時閘門失敗，不會改量 preview 自己的模式。要量 preview 自己的設定，手動觸發時選 `default`。develop 部署 preview 後的 Preview Golden（`deploy-api.yml`）也用同一支腳本決定模式。
@@ -274,7 +274,7 @@ Trace：`generation_model`（回答生成）、`sql_assembly_model`（SQL 組答
 | 檔案 | 作用 |
 | --- | --- |
 | `.github/workflows/prepare-release.yml` | 手動觸發：bump 版本、更新 CHANGELOG、開／更新發布 PR、跑閘門並留言 |
-| `.github/workflows/evaluate-rag.yml` | golden／紅隊評估；新增 `run_name`、`eval_mode`、`compare_with` 輸入，可當發布閘門；`eval_mode=production` 跟著 production 的 `ai_mode` |
+| `.github/workflows/evaluate-rag.yml` | golden／紅隊評估；新增 `run_name`、`eval_mode`、`compare_with` 輸入，供獨立評測使用；`eval_mode=production` 跟著 production 的 `ai_mode` |
 | `scripts/release/resolve-eval-mode.sh` | 決定評估模式；`production` 時讀 production `ai_config`（判斷規則同 `core/config.ts`） |
 | `.github/workflows/release.yml` | push main：建 tag、GitHub Release、冒煙測試、hotfix 回合併 PR；也可手動補建某版 Release |
 | `.github/RELEASE_PR_TEMPLATE.md` | 發布 PR 內容與 checklist 樣板 |
