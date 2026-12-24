@@ -47,7 +47,7 @@ main ──push──▶ production 部署（Deploy API／Deploy Web）
 2. （選擇性）把這次的重點補進 `CHANGELOG.md` 的 `## [Unreleased]`。留空的話會用 commit 標題自動產生。
 3. Actions → **Prepare Release** → Run workflow（branch 選 `develop`）。版本號留空即可。
    - workflow 會在 develop 上提交 `chore(release): vX`、開或更新 `release: vX` PR，然後跑發布閘門。
-   - 閘門約 20–40 分鐘（golden 全集 + 紅隊 + 等 judge 分數），結果會以留言出現在 PR 上。
+   - 閘門依序執行，評測 job 最長 120 分鐘（golden 全集 + 紅隊 + 等 judge 分數），結果會以留言出現在 PR 上。
 4. 依 PR 內的 checklist 逐項確認（見下一節）。閘門未通過時，不要 merge，除非在 PR 寫明原因且另一人同意。
 5. merge 發布 PR（用 merge commit，維持目前做法）。
 6. 看 Actions → **Release**：tag、GitHub Release、冒煙測試都綠了才算發布完成。
@@ -80,6 +80,7 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 
 - 目標：`https://api-preview.nobodyclimb.cc`，`mode=full`（golden 全集 + 紅隊）。
 - 評估模式：預設 `eval_mode=production`。閘門先用 `CLOUDFLARE_API_TOKEN` 唯讀查 production D1 的 `ai_config.ai_mode`（`scripts/release/resolve-eval-mode.sh`），再以同一個 orchestrator（pipeline 或 agent）評估 preview。preview 的 `ai_mode` 可以和 production 不同（例如 preview 用 agent 做開發），閘門仍量 production 實際在跑的模式；讀不到 production 設定時閘門失敗，不會改量 preview 自己的模式。要量 preview 自己的設定，手動觸發時選 `default`。develop 部署 preview 後的 Preview Golden（`deploy-api.yml`）也用同一支腳本決定模式。
+- 僅 develop 的 Prepare Release 啟用 `PREVIEW_BINDINGS=1` 和 `PREVIEW_RELEASE_GATE=1`，透過 Service Bindings 依序跑兩套題。使用下方 Preview 專用帳號，兩套題各自預檢剩餘配額，須預留同日部署檢查與完整評測的用量。登入或連線失敗會阻擋發布，不回退至公開網址或固定 JWT。
 - judge 分數：app 在每個 `/ai/ask` 請求上背景跑 judge，把 `judge.groundedness`（0–1）、`judge.quality`（1–4）、`judge.constraint_ok`（0/1）寫進 gatelane（有 shadow judge 時另有 `judge_shadow.*`）。`evaluate-rag.ts` 跑完後用回應的 `X-Trace-Id` 到 gatelane 讀回這些分數（最多等 180 秒，`--judge-wait` 可調），寫進報告的 `judge` 欄位：各分數平均、coverage（有 judge 分數的 trace 比例），並依分類與實際路徑分組。
   - 以前的 `--llm-judge` 把 judge prompt 送進 `/ai/ask`，但那是攀岩助理，只會回答 prompt 裡的攀岩問題、不會回 judge JSON，分數永遠是 null，閘門形同沒檢查；已移除。
 - gatelane dataset run 名稱 = 版本號（例如 `v2026.12.1`），dataset 為 `nobodyclimb-golden`。在 gatelane 資料集頁面可逐題比較兩個版本。
@@ -104,7 +105,7 @@ PR 內容由 `.github/RELEASE_PR_TEMPLATE.md` 產生，重點：
 - 第一次發布沒有上一版，只記錄數字、不擋。
 - gatelane judge 的分數名稱依 gatelane 上設定的 evaluator 而定；若幻覺 judge 不叫 `hallucination…`，請調整 `compare-eval.mjs` 的 `LOWER_IS_BETTER` 與幻覺判斷（目前為推測的命名）。
 
-也可以單獨重跑閘門：Actions → **RAG Evaluation** → `run_name=v2026.12.1`、`compare_with=v2026.12.0`（或 `auto`）、`mode=full`。
+重跑正式閘門請從 develop 以相同版本再次執行 Prepare Release。若只要另外測試公開 API，可用 Actions → **RAG Evaluation** → `run_name=v2026.12.1`、`compare_with=v2026.12.0`（或 `auto`）、`mode=full`。
 
 ### 3. D1 migration 審查
 
@@ -288,13 +289,13 @@ Trace：`generation_model`（回答生成）、`sql_assembly_model`（SQL 組答
 2. 若不設 `RELEASE_PAT`：到 Settings → Actions → General 勾選「Allow GitHub Actions to create and approve pull requests」，否則 workflow 無法開 PR。
 3. 新增 secret `PROD_SMOKE_EMAIL`／`PROD_SMOKE_PASSWORD`（production 測試帳號，一般使用者權限）與 `EVAL_EMAIL`／`EVAL_PASSWORD`（preview 測試帳號）。冒煙測試與 RAG 評估都在執行時登入；access token 只有 15 分鐘，所以不要再用固定 JWT（`PROD_SMOKE_JWT_TOKEN`、`EVAL_JWT_TOKEN` 只當備援）。帳密都沒設時冒煙測試只測 health，評估直接失敗。
 4. 確認 `GATELANE_PUBLIC_KEY`／`GATELANE_SECRET_KEY` 所屬的 gatelane project 同時收得到 preview 評估與 production trace；若 production 寫到另一個 project，冒煙測試查不到分數，需另外提供該 project 的 key。
-5. 讓 GitHub Actions 通過 Cloudflare 的 bot 防護，見下一節。
+5. 設定下方 Preview 環境專用帳密與 Service Bindings。
 6. 選擇性：在 main 加上 branch protection（要求 CI Quality Gate 通過才能 merge）。
 7. 第一次發布（`v2026.12.0`）沒有上一版可比，閘門只記錄；之後每版都會與上一版比較。
 
 ## develop 部署後的 Preview 檢查
 
-Web 翻譯檢查與 API Golden 快速子集（指定 pipeline 模式，未測 Agent）透過 Preview Service Bindings 執行，公開網域可達性須另驗。API 需要 Preview Worker 的 `PREVIEW_EVAL_USER_ID` 和 GitHub Preview 環境的 `PREVIEW_EVAL_EMAIL`、`PREVIEW_EVAL_PASSWORD` 對應同一個專用一般使用者。開始前會檢查權限和剩餘額度，須足以跑完整個 CI 子集（目前 51 題）。不可拿管理員替代。手動執行的公開 API 評測與正式發布比較流程維持原有設定。
+Web 翻譯檢查與 API Golden 快速子集（評測模式見 deploy-api.yml）透過 Preview Service Bindings 執行，公開網域可達性須另驗。API 需要 Preview Worker 的 `PREVIEW_EVAL_USER_ID` 和 GitHub Preview 環境的 `PREVIEW_EVAL_EMAIL`、`PREVIEW_EVAL_PASSWORD` 對應同一個專用一般使用者。開始前會檢查權限和剩餘額度，須足以跑完整個 CI 子集（目前 51 題）。不可拿管理員替代。手動執行的公開 API 評測使用獨立的 EVAL_EMAIL、EVAL_PASSWORD，不取得 Preview 環境帳密。
 
 ## 排查 RAG 評測中斷
 

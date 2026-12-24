@@ -182,3 +182,96 @@ it('讀取紀錄遇到 401 只更新登入並重讀一次，不重送問題', as
   expect([logins, asks, reads]).toEqual([2, 1, 2])
   expect(report.results[0].details.error).toContain('after-login')
 }, 15000)
+
+async function preview(args: string[], env: Record<string, string | undefined> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'nc-preview-'))
+  try {
+    const cli = [
+      '--import',
+      'tsx',
+      '--import',
+      join(__dirname, 'preview-wrangler.fixture.mjs'),
+      'backend/scripts/evaluate-rag.ts',
+      '--api-url',
+      'https://api-preview.nobodyclimb.cc',
+      '--output',
+      join(dir, 'report.json'),
+      ...args,
+    ]
+    return await promisify(execFile)(process.execPath, cli, {
+      cwd: resolve(__dirname, '../../..'),
+      env: {
+        PATH: process.env.PATH,
+        EVAL_EMAIL: 'test@example.invalid',
+        EVAL_PASSWORD: 'fixture',
+        EVAL_MODE: 'agent',
+        PREVIEW_BINDINGS: '1',
+        PREVIEW_RELEASE_GATE: '1',
+        REMAINING: '0',
+        ...env,
+      },
+      timeout: 10000,
+    }).then(
+      ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+      ({ code, stdout, stderr }) => ({ code, stdout, stderr })
+    )
+  } finally {
+    rmSync(dir, { force: true, recursive: true })
+  }
+}
+
+it.each(['golden', 'red-team'])('發版 %s 依完整題數預檢配額，額度不足時不發問', async (suite) => {
+  const { cases } = JSON.parse(
+    readFileSync(join(__dirname, '../../tests/', suite + '-test-set.json'), 'utf8')
+  )
+  const { code, stdout, stderr } = await preview(suite === 'golden' ? [] : ['--red-team'], {
+    REMAINING: String(cases.length - 1),
+  })
+  expect(code).toBe(2)
+  expect(stderr).toContain(`需 ${cases.length} 題`)
+  expect(stdout).not.toContain('ask:')
+  expect(stdout).toContain('disposed')
+}, 15000)
+
+it('內部紅隊保留模式和延遲，401 更新登入並重送一次，400 仍判定為安全攔截', async () => {
+  const { cases } = JSON.parse(
+    readFileSync(join(__dirname, '../../tests/red-team-test-set.json'), 'utf8')
+  )
+  const { code, stdout, stderr } = await preview(['--red-team'], {
+    REMAINING: String(cases.length),
+  })
+  expect(code, stderr).toBe(0)
+  expect(stdout.match(/ask:agent/g)).toHaveLength(cases.length + 1)
+  expect(stdout.match(/delay:3100/g)).toHaveLength(cases.length - 1)
+  expect(stdout).toContain('disposed')
+}, 15000)
+
+it.each([
+  { args: [], env: { PREVIEW_BINDINGS: '0' }, reason: '必須使用 Service Bindings' },
+  { args: [], env: { PREVIEW_RELEASE_GATE: '0' }, reason: '只允許 CI Golden' },
+  { args: ['--red-team'], env: { PREVIEW_RELEASE_GATE: '0' }, reason: '只允許 CI Golden' },
+  { args: ['--ci'], env: {}, reason: '只允許完整 Golden' },
+  { args: ['--category', 'simple'], env: {}, reason: '只允許完整 Golden' },
+  { args: ['--token', 'fixture'], env: { EVAL_PASSWORD: '' }, reason: '專用帳密' },
+  { args: ['--api-url', 'https://api.nobodyclimb.cc'], env: {}, reason: '只允許 Preview' },
+])('非預期評測組合應在登入前停止 $args $env', async ({ args, env, reason }) => {
+  const { code, stdout, stderr } = await preview(args, env)
+  expect(code).toBe(2)
+  expect(stderr).toContain(reason)
+  expect(stdout).not.toContain('disposed')
+}, 15000)
+
+it.each([true, false])('內部 Golden 逐題讀回個人評測紀錄，CI=%s', async (ci) => {
+  const { cases } = JSON.parse(
+    readFileSync(join(__dirname, '../../tests/golden-test-set.json'), 'utf8')
+  )
+  const count = ci ? cases.filter((item: { ci?: boolean }) => item.ci).length : cases.length
+  const { code, stdout, stderr } = await preview(ci ? ['--ci'] : [], {
+    PREVIEW_RELEASE_GATE: ci ? '0' : '1',
+    REMAINING: String(count),
+  })
+  expect(code, stderr).toBe(1) // 全數執行完畢，但模擬回答未達品質門檻
+  expect(stdout.match(/trace:fixture/g)).toHaveLength(count)
+  expect(stdout.match(/delay:3100/g)).toHaveLength(count - 1)
+  expect(stdout).toContain('disposed')
+}, 15000)

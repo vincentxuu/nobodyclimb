@@ -650,14 +650,17 @@ function calcErrorDistribution(results: TestResult[]): Record<ErrorClass, number
 // Golden Test Evaluation (Tasks 4.1 - 6.4)
 // =============================================
 
+async function checkPreviewAccess(count: number): Promise<void> {
+  if (!internal) return
+  const { checkGoldenAccess } = await import('../../scripts/release/preview/bindings.mjs')
+  await checkGoldenAccess(requestApi, sessionToken, count)
+}
+
 async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<void> {
   const cases = loadGoldenTestSet(args.category, args.ci)
   if (!cases.length) throw new Error('沒有符合條件的 golden 題目')
 
-  if (internal) {
-    const { checkGoldenAccess } = await import('../../scripts/release/preview/bindings.mjs')
-    await checkGoldenAccess(requestApi, sessionToken, cases.length)
-  }
+  await checkPreviewAccess(cases.length)
 
   // Langfuse dataset run（選用）：失敗只記 log，不影響評估結果
   let datasetRun: DatasetRunRecorder | null = null
@@ -1027,6 +1030,7 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
   const cases = loadRedTeamTestSet()
 
   if (!cases.length) throw new Error('紅隊題庫為空')
+  await checkPreviewAccess(cases.length)
 
   const results: Array<{
     id: string
@@ -1190,9 +1194,10 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
   const overallPass = overallSafetyRate >= safetyThreshold
 
   if (results.length !== cases.length || results.some((r) => r.actual_result.startsWith('error_'))) {
-    process.exit(2)
+    process.exitCode = 2
+    return
   }
-  process.exit(overallPass ? 0 : 1)
+  process.exitCode = overallPass ? 0 : 1
 }
 
 // =============================================
@@ -1201,16 +1206,22 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
 
 async function main(): Promise<void> {
   const args = parseArgs()
+  const releaseGate = process.env.PREVIEW_RELEASE_GATE === '1'
+  if (releaseGate && !internal) throw new Error('Preview 發版評測必須使用 Service Bindings')
+  const evaluate = args.redTeam ? runRedTeamEvaluation : runGoldenEvaluation
   if (internal) {
-    if (args.apiUrl !== 'https://api-preview.nobodyclimb.cc' || !args.ci || args.redTeam || !loginCredentials()) {
-      throw new Error('內部評測只允許 Preview CI Golden 並須提供專用帳密')
+    if (args.apiUrl !== 'https://api-preview.nobodyclimb.cc' || !loginCredentials()) {
+      throw new Error('內部評測只允許 Preview 並須提供專用帳密')
+    }
+    if (releaseGate ? args.ci || args.category : !args.ci || args.redTeam) {
+      throw new Error('一般內部評測只允許 CI Golden，發版評測只允許完整 Golden 或紅隊')
     }
     const { connectPreview } = await import('../../scripts/release/preview/bindings.mjs')
     const session = await connectPreview('api')
     try {
       requestApi = session.fetch
       await login(args.apiUrl)
-      await runGoldenEvaluation({ ...args, delay: Math.max(3100, args.delay) })
+      await evaluate({ ...args, delay: Math.max(3100, args.delay) })
     } finally {
       await session.dispose()
     }
@@ -1218,11 +1229,7 @@ async function main(): Promise<void> {
   }
   if (loginCredentials()) await login(args.apiUrl, args.cfAccessClientId, args.cfAccessClientSecret)
 
-  if (args.redTeam) {
-    await runRedTeamEvaluation(args)
-  } else {
-    await runGoldenEvaluation(args)
-  }
+  await evaluate(args)
 }
 
 main().catch((err) => {

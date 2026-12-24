@@ -10,6 +10,11 @@
 
 ## [v2026.12.6] - 2026-12-24
 
+### 修正
+
+- 攀岩助理在追問「還有其他 5.11 路線嗎？」時保留地區和攀登類型，排除已推薦的路線。
+- 發布前的完整 Golden 和紅隊評測改用 Preview Service Bindings，避免公開網域的 Cloudflare 驗證中斷評測。
+
 ### 其他
 
 - 發布閘門改用 production 實際的 AI 模式評估：原本沿用 preview 自己的 `ai_mode`（agent），production 跑的卻是 pipeline，pipeline 的退步閘門看不到。現在 Prepare Release 預設 `eval_mode=production`，先讀 production 的 `ai_mode` 再評估；develop 部署 preview 後的 Preview Golden 原本寫死 pipeline，也改成跟著 production

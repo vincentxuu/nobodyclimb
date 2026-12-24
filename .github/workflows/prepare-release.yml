@@ -144,17 +144,12 @@ jobs:
     with:
       api_url: 'https://api-preview.nobodyclimb.cc'
       mode: 'full'
+      preview_release: true
       run_name: v${{ needs.prepare.outputs.version }}
       eval_mode: ${{ inputs.eval_mode }}
       # 沒有上一版（首次發布）時用 auto：找不到 Release 就只記錄這次結果
       compare_with: ${{ needs.prepare.outputs.previous || 'auto' }}
     secrets:
-      EVAL_JWT_TOKEN: ${{ secrets.EVAL_JWT_TOKEN }}
-      EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
-      EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
-      NBC_CI_TOKEN: ${{ secrets.NBC_CI_TOKEN }}
-      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       GATELANE_PUBLIC_KEY: ${{ secrets.GATELANE_PUBLIC_KEY }}
       GATELANE_SECRET_KEY: ${{ secrets.GATELANE_SECRET_KEY }}
       GATELANE_HOST: ${{ secrets.GATELANE_HOST }}
