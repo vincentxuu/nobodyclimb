@@ -147,6 +147,7 @@ it('即使每次都選對工具及篩選條件，照抄題目也須逐題判失�
   })
   expect(code).toBe(1)
   expect(report.summary.contract_failed).toBe(report.planned_count)
+  expect(report.summary.tool_only_failed).toBe(0)
   expect(report.metrics.tool_accuracy).toBe(1)
   expect(report.metrics.filter_accuracy).toBe(1)
   for (const r of report.results)

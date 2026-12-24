@@ -7,6 +7,7 @@ export interface GoldenExpectation {
   query: string
   expected_tool: string
   expected_answer_keywords: string[]
+  keyword_aliases?: Record<string, string[]>
   forbidden_answer_keywords?: string[]
   required_facts?: string[]
   expected_counts?: Record<string, number>
@@ -55,7 +56,8 @@ export function scoreGoldenAnswer(
   const keywords = scoreAnswerKeywords(
     text,
     tc.expected_answer_keywords,
-    tc.forbidden_answer_keywords
+    tc.forbidden_answer_keywords,
+    tc.keyword_aliases
   )
   if (!normalized || compact(tc.query).includes(normalized))
     reasons.push('空白、複述題目或只回覆題目片段')
@@ -101,6 +103,7 @@ export function scoreGoldenAnswer(
     countMatchedFilters(tc.expected_filters, filters) < Object.keys(tc.expected_filters).length
   )
     reasons.push('篩選條件不符')
+  const toolOnly = !reasons.length && actualTool !== tc.expected_tool
   if (actualTool !== tc.expected_tool) reasons.push('工具選擇不符')
-  return { passed: reasons.length === 0, reasons, contractFailed, keywords, sourceIds }
+  return { passed: reasons.length === 0, reasons, contractFailed, toolOnly, keywords, sourceIds }
 }

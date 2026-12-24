@@ -129,3 +129,35 @@ describe('Golden 路線驗收', () => {
     expect(scoreRoutes(link(first) + ' 這條適合練習腳法。', described, rule)).toEqual([])
   })
 })
+
+it('完攀紀錄、比較、僅嘗試以及重述不算新推薦，清單重複仍失敗', () => {
+  const history = `你已完成「${link(first)}」（5.10d），而「${link(second)}」（5.10d）只是試過、尚未完攀。`
+  const picks = `- ⛰ ${link(second)}，這條的風格與${link(first)}截然不同。\n- ${link(third)}，${link(second)}是短路線，${link(third)}則是另一種風格。`
+  const recap = `整體建議：若想把「${link(second)}」先解決，最後挑戰${link(third)}。`
+  const rule = { min: 2, max: 2, excludeIds: ['a'], requiredIds: ['b'] }
+  const body = [history, picks, recap].join('\n')
+  expect(scoreRoutes(body, sources, rule)).toEqual([])
+  expect(scoreRoutes(history, sources, rule)).toContain('b：正文缺少指定路線')
+  expect(scoreRoutes(body + '\n首選 ' + link(first), sources, rule)).toContain(
+    'a：推薦了應排除的路線'
+  )
+  for (const repeat of ['- ', '2. ', '推薦 ', '首選 ']) {
+    expect(scoreRoutes(body + '\n' + repeat + link(second), sources, rule)).toContain('b：重複推薦')
+  }
+  expect(scoreRoutes(link(first) + '、' + link(first), sources, {})).toContain('a：重複推薦')
+  expect(scoreRoutes(body + '\n總結：最後挑戰' + link(fourth), sources, rule).join()).toContain(
+    '實際 3 條'
+  )
+})
+
+it('同句排除前一條，仍需核對後面的推薦', () => {
+  const body = `排除${link(first)}後推薦${link(second)}`
+  expect(scoreRoutes(body, sources, { max: 1, excludeIds: ['a'], requiredIds: ['b'] })).toEqual([])
+  expect(scoreRoutes(body, sources, { excludeIds: ['b'] })).toContain('b：推薦了應排除的路線')
+})
+
+it('同批路線描述中的共用錨點連結不算重複推薦', () => {
+  const answer = `- ${link(first)}\n- ${link(second)}。與 <${link(first)}> 或 <信義> 共用 Anchor`
+  expect(scoreRoutes(answer, sources, { min: 2, max: 2 })).toEqual([])
+  expect(scoreRoutes(answer + '\n- ' + link(first), sources, {})).toContain('a：重複推薦')
+})

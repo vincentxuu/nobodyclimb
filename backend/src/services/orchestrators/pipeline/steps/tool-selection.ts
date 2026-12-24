@@ -6,6 +6,8 @@ import {
   parseQuery,
   RECOMMENDATION_PATTERN,
 } from '../../../tools/parse-query'
+import { answerFromCatalog } from '../catalog-lookup'
+import { applyRecommendationIntent, structuredRequest } from '../recommendation-intent'
 import { PipelineContext, PipelineStep } from '../types'
 
 export const toolSelectionStep: PipelineStep = {
@@ -76,7 +78,7 @@ export const toolSelectionStep: PipelineStep = {
       return ctx
     }
 
-    if (hasSimRouteIntent) {
+    if (hasSimRouteIntent && !structuredRequest(query)) {
       ctx.isSimRouteSearch = true
       const [routeRef, hydeDocResult] = await Promise.all([
         ctx.queryService.extractRouteReference(query),
@@ -132,11 +134,14 @@ export const toolSelectionStep: PipelineStep = {
     ])
     ctx.preloadedCrags = cragsResult.results
     ctx.preloadedAreas = areasResult.results
+    if (await answerFromCatalog(ctx, query)) return ctx
     const cragNames = ctx.preloadedCrags.map((c) => c.name)
     const areaNames = ctx.preloadedAreas.map((a) => a.name)
     const regionNames = [
       ...new Set(ctx.preloadedCrags.map((c) => c.region).filter(Boolean)),
     ] as string[]
+
+    if (await applyRecommendationIntent(ctx, query, cragNames, areaNames, regionNames)) return ctx
 
     const result = await parseQuery(
       {

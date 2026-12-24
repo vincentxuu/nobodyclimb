@@ -38,7 +38,7 @@ function applyHybridCandidateFallback(
       return `- ${candidateTitle(r)}${parts ? `（${parts}）` : ''}`
     })
   const sources = buildHybridCandidateSources(shown)
-  const body = `${HYBRID_FALLBACK_INTRO[reason]}，先列出資料中符合條件的路線（依難度由低到高，共 ${lines.length} 條）：\n\n${lines.join('\n')}`
+  const body = `${ctx.recommendationIntent?.notice ?? ''}${HYBRID_FALLBACK_INTRO[reason]}，先列出資料中符合條件的路線（共 ${lines.length} 條）：\n\n${lines.join('\n')}`
   ctx.sources = sources
   ctx.answer = injectRouteLinks(body, sources)
   ctx.trace.generation_fallback = 'hybrid_candidates'

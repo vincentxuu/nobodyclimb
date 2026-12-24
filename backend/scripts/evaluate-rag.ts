@@ -23,7 +23,7 @@
 import { execSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import { aggregateJudgeScores, collectJudgeScores, type JudgeReport } from './lib/judge-scores'
+import { aggregateJudgeScores, collectJudgeScores, summarizeServerJudge, type JudgeReport } from './lib/judge-scores'
 import { DatasetRunRecorder } from './lib/langfuse-dataset-run'
 import { unwrapAskResponse } from './lib/ask-response'
 import type { AISource } from '@nobodyclimb/types'
@@ -78,12 +78,13 @@ interface Thresholds {
 }
 
 interface EvaluationReport {
+  server_judge?: { expected: number; complete: number; skipped: number; unknown: number }
   sub_groups: SubGroupMetrics[]
   retrieval: ReturnType<typeof calcRetrievalMetrics>
   error_distribution: Record<ErrorClass, number>
   metrics: MetricsResult
   results: TestResult[]
-  summary: { total: number; passed: number; failed: number; errors: number; contract_failed: number }
+  summary: { total: number; passed: number; failed: number; errors: number; contract_failed: number; tool_only_failed: number }
   thresholds: Thresholds
   executed_at: string
   api_url: string
@@ -771,7 +772,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const cacheTrace = (pipelineTrace.cache as Record<string, unknown> | undefined)
     const cacheHit = cacheTrace?.type === 'kv' || cacheTrace?.type === 'semantic'
 
-    const { passed, reasons, contractFailed, keywords, sourceIds } = scoreGoldenAnswer(tc, answer, actualTool, sources, actualFilters)
+    const { passed, reasons, contractFailed, toolOnly, keywords, sourceIds } = scoreGoldenAnswer(tc, answer, actualTool, sources, actualFilters)
 
     const tokenCount = (traceData?.token_count as number | null) ?? null
 
@@ -784,15 +785,18 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         expected_tool: tc.expected_tool,
         actual_tool: actualTool,
         expected_keywords: tc.expected_answer_keywords,
+        keyword_aliases: tc.keyword_aliases,
         keyword_coverage: keywords.coverage,
         failure_reasons: reasons,
         contract_failed: contractFailed,
+        tool_only_failed: toolOnly,
         ...(tc.forbidden_answer_keywords ? { forbidden_hits: keywords.forbiddenHits } : {}),
         expected_filters: tc.expected_filters,
         actual_filters: actualFilters,
         expected_source_ids: tc.expected_source_ids,
         actual_source_ids: sourceIds,
         groundedness_score: groundednessScore,
+        ...(internal ? { auto_score: quality.auto_score, judge_expected: quality.judge_expected } : {}),
         trace_id: traceId,
         latency_ms: latencyMs,
         token_count: tokenCount,
@@ -877,6 +881,13 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     } : null,
   }
 
+  // D1 記錄的是最終答案的 Judge，與 gatelane 首輪 judge.* 分開統計，不補寫外部評分。
+  const completed = results.filter((r) => r.status !== 'error')
+  const serverJudge = summarizeServerJudge(completed.map((r) => r.details))
+  if (internal) {
+    console.log(`Preview 最終答案評分 ${serverJudge.complete}/${serverJudge.expected}，免評 ${serverJudge.skipped}，未知 ${serverJudge.unknown}`)
+  }
+
   // Build report
   const context = getGitContext()
   const report: EvaluationReport & { strategy?: string; performance?: typeof perfStats } = {
@@ -884,6 +895,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     results,
     summary: {
       total: results.length,
+      tool_only_failed: results.filter((r) => r.details.tool_only_failed).length,
       contract_failed: results.filter((r) => r.details.contract_failed).length,
       passed: results.filter((r) => r.status === 'pass').length,
       failed: results.filter((r) => r.status === 'fail').length,
@@ -897,6 +909,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     context,
     ...(args.strategy ? { strategy: args.strategy } : {}),
     performance: perfStats,
+    ...(internal ? { server_judge: serverJudge } : {}),
     sub_groups: calcSubGroupMetrics(results, cases),
     retrieval: calcRetrievalMetrics(results),
     error_distribution: calcErrorDistribution(results),
@@ -917,7 +930,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     )
   }
 
-  console.log(`Golden 單題通過 ${report.summary.passed}/${cases.length}，答案或來源違規 ${report.summary.contract_failed} 題`)
+  console.log(`Golden 單題通過 ${report.summary.passed}/${cases.length}，答案或來源違規 ${report.summary.contract_failed} 題，僅工具不符 ${report.summary.tool_only_failed} 題`)
   // Exit code
   const allPass = checkThresholds(metrics, thresholds)
   process.exitCode = results.length !== cases.length || report.summary.errors > 0 ? 2 : allPass && !report.summary.contract_failed ? 0 : 1

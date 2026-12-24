@@ -570,6 +570,7 @@ export interface PipelineContext {
 
   // Text-to-SQL 相關（tool-selection step 產出）
   sqlTemplate?: string
+  recommendationIntent?: import('./recommendation-intent').RecommendationIntent
   sqlParams?: Record<string, unknown>
   clarificationType?: 'intent' | 'missing-crag'
 

@@ -18,6 +18,8 @@ import {
   modelCallMetaOf,
 } from '../../../core/model-fallback'
 import { buildThinkingParams } from '../../../core/model-params'
+import { recommendationLimit } from '../../../core/recommendation-count'
+import { isRecommendationQuery } from '../../../core/route-closure'
 import { isTransientAIError } from '../../../core/transient-retry'
 import {
   buildClaimedAscentsBlock,
@@ -27,6 +29,7 @@ import {
 import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
 import { recommendationCandidates } from '../../recommendation-candidates'
+import { compareGrades, noMatchingGrade, videoAnswer } from '../sql-facts'
 import { PipelineContext, PipelineStep } from '../types'
 import { prepareSqlAnswer } from '../utils'
 
@@ -104,6 +107,24 @@ async function handleSqlPath(
       params.user_id = ctx.userId
     }
 
+    const crags = (ctx.preloadedCrags ?? []).filter((c) => query.includes(c.name))
+    if (
+      crags.length > 1 &&
+      (template === 'GRADE_DISTRIBUTION' ||
+        (template === 'RANK_CRAGS_BY_ROUTES' && /難度分[布佈]/.test(query)))
+    ) {
+      const grades = await sqlService.gradeDistributions(crags.map((c) => c.id))
+      const answer = compareGrades(crags, grades)
+      return await finishSql(
+        ctx,
+        'GRADE_DISTRIBUTION',
+        params,
+        { rows: grades },
+        prepareSqlAnswer(answer, 'GRADE_DISTRIBUTION', []),
+        'sql'
+      )
+    }
+
     // 需要岩場 ID 的模板：解析 crag_name → crag_id
     if (params.crag_name && !params.crag_id) {
       const crags = ctx.preloadedCrags ?? []
@@ -140,8 +161,57 @@ async function handleSqlPath(
       params.limit = pipelineConfig.list_response_limit
     }
 
+    if (template === 'ROUTES_WITH_VIDEOS' && isRecommendationQuery(query)) {
+      params.limit = recommendationLimit(query)
+      params.excluded_ids = ctx.climbed_route_ids
+      params.preferred_ids = ctx.recommendationIntent?.preferred
+    }
+
     // 執行 SQL 模板
     const result = await sqlService.execute(template, params)
+    if (
+      template === 'RANK_CRAGS_BY_ROUTES' &&
+      params.grade &&
+      result.rows.length &&
+      (trace.query_parsing as { catalog_lookup?: boolean } | undefined)?.catalog_lookup
+    ) {
+      const counts = result.rows.map((r) => `${r.name} ${r.route_count} 條`).join('、')
+      const answer = `各岩場 ${params.grade} 路線數為${counts}。`
+      return await finishSql(
+        ctx,
+        template,
+        params,
+        result,
+        prepareSqlAnswer(answer, template, result.rows),
+        'sql'
+      )
+    }
+    if (template === 'ROUTES_WITH_VIDEOS') {
+      const rows = result.rows
+        .filter((r) => !r.route_status)
+        .map((r) => ({ ...r, latestVideoUrl: `https://youtube.com/watch?v=${r.youtube_id}` }))
+      const answer = (ctx.recommendationIntent?.notice ?? '') + videoAnswer(result, query)
+      const prepared = prepareSqlAnswer(answer, template, rows)
+      return await finishSql(ctx, template, params, result, prepared, 'sql')
+    }
+    // 指定難度查無路線時，必須保留篩選條件，不能誤答整座岩場共 0 條。
+    if (
+      template === 'COUNT_ROUTES_AT_CRAG' &&
+      result.rows[0]?.count === 0 &&
+      typeof params.crag_id === 'string' &&
+      (params.grade || params.grade_min || params.grade_max)
+    ) {
+      const grades = await sqlService.gradeDistributions([params.crag_id])
+      const answer = noMatchingGrade(result.rows[0], params, grades)
+      return await finishSql(
+        ctx,
+        template,
+        params,
+        result,
+        prepareSqlAnswer(answer, template, result.rows),
+        'sql'
+      )
+    }
 
     // 使用者在對話中說過的完攀（資料庫可能還沒記錄），組答案時一併列出
     const claimedAscents = CLAIM_AWARE_TEMPLATES.has(template)
@@ -307,55 +377,7 @@ async function handleSqlPath(
       }
     }
 
-    trace.text_to_sql = {
-      template,
-      row_count: result.rows.length,
-      ...(result.total !== undefined ? { total_count: result.total } : {}),
-      ...(params.sort ? { sort: params.sort } : {}),
-      ...(template !== ctx.sqlTemplate ? { template_rerouted_from: ctx.sqlTemplate } : {}),
-      path: 'sql',
-      ...(assemblyTimedOut ? { assembly_timeout: true } : {}),
-    }
-
-    // 將 tokenBreakdown 寫入 trace（earlyReturn 不經過 engine 的 postPipelineProcessing）
-    if (Object.keys(ctx.tokenBreakdown).length > 0) {
-      trace.token_breakdown = ctx.tokenBreakdown
-    }
-
-    // logQuery（使用所有 stage 的 token 總和）
-    const totalTokens = Object.values(ctx.tokenBreakdown).reduce((sum, v) => {
-      if (v && typeof v === 'object' && 'total_tokens' in v)
-        return sum + ((v as { total_tokens: number }).total_tokens ?? 0)
-      return sum
-    }, 0)
-    const queryId = await queryService.logQuery({
-      userId: ctx.userId ?? null,
-      query,
-      response: prepared.answer,
-      // 與回應的 sources 相同；下一輪追問（findPreviousTurnSources）靠這欄找回上一輪列出的路線
-      sources: prepared.sources,
-      latencyMs: Date.now() - ctx.startTime,
-      tokenCount: totalTokens > 0 ? totalTokens : (llmNorm.usage?.total_tokens ?? null),
-      queryType: 'sql',
-      modelUsed: assemblyModel,
-      retrievalScore: 0,
-      selfReflectionTriggered: 0,
-      pipelineTrace: Object.keys(trace).length > 0 ? JSON.stringify(trace) : undefined,
-    })
-
-    // KV 快取
-    const response = {
-      ...prepared,
-      query_id: queryId,
-      query_route: 'sql' as const,
-    }
-    // 個人模板不快取（資料因使用者不同）；組答案逾時的降級結果也不快取，下次再試 LLM
-    if (!TextToSqlService.isPersonalTemplate(template) && !assemblyTimedOut) {
-      await env.CACHE.put(ctx.cacheKey, JSON.stringify(response), { expirationTtl: ctx.cacheTtl })
-    }
-
-    ctx.earlyReturn = response
-    return ctx
+    return await finishSql(ctx, template, params, result, prepared, assemblyModel, assemblyTimedOut)
   } catch (err) {
     if (err instanceof Error && err.message === 'LOGIN_REQUIRED') {
       return await loginRequiredResponse(ctx)
@@ -363,6 +385,77 @@ async function handleSqlPath(
     ctx.trace.sql_error = err instanceof Error ? err.message : String(err)
     return fallbackToRag(ctx, err instanceof SqlExecutionError ? 'sql_error' : 'unknown_error')
   }
+}
+
+// SQL 直接回答與 LLM 組裝都必須保留同一套紀錄、來源和快取行為。
+async function finishSql(
+  ctx: PipelineContext,
+  template: string,
+  params: Record<string, unknown>,
+  result: { rows: Record<string, unknown>[]; total?: number },
+  prepared: ReturnType<typeof prepareSqlAnswer>,
+  assemblyModel: string,
+  assemblyTimedOut = false
+) {
+  const {
+    env,
+    queryService,
+    trace,
+    request: { query },
+  } = ctx
+  trace.text_to_sql = {
+    template,
+    row_count: result.rows.length,
+    ...(result.total !== undefined ? { total_count: result.total } : {}),
+    ...(params.sort ? { sort: params.sort } : {}),
+    ...(template !== ctx.sqlTemplate ? { template_rerouted_from: ctx.sqlTemplate } : {}),
+    path: 'sql',
+    ...(assemblyTimedOut ? { assembly_timeout: true } : {}),
+  }
+
+  // 將 tokenBreakdown 寫入 trace（earlyReturn 不經過 engine 的 postPipelineProcessing）
+  if (Object.keys(ctx.tokenBreakdown).length > 0) {
+    trace.token_breakdown = ctx.tokenBreakdown
+  }
+
+  // logQuery（使用所有 stage 的 token 總和）
+  const totalTokens = Object.values(ctx.tokenBreakdown).reduce((sum, v) => {
+    if (v && typeof v === 'object' && 'total_tokens' in v)
+      return sum + ((v as { total_tokens: number }).total_tokens ?? 0)
+    return sum
+  }, 0)
+  const queryId = await queryService.logQuery({
+    userId: ctx.userId ?? null,
+    query,
+    response: prepared.answer,
+    // 與回應的 sources 相同；下一輪追問（findPreviousTurnSources）靠這欄找回上一輪列出的路線
+    sources: prepared.sources,
+    latencyMs: Date.now() - ctx.startTime,
+    tokenCount: totalTokens > 0 ? totalTokens : null,
+    queryType: 'sql',
+    modelUsed: assemblyModel,
+    retrievalScore: 0,
+    selfReflectionTriggered: 0,
+    pipelineTrace: Object.keys(trace).length > 0 ? JSON.stringify(trace) : undefined,
+  })
+
+  // KV 快取
+  const response = {
+    ...prepared,
+    query_id: queryId,
+    query_route: 'sql' as const,
+  }
+  // 個人模板不快取（資料因使用者不同）；組答案逾時的降級結果也不快取，下次再試 LLM
+  if (
+    !ctx.request.no_cache &&
+    !TextToSqlService.isPersonalTemplate(template) &&
+    !assemblyTimedOut
+  ) {
+    await env.CACHE.put(ctx.cacheKey, JSON.stringify(response), { expirationTtl: ctx.cacheTtl })
+  }
+
+  ctx.earlyReturn = response
+  return ctx
 }
 
 // Hybrid 路徑：撈取候選集（不支援 MY_* 個人模板）

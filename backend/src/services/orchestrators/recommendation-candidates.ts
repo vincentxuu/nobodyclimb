@@ -6,7 +6,14 @@ import { buildHybridCandidateSources, candidateTitle } from './pipeline/utils'
 
 type RecommendationInput = Pick<
   PipelineContext,
-  'sqlParams' | 'climbed_route_ids' | 'queryService' | 'request' | 'startTime' | 'trace' | 'userId'
+  | 'recommendationIntent'
+  | 'sqlParams'
+  | 'climbed_route_ids'
+  | 'queryService'
+  | 'request'
+  | 'startTime'
+  | 'trace'
+  | 'userId'
 >
 
 export { HYBRID_MAX_RECOMMENDATIONS } from '../core/recommendation-count'
@@ -24,15 +31,21 @@ export async function recommendationCandidates(
   let rows: Record<string, unknown>[] = []
   let error: string | undefined
   try {
-    rows = await service.queryCandidates(ctx.sqlParams ?? {}, ctx.climbed_route_ids ?? undefined)
+    rows = await service.queryCandidates(
+      ctx.sqlParams ?? {},
+      ctx.climbed_route_ids ?? undefined,
+      ctx.recommendationIntent?.preferred
+    )
   } catch (err) {
     error = err instanceof Error ? err.message : String(err)
   }
   if (!rows.length) {
     const failed = error !== undefined
-    const answer = failed
-      ? '這次無法完成路線查詢，請稍後再試。'
-      : '這次沒有找到符合所有條件的推薦路線。你想調整岩場、難度或攀登類型嗎？'
+    const answer =
+      (ctx.recommendationIntent?.notice ?? '') +
+      (failed
+        ? '這次無法完成路線查詢，請稍後再試。'
+        : '這次沒有找到符合所有條件的推薦路線。你想調整岩場、難度或攀登類型嗎？')
     const trace = {
       text_to_sql: { path: 'hybrid', result: failed ? 'query_error' : 'empty_candidates' },
       ...(failed ? { hybrid_error: error } : {}),
@@ -60,6 +73,9 @@ export async function recommendationCandidates(
     }
   }
 
+  const preferred = new Set(ctx.recommendationIntent?.preferred)
+  if (preferred.size)
+    rows.sort((a, b) => Number(preferred.has(String(b.id))) - Number(preferred.has(String(a.id))))
   const total = typeof rows[0].total_count === 'number' ? rows[0].total_count : undefined
   const candidates = rows.map((r) => ({
     id: r.id,
@@ -150,12 +166,19 @@ function comparison(row: Candidate, batch: Candidate[]) {
 export function renderGradeSelection(
   raw: string | { mode: 'alternatives' },
   candidates: Record<string, unknown>[],
-  query = ''
+  query = '',
+  intent?: PipelineContext['recommendationIntent']
 ) {
   const requested = requestedRecommendationCount(query)
   const limit = recommendationLimit(query)
   const byId = new Map(candidates.map((row) => [row.id, row]))
   const selected = new Set<Record<string, unknown>>()
+  for (const id of intent?.preferred ?? []) {
+    const required = byId.get(id)
+    if (required) selected.add(required)
+    if (selected.size >= limit) break
+  }
+  let hasModelChoice = false
   try {
     const ids: unknown =
       typeof raw !== 'string'
@@ -164,7 +187,10 @@ export function renderGradeSelection(
     if (Array.isArray(ids)) {
       for (const id of ids) {
         const row = typeof id === 'string' ? byId.get(id) : undefined
-        if (row) selected.add(row)
+        if (row && selected.size < limit) {
+          selected.add(row)
+          hasModelChoice = true
+        }
         if (selected.size === limit) break
       }
     }
@@ -172,17 +198,19 @@ export function renderGradeSelection(
     // 模型可能輸出一般回答，交給下方的分級清單。
   }
   const alternatives = typeof raw !== 'string'
-  const fallback = !alternatives && selected.size === 0
-  if (alternatives || fallback) {
-    const grades = new Set<unknown>()
+  const fallback = !alternatives && !hasModelChoice
+  const target = Math.min(requested ?? (alternatives ? limit : 3), limit)
+  if (alternatives || fallback || (intent && selected.size < target)) {
+    const grades = new Set([...selected].map((r) => r.grade))
     for (const row of candidates) {
+      if (selected.size >= limit) break
       if (grades.has(row.grade)) continue
       grades.add(row.grade)
       selected.add(row)
       if (grades.size === limit) break
     }
     for (const row of candidates) {
-      if (selected.size >= Math.min(limit, requested ?? (alternatives ? limit : 3))) break
+      if (selected.size >= target) break
       selected.add(row)
     }
   }
@@ -200,7 +228,12 @@ export function renderGradeSelection(
       query
     )
   let rows = [...selected]
-  if (whole && (alternatives || fallback || !extraPreference) && rows.length >= 4) {
+  if (
+    whole &&
+    !intent?.preferred.length &&
+    (alternatives || fallback || !extraPreference) &&
+    rows.length >= 4
+  ) {
     const pool = [...rows, ...candidates]
     const representatives = levels
       .map((level) => pool.find((r) => r.grade === level))
@@ -216,6 +249,7 @@ export function renderGradeSelection(
     const name = url ? `[${title}](${url})` : title
     const details = [
       row.crag_name,
+      row.area_name,
       row.grade,
       row.route_type && routeTypeLabel(String(row.route_type)),
       formatRouteLength(row.height),
@@ -236,6 +270,10 @@ export function renderGradeSelection(
   const kind = rows[0]?.route_type
   const oneType = kind && rows.every((r) => r.route_type === kind)
   const answer =
+    (intent?.notice ?? '') +
+    (intent?.preferred.some((id) => !byId.has(id))
+      ? '指定的部分路線不符合本次條件，未列入推薦。'
+      : '') +
     intro +
     (oneType
       ? `這批列出 ${rows.length} 條${routeTypeLabel(String(kind))}路線。`

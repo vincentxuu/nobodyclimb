@@ -2,7 +2,10 @@ import { gradeOrderSql } from './grade-order'
 
 // 在完整的合格集合上計數，各難度輪流取樣，避免 LIMIT 只留下最低幾級。
 // 同級優先選有名稱、可說明理由的路線；最後依難度還原上下文的展示順序。
-export function rankCandidatesSql(filteredSql: string, groupByType = false): string {
+export function rankCandidatesSql(
+  filteredSql: string,
+  { groupByType, prefer }: { groupByType: boolean; prefer: boolean }
+): string {
   const difficulty = gradeOrderSql('grade')
   // 沒指定類型時，一批只展示一種類型。優先涵蓋 a–d，同分先列運攀。
   // 在分組前計數，避免把本批類型的筆數當成所有符合條件的路線數。
@@ -31,8 +34,8 @@ export function rankCandidatesSql(filteredSql: string, groupByType = false): str
     ),
     selected AS (
       SELECT * FROM ranked
-      ORDER BY grade_rank, ${difficulty}, grade, id LIMIT 20
+      ORDER BY ${prefer ? 'id IN (SELECT value FROM json_each(?)) DESC,' : ''} grade_rank, ${difficulty}, grade, id LIMIT 20
     )
-    SELECT id, crag_id, name, grade, route_type, description, bolt_count, height, crag_name, total_count
+    SELECT id, crag_id, name, grade, route_type, description, bolt_count, height, crag_name, area_name, total_count
     FROM selected ORDER BY ${difficulty}, grade, grade_rank`
 }

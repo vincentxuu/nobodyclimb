@@ -24,9 +24,9 @@ beforeEach(async () => {
   db.exec(`
     CREATE TABLE users (id, role, is_active, last_active_at);
     INSERT INTO users VALUES ('eval', 'user', 1, NULL), ('other', 'user', 1, NULL);
-    CREATE TABLE ai_query_logs (id, user_id, token_count, groundedness_score, pipeline_trace);
+    CREATE TABLE ai_query_logs (id, user_id, token_count, groundedness_score, auto_score, query_type, pipeline_trace);
   `)
-  db.prepare('INSERT INTO ai_query_logs VALUES (?, ?, 140, 0.8, ?)').run(
+  db.prepare("INSERT INTO ai_query_logs VALUES (?, ?, 140, 0.8, 3, 'simple', ?)").run(
     id,
     'eval',
     JSON.stringify({
@@ -102,7 +102,7 @@ it('只回傳本人評測摘要，日誌換到別人名下後不可讀取', asyn
     success: true,
     data: {
       token_count: 140,
-      quality: { groundedness_score: 0.8 },
+      quality: { groundedness_score: 0.8, auto_score: 3, judge_expected: true },
       pipeline_trace: {
         query_parsing: { tool: 'search_sql' },
         filter: { applied: { location: '龍洞' } },
@@ -161,4 +161,17 @@ it('SQL 沒有 applied 時只保留查詢參數中與評測有關的欄位', asy
   expect(body).toMatchObject({ data: { pipeline_trace: { query_parsing: { params } } } })
   expect(JSON.stringify(body)).not.toContain('private')
   expect(JSON.stringify(body)).not.toContain('applied')
+})
+
+it.each([
+  'sql',
+  'general-knowledge',
+  'clarification-needed',
+])('免評路徑 %s 不將缺席分數記為 0', async (queryType) => {
+  db.prepare('UPDATE ai_query_logs SET query_type=?,groundedness_score=NULL,auto_score=NULL').run(
+    queryType
+  )
+  expect(await (await send(base + '/' + id)).json()).toMatchObject({
+    data: { quality: { groundedness_score: null, auto_score: null, judge_expected: false } },
+  })
 })
