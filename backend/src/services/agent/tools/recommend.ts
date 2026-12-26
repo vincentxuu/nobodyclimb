@@ -46,14 +46,26 @@ export const recommendTool: Tool = {
       return { error: '用戶未登入，無法產生個人化推薦' }
     }
 
-    const { crag, grade } = input as { crag?: string; grade?: string }
+    const {
+      crag,
+      grade,
+      query: request,
+    } = input as {
+      crag?: string
+      grade?: string
+      query?: string
+    }
     const db = ctx.env.DB
 
-    const constraints = await routeConstraints(db, crag, grade ?? '')
+    // recommend_agent 常只帶 query（如「推薦墾丁5.10的路線」）而沒填 crag / grade；
+    // 此時要從問題本身解析岩場與難度，否則會跨岩場、跨難度推薦。明確參數優先（排在前面）。
+    const constraintText = [grade, request].filter(Boolean).join(' ')
+    const constraints = await routeConstraints(db, crag, constraintText)
     if (!constraints || (grade && !constraints.vectorFilter.grade_numeric)) {
       return { recommendations: [], count: 0 }
     }
     const { vectorFilter, matches } = constraints
+    const hasGradeFilter = Boolean(vectorFilter.grade_numeric)
 
     // 取得用戶近期攀登記錄
     const ascents = await db
@@ -76,10 +88,10 @@ export const recommendTool: Tool = {
       .all<{ route_id: string }>()
     const climbedRouteIds = new Set((climbedRoutes.results ?? []).map((r) => r.route_id))
 
-    // 建構查詢與篩選
+    // 建構查詢與篩選（沒有明確參數時沿用使用者原問題，保留岩場字樣供檢索）
     const query = crag
       ? `推薦適合我的 ${crag}${grade ? ` ${grade}` : ''} 攀岩路線`
-      : `推薦適合我的${grade ? ` ${grade}` : ''} 攀岩路線`
+      : request?.trim() || `推薦適合我的${grade ? ` ${grade}` : ''} 攀岩路線`
 
     // Embed + hybrid search
     const embeddingService = new EmbeddingService(ctx.env)
@@ -133,8 +145,8 @@ export const recommendTool: Tool = {
       _doc: RouteDoc
     }>
 
-    // 明確難度已由 matches 強制驗證，個人能力僅在未指定時當作偏好。
-    if (!grade && userMaxGrade !== null) {
+    // 明確難度（參數或問題中）已由 matches 強制驗證，個人能力僅在未指定時當作偏好。
+    if (!hasGradeFilter && userMaxGrade !== null) {
       const minGrade = userMaxGrade
       const maxGrade = userMaxGrade + 10
       const gradeFiltered = filtered.filter((r) => {
