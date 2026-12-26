@@ -5,6 +5,7 @@ import {
   goalDraftSchema,
 } from '@nobodyclimb/schemas'
 import { generateId } from '../../utils/id'
+import { taipeiToday } from '../../utils/taipei-date'
 
 /** 草稿票證有效期（24 小時） */
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000
@@ -161,6 +162,15 @@ async function findOwnedActiveGoal(
     .first<GoalRow>()
 }
 
+/** 新目標的日期不可早於台灣時間今天（模型曾把「明年六月」換算成已過去的年份） */
+function assertTargetDateNotPast(draft: GoalDraft): void {
+  if (draft.action !== 'create' || !draft.target_date) return
+  const today = taipeiToday()
+  if (draft.target_date < today) {
+    throw new GoalDraftError(400, 'Bad Request', `目標日期不可早於今天（${today}）`)
+  }
+}
+
 /**
  * 建立一張目標變更草稿卡。
  * progress / achieve 僅允許針對本人且仍為 active 的目標建立。
@@ -177,6 +187,7 @@ export async function createGoalDraft(
   operationId?: string
 ): Promise<GoalDraftCard> {
   const draft = goalDraftSchema.parse(payload)
+  assertTargetDateNotPast(draft)
   let goalId: string | null = null
   let goalRevision: string | null = null
   let goalTitle: string
@@ -312,6 +323,7 @@ export async function confirmGoalDraft(
   payload: GoalDraft
 ): Promise<GoalDraftConfirmation> {
   const parsed = goalDraftSchema.parse(payload)
+  assertTargetDateNotPast(parsed)
 
   const now = new Date()
   const nowIso = now.toISOString()

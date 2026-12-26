@@ -314,4 +314,17 @@ describe('攀岩目標草稿 API（SQLite）', () => {
     expect(undo.success).toBe(true)
     expect(sqlite.prepare('SELECT status FROM goal_drafts').get()).toEqual({ status: 'undone' })
   })
+
+  it('新目標日期早於台灣時間今天時拒絕起草與確認', async () => {
+    await expect(
+      createGoalDraft(db, 'alice', { ...create, target_date: '2020-06-30' })
+    ).rejects.toMatchObject({ status: 400 })
+    const card = await createGoalDraft(db, 'alice', { ...create, target_date: '2999-06-30' })
+    const result = await request(card.id, 'confirm', {
+      approval_token: card.approval_token,
+      payload: { ...create, target_date: '2020-06-30' },
+    })
+    expect(result.success).toBe(false)
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM user_goals').get()).toEqual({ n: 0 })
+  })
 })

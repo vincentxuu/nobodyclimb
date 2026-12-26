@@ -1,4 +1,7 @@
 import { Env, TideDay, TideEvent, TideForecast } from '../../types'
+import { taipeiToday } from '../../utils/taipei-date'
+
+export { taipeiToday }
 
 // 中央氣象署「潮汐預報－未來 1 個月潮汐預報」
 // 文件：https://opendata.cwa.gov.tw/opendatadoc/Forecast/F-A0021-001.pdf
@@ -10,11 +13,6 @@ const DEFAULT_DAYS = 3
 
 const TIDE_RANGE: Record<string, TideDay['tideRange']> = { 大: 'large', 中: 'medium', 小: 'small' }
 const TIDE_TYPE: Record<string, TideEvent['type']> = { 滿潮: 'high', 乾潮: 'low' }
-
-/** 台灣時間的今天（yyyy-MM-dd），與 Worker 所在時區無關 */
-export function taipeiToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(now)
-}
 
 function toNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null
