@@ -2,6 +2,7 @@ import { getMemoriesSummary } from '../../repositories/memory'
 import type { AiLocale, Env } from '../../types'
 import { buildAgentBasePrompt } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
+import { buildTodayDirective } from '../../utils/taipei-date'
 import { injectRouteLinks } from '../core/documents'
 import { limitRouteRecommendations } from '../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../domain/memory'
@@ -348,11 +349,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         if (skillSystemPrompt) {
           subAgent = { ...subAgent, systemPrompt: skillSystemPrompt }
         }
-        if (languageDirective) {
-          subAgent = {
-            ...subAgent,
-            systemPrompt: `${subAgent.systemPrompt}\n\n${languageDirective}`,
-          }
+        // 子 agent 也要知道今天日期（行程、潮汐、目標都會用到相對日期）
+        subAgent = {
+          ...subAgent,
+          systemPrompt: [subAgent.systemPrompt, buildTodayDirective(), languageDirective]
+            .filter(Boolean)
+            .join('\n\n'),
         }
 
         if (params.onProgress) {
@@ -494,6 +496,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   const proactiveSection = buildProactivePromptSection(proactiveCtx)
   const systemPrompt = [
     baseSystemPrompt,
+    buildTodayDirective(),
     proactiveSection,
     params.carryOverContext ?? null,
     languageDirective,

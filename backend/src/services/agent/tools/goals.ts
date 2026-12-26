@@ -179,6 +179,10 @@ export const draftGoalChangeTool: Tool = {
             '這項目標變更在這次對話中已經處理過（已確認或已放棄），不會再產生草稿。請告訴使用者到目標頁查看目前狀態，不要說變更失敗。',
         }
       }
+      if (error instanceof GoalDraftError && error.status === 400) {
+        // 日期等可修正的輸入錯誤：把原因交給模型修正後重試（訊息不含票證）
+        return { error: `草稿內容不正確：${error.message}。請修正後再呼叫一次。` }
+      }
       if (error instanceof GoalDraftError && error.status === 404) {
         return {
           error:

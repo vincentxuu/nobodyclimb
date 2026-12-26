@@ -492,4 +492,15 @@ describe('draft_goal_change', () => {
     )
     expect(String((result as { error: string }).error)).toContain('已經處理過')
   })
+  it('日期等輸入錯誤把原因交給模型修正', async () => {
+    const { GoalDraftError } = await import('../../domain/goal-drafts')
+    draft.mockRejectedValueOnce(
+      new GoalDraftError(400, 'Bad Request', '目標日期不可早於今天（2026-12-26）')
+    )
+    const result = await draftGoalChangeTool.execute(
+      create,
+      makeCtx({ userId: 'user-1', onDraft: vi.fn() })
+    )
+    expect(String((result as { error: string }).error)).toContain('目標日期不可早於今天')
+  })
 })
