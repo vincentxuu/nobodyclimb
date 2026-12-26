@@ -294,3 +294,27 @@ body.quiz-mode main {
   padding-top: 0 !important;
   min-height: 100vh !important;
 }
+
+/*
+ * iOS（含 iPadOS）在 focus 字級小於 16px 的輸入框時會自動放大整頁，造成版面跑掉。
+ * 只在 iOS WebKit（-webkit-touch-callout）上把可輸入文字的欄位提到 16px；桌機與 Android 維持各自的 text-* 字級。
+ * 刻意不放進 @layer：Tailwind v4 的 utilities 在 cascade layer 裡，未分層規則才蓋得過 text-sm / text-xs。
+ */
+@supports (-webkit-touch-callout: none) {
+  input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="color"],
+      [type="file"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="image"],
+      [type="hidden"]
+    ),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

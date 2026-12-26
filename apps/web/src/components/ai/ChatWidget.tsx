@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom'
 import { RankBadge } from '@/components/rank/RankBadge'
 import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
+import { isMobileViewport, useKeyboardSafeViewport } from '@/hooks/useKeyboardSafeViewport'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
 import { expandChatUrl } from '@/lib/chat/expand'
@@ -47,6 +48,8 @@ export function ChatWidget() {
   const [showHistory, setShowHistory] = useState(false)
   const [showConfirmClear, setShowConfirmClear] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // 手機版鎖背景捲動、跟著鍵盤以上的可見區域定位，避免鍵盤把視窗推走
+  const mobileViewportStyle = useKeyboardSafeViewport(isOpen)
 
   // 對話狀態（送出 / 停止 / 重新生成 / session / 配額）與全頁 /chat 共用同一個 hook
   const {
@@ -82,7 +85,10 @@ export function ChatWidget() {
     if (!isOpen) return
     setDisplaySuggestions(pickRandomSuggestions(t.raw('suggestionPool') as string[]))
 
-    const timer = setTimeout(() => inputRef.current?.focus(), 100)
+    // 手機不自動聚焦：一打開就彈鍵盤會推動版面，等使用者自己點輸入框
+    const timer = setTimeout(() => {
+      if (!isMobileViewport()) inputRef.current?.focus()
+    }, 100)
 
     return () => {
       clearTimeout(timer)
@@ -178,6 +184,7 @@ export function ChatWidget() {
             'md:h-[600px] md:max-h-[calc(100vh-5rem)] md:w-[400px]',
             'inset-0'
           )}
+          style={mobileViewportStyle}
         >
           {/* 標題列 */}
           <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
