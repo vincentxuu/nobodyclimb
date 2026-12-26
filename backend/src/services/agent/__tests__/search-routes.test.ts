@@ -192,3 +192,18 @@ it('整級推薦從明確難度中選擇子級齊全的類型，排除不確定�
   const result = await searchRoutesTool.execute({ query: '推薦龍洞 5.11 路線' }, makeCtx(crag_id))
   expect(result).toMatchObject({ count: 4, results: ['2', '3', '4', '5'].map((id) => ({ id })) })
 })
+
+it('recommend_agent 只帶 query 時仍從問題解析岩場與難度，不混入其他岩場（regression：墾丁 5.10 推出壽山 5.9）', async () => {
+  mockCandidates([
+    { crag_id: 'shoushan', grade: '5.9' },
+    { crag_id: 'kenting', grade: '5.9' },
+    { crag_id: 'kenting', grade: '5.10b' },
+    { crag_id: 'shoushan', grade: '5.10a' },
+    { crag_id: 'kenting', grade: '5.11a' },
+  ])
+  const result = await recommendTool.execute({ query: '推薦墾丁5.10的路線' }, makeCtx('kenting'))
+  const filter = mockedHybridSearch.mock.calls.at(-1)?.[1].vectorFilter
+  expect(filter?.crag_id).toEqual({ $eq: 'kenting' })
+  expect(filter?.grade_numeric).toEqual({ $gte: 100, $lte: 103 })
+  expect(result).toMatchObject({ count: 1, recommendations: [{ id: '2' }] })
+})
