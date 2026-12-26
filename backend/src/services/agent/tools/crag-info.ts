@@ -7,6 +7,8 @@ export const cragInfoTool: Tool = {
   concurrencySafe: true,
   maxResultChars: 2000,
   cacheTTL: 21600,
+  // 公開資料，與登入者無關，可跨使用者共用快取
+  cacheScope: 'shared',
   parameters: {
     type: 'object',
     properties: {
