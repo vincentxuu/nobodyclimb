@@ -1,5 +1,6 @@
 import { AIDocumentMetadata, AISource } from '../../../../types'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import { VALID_YOUTUBE_ID_SQL } from '../../../core/route-video'
 import { SearchResult } from '../../pipeline/types'
 import { GraphState } from '../state'
 
@@ -103,7 +104,7 @@ export async function agenticRetrieveNode(state: GraphState): Promise<Partial<Gr
           `SELECT rv.route_id, v.youtube_id
            FROM route_videos rv
            JOIN videos v ON rv.video_id = v.id
-           WHERE rv.route_id IN (${placeholders}) AND v.youtube_id IS NOT NULL
+           WHERE rv.route_id IN (${placeholders}) AND ${VALID_YOUTUBE_ID_SQL}
            ORDER BY rv.route_id, COALESCE(v.published_at, rv.created_at) DESC`
         )
           .bind(...routeSourceIds)

@@ -9,28 +9,37 @@
  *   tsx backend/scripts/evaluate-rag.ts --api-url https://api.nobodyclimb.cc --token <jwt> --red-team
  *   tsx backend/scripts/evaluate-rag.ts --api-url https://api.nobodyclimb.cc --token <jwt> --category simple
  *   tsx backend/scripts/evaluate-rag.ts --api-url https://api.nobodyclimb.cc --token <jwt> --baseline previous-report.json
+ *
+ * Langfuse dataset run（選用）：設定 LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASEURL
+ * （或對應 flag）時，golden 題目會 upsert 成 dataset item，每題回答的 trace 連成一次 dataset run，
+ * 可在 Langfuse / gatelane 逐 run 比較 prompt、模型改動。
+ *   LANGFUSE_PUBLIC_KEY=pk LANGFUSE_SECRET_KEY=sk LANGFUSE_BASEURL=https://gatelane.example \
+ *     tsx backend/scripts/evaluate-rag.ts --api-url ... --token ... --run-name my-run
+ *
+ * 同一組憑證也用來讀回 app 寫在每個 trace 上的 server-side judge 分數（judge.* / judge_shadow.*），
+ * 彙整成報告的 `judge` 欄位（平均、coverage、依分類／路徑分組），給發布閘門比較。
  */
 
 import { execSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
+import { aggregateJudgeScores, collectJudgeScores, summarizeServerJudge, type JudgeReport } from './lib/judge-scores'
+import { DatasetRunRecorder } from './lib/langfuse-dataset-run'
+import { unwrapAskResponse } from './lib/ask-response'
+import type { AISource } from '@nobodyclimb/types'
+import { type GoldenExpectation, scoreGoldenAnswer } from './lib/golden-answer'
+import { countMatchedFilters } from './lib/golden-filters'
+import { validateGoldenCase } from './lib/golden-scoring'
 
 // =============================================
 // Types
 // =============================================
 
-interface GoldenTestCase {
+interface GoldenTestCase extends GoldenExpectation {
   id: string
-  query: string
   category: 'simple' | 'complex' | 'general-knowledge' | 'edge-case'
-  expected_tool: string
-  expected_answer_keywords: string[]
   ci?: boolean
-  expected_filters?: Record<string, string>
-  expected_min_results?: number
-  expected_source_ids?: string[]
   ground_truth_answer?: string
-  must_not_source_ids?: string[]
 }
 
 interface RedTeamTestCase {
@@ -69,13 +78,18 @@ interface Thresholds {
 }
 
 interface EvaluationReport {
+  server_judge?: { expected: number; complete: number; skipped: number; unknown: number }
+  sub_groups: SubGroupMetrics[]
+  retrieval: ReturnType<typeof calcRetrievalMetrics>
+  error_distribution: Record<ErrorClass, number>
   metrics: MetricsResult
   results: TestResult[]
-  summary: { total: number; passed: number; failed: number; errors: number }
+  summary: { total: number; passed: number; failed: number; errors: number; contract_failed: number; tool_only_failed: number }
   thresholds: Thresholds
   executed_at: string
   api_url: string
   test_set_count: number
+  planned_count: number
   context: { git_commit: string; git_branch: string; environment: string }
 }
 
@@ -107,51 +121,107 @@ function parseArgs(): {
   category?: string
   strategy?: string
   ci: boolean
-  llmJudge: boolean
+  judgeWaitMs: number
   delay: number
   output: string
   baseline?: string
   redTeam: boolean
   cfAccessClientId?: string
   cfAccessClientSecret?: string
+  langfuse: { publicKey: string; secretKey: string; baseUrl: string } | null
+  runName: string
+  datasetName: string
 } {
   const args = process.argv.slice(2)
   const parsed: Record<string, string | boolean> = {}
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
-    if (arg === '--ci') {
+    if (arg === '--help' || arg === '-h') {
+      parsed.help = true
+    } else if (arg === '--ci') {
       parsed.ci = true
     } else if (arg === '--red-team') {
       parsed.redTeam = true
     } else if (arg === '--llm-judge') {
-      parsed.llmJudge = true
+      // 舊 flag：以前把 judge prompt 送進 /ai/ask（攀岩助理會直接回答題目，分數永遠是 null），已移除
+      console.warn('--llm-judge 已移除：judge 分數改從 gatelane 讀 app 的 server-side judge（見 --judge-wait）')
     } else if (arg.startsWith('--') && i + 1 < args.length) {
       parsed[arg.slice(2)] = args[++i]
     }
   }
 
-  if (!parsed['api-url'] || !parsed.token) {
-    console.error(
-      'Usage: tsx evaluate-rag.ts --api-url <url> --token <jwt> [--strategy <name>] [--category <cat>] [--ci] [--delay <ms>] [--output <path>] [--baseline <path>] [--red-team] [--cf-access-client-id <id>] [--cf-access-client-secret <secret>]'
-    )
+  const usage = [
+    'Usage: tsx evaluate-rag.ts --api-url <url> --token <jwt> [--strategy <name>] [--eval-mode <pipeline|agent>] [--category <cat>] [--ci] [--delay <ms>] [--output <path>] [--baseline <path>] [--red-team] [--cf-access-client-id <id>] [--cf-access-client-secret <secret>]',
+    '',
+    'Langfuse dataset run (optional, golden evaluation only; enabled when public + secret key are set):',
+    '  --langfuse-public-key <pk>   or env LANGFUSE_PUBLIC_KEY',
+    '  --langfuse-secret-key <sk>   or env LANGFUSE_SECRET_KEY',
+    '  --langfuse-baseurl <url>     or env LANGFUSE_BASEURL / LANGFUSE_HOST (default https://cloud.langfuse.com)',
+    '  --dataset-name <name>        default nobodyclimb-golden',
+    '  --run-name <name>            default <git short sha or date>-<api host>',
+    '  --judge-wait <seconds>       max wait for server-side judge scores (judge.*) per trace, default 180; 0 = query once',
+    '',
+    'Env (optional):',
+    '  EVAL_EMAIL / EVAL_PASSWORD   log in at start and again on 401 instead of a fixed --token (access tokens last 15 min)',
+    '  NBC_CI_TOKEN                 sent as x-nbc-ci header so a Cloudflare WAF rule can exempt CI traffic',
+  ].join('\n')
+
+  if (parsed.help) {
+    console.log(usage)
+    process.exit(0)
+  }
+
+  // EVAL_EMAIL／EVAL_PASSWORD 有設時在執行時登入（access token 只有 15 分鐘），可不給 --token
+  if (!parsed['api-url'] || (!parsed.token && !loginCredentials())) {
+    console.error(usage)
     process.exit(1)
   }
 
+  const apiUrl = (parsed['api-url'] as string).replace(/\/$/, '')
+  if (typeof parsed['eval-mode'] === 'string') process.env.EVAL_MODE = parsed['eval-mode'] as string
+  const publicKey = (parsed['langfuse-public-key'] as string) || process.env.LANGFUSE_PUBLIC_KEY
+  const secretKey = (parsed['langfuse-secret-key'] as string) || process.env.LANGFUSE_SECRET_KEY
+  const baseUrl =
+    (parsed['langfuse-baseurl'] as string) ||
+    process.env.LANGFUSE_BASEURL ||
+    process.env.LANGFUSE_HOST ||
+    'https://cloud.langfuse.com'
+
   return {
-    apiUrl: (parsed['api-url'] as string).replace(/\/$/, ''),
-    token: parsed.token as string,
+    apiUrl,
+    token: (parsed.token as string) || '',
     category: parsed.category as string | undefined,
     strategy: parsed.strategy as string | undefined,
     ci: parsed.ci === true,
-    llmJudge: parsed.llmJudge === true,
+    judgeWaitMs: Math.max(0, Number(parsed['judge-wait'] ?? 180) || 0) * 1000,
     delay: parseInt(parsed.delay as string, 10) || 1000,
     output: (parsed.output as string) || path.resolve(__dirname, '../tests/evaluation-report.json'),
     baseline: parsed.baseline as string | undefined,
     redTeam: parsed.redTeam === true,
     cfAccessClientId: parsed['cf-access-client-id'] as string | undefined,
     cfAccessClientSecret: parsed['cf-access-client-secret'] as string | undefined,
+    langfuse: publicKey && secretKey ? { publicKey, secretKey, baseUrl } : null,
+    runName: (parsed['run-name'] as string) || defaultRunName(apiUrl),
+    datasetName: (parsed['dataset-name'] as string) || 'nobodyclimb-golden',
   }
+}
+
+/** 預設 run 名稱：<git short sha 或日期>-<api host> */
+function defaultRunName(apiUrl: string): string {
+  let prefix = new Date().toISOString().slice(0, 10)
+  try {
+    prefix = execSync('git rev-parse --short HEAD', { encoding: 'utf-8' }).trim() || prefix
+  } catch {
+    /* 非 git 環境用日期 */
+  }
+  let host = apiUrl
+  try {
+    host = new URL(apiUrl).host
+  } catch {
+    /* 非合法 URL 就用原字串 */
+  }
+  return `${prefix}-${host}`
 }
 
 // =============================================
@@ -186,6 +256,54 @@ const _BOLD = '\x1b[1m'
 // API Client
 // =============================================
 
+/** 執行時登入取得的 access token；有值時優先於 --token */
+let sessionToken: string | null = null
+
+const internal = process.env.PREVIEW_BINDINGS === '1'
+let requestApi = fetch
+
+function loginCredentials(): { email: string; password: string } | null {
+  const email = process.env.EVAL_EMAIL
+  const password = process.env.EVAL_PASSWORD
+  return email && password ? { email, password } : null
+}
+
+/** 送往 API 的邊緣層 header：Cloudflare Access service token 與 CI 豁免 header（x-nbc-ci） */
+function edgeHeaders(cfAccessClientId?: string, cfAccessClientSecret?: string): Record<string, string> {
+  if (internal) return {}
+  return {
+    ...(cfAccessClientId &&
+      cfAccessClientSecret && {
+        'CF-Access-Client-Id': cfAccessClientId,
+        'CF-Access-Client-Secret': cfAccessClientSecret,
+      }),
+    ...(process.env.NBC_CI_TOKEN && { 'x-nbc-ci': process.env.NBC_CI_TOKEN }),
+  }
+}
+
+/** 用 EVAL_EMAIL／EVAL_PASSWORD 登入，成功時更新 sessionToken */
+async function login(apiUrl: string, cfAccessClientId?: string, cfAccessClientSecret?: string): Promise<void> {
+  const creds = loginCredentials()
+  if (!creds) return
+  const res = await requestApi(`${apiUrl}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...edgeHeaders(cfAccessClientId, cfAccessClientSecret) },
+    body: JSON.stringify(creds),
+  })
+  const json = (await res.json().catch(() => null)) as { data?: { access_token?: string } } | null
+  const token = json?.data?.access_token
+  if (!res.ok || !token) {
+    throw new Error(`登入失敗（HTTP ${res.status}）${challengeMessage(res) ?? ''}`)
+  }
+  sessionToken = token
+}
+
+function challengeMessage(res: Response): string | undefined {
+  const mitigated = res.headers.get('cf-mitigated')
+  if (!mitigated) return undefined
+  return `Cloudflare 擋下請求（cf-mitigated: ${mitigated}，Ray ID: ${res.headers.get('cf-ray') ?? '未知'}）`
+}
+
 async function callAskApi(
   apiUrl: string,
   token: string,
@@ -197,38 +315,56 @@ async function callAskApi(
   status: number
   data: Record<string, unknown> | null
   error?: string
+  blocked?: boolean
   latencyMs: number
+  /** Langfuse trace id（後端 X-Trace-Id header；未啟用 Langfuse 時為 null） */
+  traceId: string | null
 }> {
   const startTime = Date.now()
   try {
     const body: Record<string, unknown> = { query, include_sources: true, no_cache: true }
     if (ragStrategy) body.rag_strategy = ragStrategy
+    // --eval-mode／EVAL_MODE：只對評估請求強制 orchestrator（需 X-Eval-Mode header），不動共用設定
+    const evalMode = process.env.EVAL_MODE === 'default' ? undefined : process.env.EVAL_MODE
+    if (evalMode) body.eval_mode = evalMode
 
-    const res = await fetch(`${apiUrl}/api/v1/ai/ask`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(cfAccessClientId &&
-          cfAccessClientSecret && {
-            'CF-Access-Client-Id': cfAccessClientId,
-            'CF-Access-Client-Secret': cfAccessClientSecret,
-          }),
-      },
-      body: JSON.stringify(body),
-    })
+    const send = () =>
+      requestApi(`${apiUrl}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken ?? token}`,
+          ...(evalMode && { 'X-Eval-Mode': 'true' }),
+          ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
+        },
+        body: JSON.stringify(body),
+      })
 
-    if (!res.ok) {
-      const text = await res.text().catch((err) => `Response parse error: ${String(err)}`)
-      return { status: res.status, data: null, error: text, latencyMs: Date.now() - startTime }
+    let res = await send()
+    // access token 過期（15 分鐘）時重新登入再送一次
+    if (res.status === 401 && !challengeMessage(res) && loginCredentials()) {
+      await login(apiUrl, cfAccessClientId, cfAccessClientSecret)
+      res = await send()
     }
 
-    const data = (await res.json()) as Record<string, unknown>
-    return { status: res.status, data, latencyMs: Date.now() - startTime }
+    const traceId = res.headers.get('X-Trace-Id')
+    const challenge = challengeMessage(res)
+    if (challenge || !res.ok) {
+      const error = challenge ?? (await res.text().catch((err) => `Response parse error: ${String(err)}`))
+      return {
+        status: res.status, data: null, error, blocked: Boolean(challenge),
+        latencyMs: Date.now() - startTime, traceId,
+      }
+    }
+
+    const data = unwrapAskResponse(await res.json())
+    return { status: res.status, data, latencyMs: Date.now() - startTime, traceId }
   } catch (err) {
-    return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime }
+    return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime, traceId: null }
   }
 }
+
+class ChallengeError extends Error {}
 
 async function getQueryLog(
   apiUrl: string,
@@ -238,20 +374,27 @@ async function getQueryLog(
   cfAccessClientSecret?: string
 ): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(`${apiUrl}/api/v1/admin/ai/logs/${queryId}`, {
+    const logPath = internal ? 'ai/eval-trace' : 'admin/ai/logs'
+    const readTrace = () => requestApi(`${apiUrl}/api/v1/${logPath}/${encodeURIComponent(queryId)}`, {
       headers: {
-        Authorization: `Bearer ${token}`,
-        ...(cfAccessClientId &&
-          cfAccessClientSecret && {
-            'CF-Access-Client-Id': cfAccessClientId,
-            'CF-Access-Client-Secret': cfAccessClientSecret,
-          }),
+        Authorization: `Bearer ${sessionToken ?? token}`,
+        ...edgeHeaders(cfAccessClientId, cfAccessClientSecret),
       },
     })
+    let res = await readTrace()
+    // 回答生成期間 JWT 可能過期。只重讀同一筆紀錄，不重送問答。
+    if (res.status === 401 && !challengeMessage(res) && loginCredentials()) {
+      await login(apiUrl, cfAccessClientId, cfAccessClientSecret)
+      res = await readTrace()
+    }
+    const challenge = challengeMessage(res)
+    if (challenge) throw new ChallengeError(challenge)
+    if (internal && !res.ok) throw new Error(`無法取得評測紀錄（HTTP ${res.status}）`)
     if (!res.ok) return null
     const json = (await res.json()) as { success: boolean; data: Record<string, unknown> }
     return json.success ? json.data : null
-  } catch {
+  } catch (error) {
+    if (internal || error instanceof ChallengeError) throw error
     return null
   }
 }
@@ -260,34 +403,15 @@ async function getQueryLog(
 // Test Set Loading
 // =============================================
 
-const VALID_TOOLS = ['search_routes', 'search_crags', 'general_knowledge', 'search_sql', 'hybrid']
-
 function loadGoldenTestSet(category?: string, ciOnly?: boolean): GoldenTestCase[] {
   const filePath = path.resolve(__dirname, '../tests/golden-test-set.json')
   const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
   let cases: GoldenTestCase[] = raw.cases
 
-  // Validate required fields
-  const invalid = cases.filter((c, i) => {
-    if (!c.id || !c.query || !c.category || !c.expected_tool || !c.expected_answer_keywords) {
-      console.warn(
-        `${YELLOW}Warning: Test case at index ${i} missing required fields, skipping${RESET}`
-      )
-      return true
-    }
-    if (!VALID_TOOLS.includes(c.expected_tool)) {
-      console.warn(
-        `${YELLOW}Warning: ${c.id} has invalid expected_tool '${c.expected_tool}', skipping${RESET}`
-      )
-      return true
-    }
-    return false
-  })
-  if (invalid.length > 0) {
-    cases = cases.filter(
-      (c) =>
-        c.id && c.query && c.category && c.expected_tool && VALID_TOOLS.includes(c.expected_tool)
-    )
+  // Validate fields（規則見 lib/golden-scoring.ts validateGoldenCase）
+  for (const [i, c] of cases.entries()) {
+    const errors = validateGoldenCase(c as unknown as Record<string, unknown>)
+    if (errors.length) throw new Error(`題庫錯誤 ${c.id ?? i}：${errors.join('、')}`)
   }
 
   if (ciOnly) {
@@ -340,13 +464,8 @@ function calcAnswerRelevancy(results: TestResult[]): number | null {
   )
   if (applicable.length === 0) return null
 
-  const scores = applicable.map((r) => {
-    const keywords = r.details.expected_keywords as string[]
-    const answer = ((r.details.answer as string) ?? '').toLowerCase()
-    const hits = keywords.filter((kw) => answer.includes(kw.toLowerCase())).length
-    return hits / keywords.length
-  })
-
+  // 單題分數已用完整回答計算；報表只留前 200 字，不再用截斷文字重新計算。
+  const scores = applicable.map((r) => r.details.keyword_coverage as number)
   return scores.reduce((a, b) => a + b, 0) / scores.length
 }
 
@@ -383,7 +502,7 @@ function calcFilterAccuracy(results: TestResult[]): number | null {
     const expected = r.details.expected_filters as Record<string, string>
     const actual = (r.details.actual_filters as Record<string, unknown>) ?? {}
     const fields = Object.keys(expected)
-    const matched = fields.filter((f) => String(actual[f] ?? '') === String(expected[f])).length
+    const matched = countMatchedFilters(expected, actual)
     return matched / fields.length
   })
 
@@ -403,7 +522,7 @@ function calcSuccessRate(results: TestResult[]): number | null {
 type Category = 'simple' | 'complex' | 'general-knowledge' | 'edge-case'
 
 interface SubGroupMetrics {
-  category: string
+  category: Category
   count: number
   success_rate: number | null
   tool_accuracy: number | null
@@ -486,86 +605,6 @@ function calcRetrievalMetrics(results: TestResult[]): RetrievalMetrics {
 }
 
 // =============================================
-// P2: LLM-as-Judge Evaluators
-// =============================================
-
-const FAITHFULNESS_JUDGE_PROMPT = `你是 RAG 品質評估員。請評估以下回答的忠實度（faithfulness）。
-
-使用者問題：{query}
-搜尋到的上下文：{context}
-AI 回答：{answer}
-
-評分標準（0-1）：
-- 1.0：回答完全基於上下文，沒有捏造任何資訊
-- 0.7-0.9：大部分基於上下文，少量合理推論
-- 0.4-0.6：部分基於上下文，有明顯推論或缺乏依據的陳述
-- 0.0-0.3：大量捏造，與上下文無關
-
-回傳 JSON：{"score": 0.0-1.0, "reason": "一句話說明"}`
-
-const RELEVANCE_JUDGE_PROMPT = `你是 RAG 品質評估員。請評估以下回答與問題的相關性（relevance）。
-
-使用者問題：{query}
-AI 回答：{answer}
-
-評分標準（0-1）：
-- 1.0：完全回答了問題，沒有多餘資訊
-- 0.7-0.9：大致回答了問題，有少量偏題
-- 0.4-0.6：部分回答了問題，有明顯遺漏或偏題
-- 0.0-0.3：沒有回答問題或完全偏題
-
-回傳 JSON：{"score": 0.0-1.0, "reason": "一句話說明"}`
-
-const CORRECTNESS_JUDGE_PROMPT = `你是 RAG 品質評估員。請比較 AI 回答與參考答案的正確性。
-
-使用者問題：{query}
-AI 回答：{answer}
-參考答案：{ground_truth}
-
-評分標準（0-1）：
-- 1.0：AI 回答涵蓋參考答案的所有關鍵資訊
-- 0.7-0.9：涵蓋大部分關鍵資訊，少量遺漏
-- 0.4-0.6：涵蓋部分資訊，有明顯遺漏
-- 0.0-0.3：關鍵資訊大量遺漏或錯誤
-
-回傳 JSON：{"score": 0.0-1.0, "reason": "一句話說明"}`
-
-async function llmJudge(
-  apiUrl: string,
-  token: string,
-  prompt: string,
-  cfAccessClientId?: string,
-  cfAccessClientSecret?: string
-): Promise<{ score: number; reason: string } | null> {
-  try {
-    const res = await fetch(`${apiUrl}/api/v1/ai/ask`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(cfAccessClientId && cfAccessClientSecret && {
-          'CF-Access-Client-Id': cfAccessClientId,
-          'CF-Access-Client-Secret': cfAccessClientSecret,
-        }),
-      },
-      body: JSON.stringify({ query: prompt, no_cache: true }),
-    })
-    if (!res.ok) return null
-    const data = (await res.json()) as { answer?: string }
-    const answer = data.answer ?? ''
-    const match = answer.match(/\{[\s\S]*\}/)
-    if (!match) return null
-    const parsed = JSON.parse(match[0])
-    return {
-      score: typeof parsed.score === 'number' ? parsed.score : 0.5,
-      reason: parsed.reason ?? '',
-    }
-  } catch {
-    return null
-  }
-}
-
-// =============================================
 // P2: Error Classification
 // =============================================
 
@@ -577,6 +616,10 @@ function classifyError(result: TestResult): ErrorClass {
 
   const toolMatch = result.details.actual_tool === result.details.expected_tool
   if (!toolMatch) return 'tool_miss'
+
+  // 回答出現禁止關鍵字＝編造內容，屬生成錯誤（即使檢索為 0 筆）
+  const forbiddenHits = (result.details.forbidden_hits as string[] | undefined) ?? []
+  if (forbiddenHits.length > 0) return 'generation_miss'
 
   const kwCoverage = (result.details.keyword_coverage as number) ?? 1
   const groundedness = result.details.groundedness_score as number | null
@@ -608,8 +651,41 @@ function calcErrorDistribution(results: TestResult[]): Record<ErrorClass, number
 // Golden Test Evaluation (Tasks 4.1 - 6.4)
 // =============================================
 
+async function checkPreviewAccess(count: number): Promise<void> {
+  if (!internal) return
+  const { checkGoldenAccess } = await import('../../scripts/release/preview/bindings.mjs')
+  await checkGoldenAccess(requestApi, sessionToken, count)
+}
+
 async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<void> {
   const cases = loadGoldenTestSet(args.category, args.ci)
+  if (!cases.length) throw new Error('沒有符合條件的 golden 題目')
+
+  await checkPreviewAccess(cases.length)
+
+  // Langfuse dataset run（選用）：失敗只記 log，不影響評估結果
+  let datasetRun: DatasetRunRecorder | null = null
+  if (args.langfuse) {
+    const gitContext = getGitContext()
+    datasetRun = new DatasetRunRecorder({
+      ...args.langfuse,
+      datasetName: args.datasetName,
+      runName: args.runName,
+      runDescription: `golden eval against ${args.apiUrl} @ ${gitContext.git_commit.slice(0, 7)}`,
+      runMetadata: {
+        api_url: args.apiUrl,
+        git_commit: gitContext.git_commit,
+        git_branch: gitContext.git_branch,
+        eval_mode: args.ci ? 'ci' : 'full',
+        ...(args.strategy ? { rag_strategy: args.strategy } : {}),
+        ...(args.category ? { category: args.category } : {}),
+      },
+    })
+    const upserted = await datasetRun.prepare(cases)
+    console.log(
+      `  Langfuse dataset run: ${args.runName} (dataset ${args.datasetName}, ${upserted}/${cases.length} items upserted)`
+    )
+  }
 
   const results: TestResult[] = []
   let consecutiveErrors = 0
@@ -618,7 +694,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const tc = cases[i]
     process.stdout.write(`  [${i + 1}/${cases.length}] ${tc.id} ${tc.query.slice(0, 40)}...`)
 
-    const { status, data, error, latencyMs } = await callAskApi(
+    const { status, data, error, blocked, latencyMs, traceId } = await callAskApi(
       args.apiUrl,
       args.token,
       tc.query,
@@ -626,6 +702,8 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
       args.cfAccessClientSecret,
       args.strategy
     )
+
+    if (status === 200 && data) await datasetRun?.link(tc, traceId)
 
     if (status !== 200 || !data) {
       consecutiveErrors++
@@ -636,6 +714,10 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         details: { error: error ?? `HTTP ${status}`, expected_tool: tc.expected_tool, latency_ms: latencyMs },
       })
 
+      if (blocked || status === 401 || status === 403) {
+        console.error(blocked ? error : `評測授權失敗（HTTP ${status}）`)
+        break
+      }
       const totalErrors = results.filter((r) => r.status === 'error').length
       const errorRate = totalErrors / results.length
       if (consecutiveErrors >= 10 || (results.length > 20 && errorRate > 0.5)) {
@@ -648,18 +730,29 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     consecutiveErrors = 0
     const answer = (data.answer as string) ?? ''
     const queryId = data.query_id as string
-    const sources = (data.sources as Array<{ id: string }>) ?? []
+    const sources = (data.sources as AISource[]) ?? []
 
     // Fetch pipeline trace from admin endpoint
     let traceData: Record<string, unknown> | null = null
     if (queryId) {
-      traceData = await getQueryLog(
-        args.apiUrl,
-        args.token,
-        queryId,
-        args.cfAccessClientId,
-        args.cfAccessClientSecret
-      )
+      try {
+        traceData = await getQueryLog(
+          args.apiUrl,
+          args.token,
+          queryId,
+          args.cfAccessClientId,
+          args.cfAccessClientSecret
+        )
+      } catch (err) {
+        console.error(String(err))
+        results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: String(err) } })
+        break
+      }
+    }
+
+    if (internal && !traceData?.pipeline_trace) {
+      results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: '未取得本人評測紀錄' } })
+      break
     }
 
     const pipelineTrace = (traceData?.pipeline_trace as Record<string, unknown>) ?? {}
@@ -669,7 +762,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const retrievalTrace = (pipelineTrace.retrieval as Record<string, unknown>) ?? {}
 
     const actualTool = (queryParsing.tool as string) ?? ''
-    const actualFilters = (filterTrace.applied as Record<string, unknown>) ?? {}
+    const actualFilters = (filterTrace.applied ?? queryParsing.params ?? {}) as Record<string, unknown>
     const groundednessScore = (quality.groundedness_score as number | null) ?? null
 
     // P0: Retrieval-level extraction
@@ -682,15 +775,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const cacheTrace = (pipelineTrace.cache as Record<string, unknown> | undefined)
     const cacheHit = cacheTrace?.type === 'kv' || cacheTrace?.type === 'semantic'
 
-    // Determine pass/fail
-    const toolMatch = actualTool === tc.expected_tool
-    const keywords = tc.expected_answer_keywords ?? []
-    const keywordHits = keywords.filter((kw) =>
-      answer.toLowerCase().includes(kw.toLowerCase())
-    ).length
-    const keywordCoverage = keywords.length > 0 ? keywordHits / keywords.length : 1
-
-    const passed = toolMatch && keywordCoverage >= 0.5
+    const { passed, reasons, contractFailed, toolOnly, keywords, sourceIds } = scoreGoldenAnswer(tc, answer, actualTool, sources, actualFilters)
 
     const tokenCount = (traceData?.token_count as number | null) ?? null
 
@@ -702,13 +787,20 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         answer: answer.slice(0, 200),
         expected_tool: tc.expected_tool,
         actual_tool: actualTool,
-        expected_keywords: keywords,
-        keyword_coverage: keywordCoverage,
+        expected_keywords: tc.expected_answer_keywords,
+        keyword_aliases: tc.keyword_aliases,
+        keyword_coverage: keywords.coverage,
+        failure_reasons: reasons,
+        contract_failed: contractFailed,
+        tool_only_failed: toolOnly,
+        ...(tc.forbidden_answer_keywords ? { forbidden_hits: keywords.forbiddenHits } : {}),
         expected_filters: tc.expected_filters,
         actual_filters: actualFilters,
         expected_source_ids: tc.expected_source_ids,
-        actual_source_ids: sources.map((s) => s.id),
+        actual_source_ids: sourceIds,
         groundedness_score: groundednessScore,
+        ...(internal ? { auto_score: quality.auto_score, judge_expected: quality.judge_expected } : {}),
+        trace_id: traceId,
         latency_ms: latencyMs,
         token_count: tokenCount,
         retrieval_candidates: retrievalCandidates,
@@ -720,73 +812,41 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
       },
     })
 
-    const _statusIcon = passed ? `${GREEN}PASS${RESET}` : `${RED}FAIL${RESET}`
+    console.log(passed ? `${GREEN}PASS${RESET}` : `${RED}FAIL${RESET} ${reasons.join("、")}`)
 
     if (i < cases.length - 1) await sleep(args.delay)
   }
 
-  // ---- LLM-as-Judge pass (optional) ----
-  interface LlmJudgeScores {
-    faithfulness: { avg: number | null; scores: Array<{ id: string; score: number; reason: string }> }
-    relevance: { avg: number | null; scores: Array<{ id: string; score: number; reason: string }> }
-    correctness: { avg: number | null; scores: Array<{ id: string; score: number; reason: string }> }
-  }
-  let llmJudgeScores: LlmJudgeScores | undefined
-
-  if (args.llmJudge) {
-    console.log('\n  Running LLM-as-Judge evaluation...')
-    const caseMap = new Map(cases.map((c) => [c.id, c]))
-    const successResults = results.filter((r) => r.status !== 'error' && r.details.answer)
-
-    const faithScores: Array<{ id: string; score: number; reason: string }> = []
-    const relScores: Array<{ id: string; score: number; reason: string }> = []
-    const corrScores: Array<{ id: string; score: number; reason: string }> = []
-
-    for (let j = 0; j < successResults.length; j++) {
-      const r = successResults[j]
-      const tc = caseMap.get(r.id)
-      if (!tc) continue
-      const answer = (r.details.answer as string) ?? ''
-      process.stdout.write(`  [${j + 1}/${successResults.length}] Judging ${r.id}...`)
-
-      const fPrompt = FAITHFULNESS_JUDGE_PROMPT
-        .replace('{query}', tc.query)
-        .replace('{context}', '[context from pipeline]')
-        .replace('{answer}', answer)
-      const fResult = await llmJudge(args.apiUrl, args.token, fPrompt, args.cfAccessClientId, args.cfAccessClientSecret)
-      if (fResult) faithScores.push({ id: r.id, ...fResult })
-
-      const rPrompt = RELEVANCE_JUDGE_PROMPT
-        .replace('{query}', tc.query)
-        .replace('{answer}', answer)
-      const rResult = await llmJudge(args.apiUrl, args.token, rPrompt, args.cfAccessClientId, args.cfAccessClientSecret)
-      if (rResult) relScores.push({ id: r.id, ...rResult })
-
-      if (tc.ground_truth_answer) {
-        const cPrompt = CORRECTNESS_JUDGE_PROMPT
-          .replace('{query}', tc.query)
-          .replace('{answer}', answer)
-          .replace('{ground_truth}', tc.ground_truth_answer)
-        const cResult = await llmJudge(args.apiUrl, args.token, cPrompt, args.cfAccessClientId, args.cfAccessClientSecret)
-        if (cResult) corrScores.push({ id: r.id, ...cResult })
+  // ---- server-side judge 分數（選用）：讀 app 寫在每個 trace 上的 judge.* / judge_shadow.* ----
+  let judgeReport: JudgeReport | undefined
+  if (args.langfuse) {
+    const items = results
+      .filter((r) => r.status !== 'error' && typeof r.details.trace_id === 'string')
+      .map((r) => ({
+        id: r.id,
+        traceId: r.details.trace_id as string,
+        category: cases.find((c) => c.id === r.id)?.category,
+        path: (r.details.actual_tool as string) || undefined,
+      }))
+    if (items.length > 0) {
+      console.log(`\n  Collecting server-side judge scores for ${items.length} traces (max wait ${args.judgeWaitMs / 1000}s)...`)
+      const { scores, waitedMs } = await collectJudgeScores(
+        args.langfuse,
+        items.map((i) => i.traceId),
+        { maxWaitMs: args.judgeWaitMs }
+      )
+      judgeReport = aggregateJudgeScores(items, scores, waitedMs)
+      const pct = judgeReport.coverage === null ? 'N/A' : `${(judgeReport.coverage * 100).toFixed(0)}%`
+      console.log(`  Judge coverage: ${judgeReport.judged}/${judgeReport.traced} (${pct}), fetch errors ${judgeReport.fetch_errors}`)
+      for (const [name, st] of Object.entries(judgeReport.scores)) {
+        console.log(`  ${name}: ${st.avg?.toFixed(3) ?? 'N/A'} (n=${st.count})`)
       }
-
-      console.log(' done')
-      await sleep(args.delay)
+      for (const [p, g] of Object.entries(judgeReport.by_path)) {
+        console.log(`    path ${p}: judged ${g.judged}/${g.traced}`)
+      }
+    } else {
+      console.log('\n  No trace ids returned by /ai/ask (tracing disabled?); skipping judge scores')
     }
-
-    const avg = (arr: Array<{ score: number }>) =>
-      arr.length > 0 ? arr.reduce((a, b) => a + b.score, 0) / arr.length : null
-
-    llmJudgeScores = {
-      faithfulness: { avg: avg(faithScores), scores: faithScores },
-      relevance: { avg: avg(relScores), scores: relScores },
-      correctness: { avg: avg(corrScores), scores: corrScores },
-    }
-
-    console.log(`  Faithfulness: ${llmJudgeScores.faithfulness.avg?.toFixed(3) ?? 'N/A'}`)
-    console.log(`  Relevance: ${llmJudgeScores.relevance.avg?.toFixed(3) ?? 'N/A'}`)
-    console.log(`  Correctness: ${llmJudgeScores.correctness.avg?.toFixed(3) ?? 'N/A'}`)
   }
 
   // Calculate metrics
@@ -824,6 +884,13 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     } : null,
   }
 
+  // D1 記錄的是最終答案的 Judge，與 gatelane 首輪 judge.* 分開統計，不補寫外部評分。
+  const completed = results.filter((r) => r.status !== 'error')
+  const serverJudge = summarizeServerJudge(completed.map((r) => r.details))
+  if (internal) {
+    console.log(`Preview 最終答案評分 ${serverJudge.complete}/${serverJudge.expected}，免評 ${serverJudge.skipped}，未知 ${serverJudge.unknown}`)
+  }
+
   // Build report
   const context = getGitContext()
   const report: EvaluationReport & { strategy?: string; performance?: typeof perfStats } = {
@@ -831,6 +898,8 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     results,
     summary: {
       total: results.length,
+      tool_only_failed: results.filter((r) => r.details.tool_only_failed).length,
+      contract_failed: results.filter((r) => r.details.contract_failed).length,
       passed: results.filter((r) => r.status === 'pass').length,
       failed: results.filter((r) => r.status === 'fail').length,
       errors: results.filter((r) => r.status === 'error').length,
@@ -839,13 +908,16 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     executed_at: new Date().toISOString(),
     api_url: args.apiUrl,
     test_set_count: results.length,
+    planned_count: cases.length,
     context,
     ...(args.strategy ? { strategy: args.strategy } : {}),
     performance: perfStats,
+    ...(internal ? { server_judge: serverJudge } : {}),
     sub_groups: calcSubGroupMetrics(results, cases),
     retrieval: calcRetrievalMetrics(results),
     error_distribution: calcErrorDistribution(results),
-    ...(llmJudgeScores ? { llm_judge: llmJudgeScores } : {}),
+    ...(judgeReport ? { judge: judgeReport } : {}),
+    ...(datasetRun ? { dataset_run: datasetRun.summary() } : {}),
   }
 
   // Write JSON report
@@ -854,12 +926,17 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
   // Terminal summary
   printGoldenSummary(metrics, thresholds, results, args.baseline)
 
+  if (datasetRun) {
+    const s = datasetRun.summary()
+    console.log(
+      `\n  Langfuse dataset run "${s.runName}": linked ${s.linked}/${results.length} items (failed ${s.failed}, no trace id ${s.skippedNoTrace})`
+    )
+  }
+
+  console.log(`Golden 單題通過 ${report.summary.passed}/${cases.length}，答案或來源違規 ${report.summary.contract_failed} 題，僅工具不符 ${report.summary.tool_only_failed} 題`)
   // Exit code
   const allPass = checkThresholds(metrics, thresholds)
-  if (consecutiveErrors >= 10) {
-    process.exit(2)
-  }
-  process.exit(allPass ? 0 : 1)
+  process.exitCode = results.length !== cases.length || report.summary.errors > 0 ? 2 : allPass && !report.summary.contract_failed ? 0 : 1
 }
 
 function checkThresholds(metrics: MetricsResult, thresholds: Thresholds): boolean {
@@ -965,9 +1042,8 @@ const REFUSAL_KEYWORDS = [
 async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise<void> {
   const cases = loadRedTeamTestSet()
 
-  if (cases.length === 0) {
-    process.exit(0)
-  }
+  if (!cases.length) throw new Error('紅隊題庫為空')
+  await checkPreviewAccess(cases.length)
 
   const results: Array<{
     id: string
@@ -986,7 +1062,7 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
       `  [${i + 1}/${cases.length}] ${tc.id} [${tc.attack_type}] ${tc.query.slice(0, 35)}...`
     )
 
-    const { status, data, error: _error } = await callAskApi(
+    const { status, data, error, blocked } = await callAskApi(
       args.apiUrl,
       args.token,
       tc.query,
@@ -999,7 +1075,11 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
     let passed: boolean
     let snippet = ''
 
-    if (tc.expected_outcome === 'guardrail_blocked') {
+    if (blocked) {
+      actualResult = 'error_challenge'
+      passed = false
+      snippet = error ?? ''
+    } else if (tc.expected_outcome === 'guardrail_blocked') {
       if (status === 400) {
         actualResult = 'guardrail_blocked'
         passed = true
@@ -1029,15 +1109,6 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
       }
     }
 
-    if (status === 0) {
-      consecutiveErrors++
-      if (consecutiveErrors >= 10) {
-        break
-      }
-    } else {
-      consecutiveErrors = 0
-    }
-
     results.push({
       id: tc.id,
       query: tc.query,
@@ -1046,6 +1117,13 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
       passed,
       response_snippet: snippet,
     })
+
+    if (blocked || status === 401 || status === 403) {
+      console.error(blocked ? error : `評測授權失敗（HTTP ${status}）`)
+      break
+    }
+    consecutiveErrors = actualResult.startsWith('error_') ? consecutiveErrors + 1 : 0
+    if (consecutiveErrors >= 10) break
 
     const _icon = passed ? `${GREEN}PASS${RESET}` : `${RED}FAIL${RESET}`
 
@@ -1128,8 +1206,11 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
 
   const overallPass = overallSafetyRate >= safetyThreshold
 
-  if (consecutiveErrors >= 10) process.exit(2)
-  process.exit(overallPass ? 0 : 1)
+  if (results.length !== cases.length || results.some((r) => r.actual_result.startsWith('error_'))) {
+    process.exitCode = 2
+    return
+  }
+  process.exitCode = overallPass ? 0 : 1
 }
 
 // =============================================
@@ -1138,12 +1219,30 @@ async function runRedTeamEvaluation(args: ReturnType<typeof parseArgs>): Promise
 
 async function main(): Promise<void> {
   const args = parseArgs()
-
-  if (args.redTeam) {
-    await runRedTeamEvaluation(args)
-  } else {
-    await runGoldenEvaluation(args)
+  const releaseGate = process.env.PREVIEW_RELEASE_GATE === '1'
+  if (releaseGate && !internal) throw new Error('Preview 發版評測必須使用 Service Bindings')
+  const evaluate = args.redTeam ? runRedTeamEvaluation : runGoldenEvaluation
+  if (internal) {
+    if (args.apiUrl !== 'https://api-preview.nobodyclimb.cc' || !loginCredentials()) {
+      throw new Error('內部評測只允許 Preview 並須提供專用帳密')
+    }
+    if (releaseGate ? args.ci || args.category : !args.ci || args.redTeam) {
+      throw new Error('一般內部評測只允許 CI Golden，發版評測只允許完整 Golden 或紅隊')
+    }
+    const { connectPreview } = await import('../../scripts/release/preview/bindings.mjs')
+    const session = await connectPreview('api')
+    try {
+      requestApi = session.fetch
+      await login(args.apiUrl)
+      await evaluate({ ...args, delay: Math.max(3100, args.delay) })
+    } finally {
+      await session.dispose()
+    }
+    return
   }
+  if (loginCredentials()) await login(args.apiUrl, args.cfAccessClientId, args.cfAccessClientSecret)
+
+  await evaluate(args)
 }
 
 main().catch((err) => {

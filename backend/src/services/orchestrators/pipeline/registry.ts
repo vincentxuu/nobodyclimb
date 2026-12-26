@@ -39,6 +39,7 @@ export const STEP_REGISTRY: PipelineStepMeta[] = [
     defaultOrder: 1,
     requires: [],
     provides: [
+      'earlyReturn',
       'queryType',
       'parsedQuery',
       'effectiveLlmModel',

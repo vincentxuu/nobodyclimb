@@ -259,6 +259,7 @@ export interface CragMetadataUpdate {
   ratingAvg?: number | null
   heightMin?: number | null
   heightMax?: number | null
+  tideLocationId?: string | null
 }
 
 export function updateCragMetadata(cragId: string, metadata: CragMetadataUpdate): void {
@@ -277,6 +278,7 @@ export function updateCragMetadata(cragId: string, metadata: CragMetadataUpdate)
       rating_avg = COALESCE(${escapeSQL(metadata.ratingAvg)}, rating_avg),
       height_min = COALESCE(${escapeSQL(metadata.heightMin)}, height_min),
       height_max = COALESCE(${escapeSQL(metadata.heightMax)}, height_max),
+      tide_location_id = COALESCE(${escapeSQL(metadata.tideLocationId)}, tide_location_id),
       updated_at = datetime('now')
     WHERE id = ${escapeSQL(cragId)}
   `.replace(/\n/g, ' ')

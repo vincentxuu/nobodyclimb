@@ -35,7 +35,10 @@ export const Suggestion = ({
 
   return (
     <Button
-      className={cn('cursor-pointer rounded-full px-4', className)}
+      className={cn(
+        'h-auto min-h-9 max-w-[min(32rem,78vw)] cursor-pointer whitespace-normal rounded-2xl px-4 py-2 text-left [overflow-wrap:anywhere]',
+        className
+      )}
       onClick={handleClick}
       size={size}
       type="button"

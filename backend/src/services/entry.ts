@@ -18,23 +18,35 @@ import {
   MULTI_QUERY_EXPANSION_PROMPT,
   PLANNING_PROMPT,
   QUERY_TEMPLATE,
+  SQL_RESULT_ASSEMBLY_PROMPT,
   SYNTHESIS_PROMPT,
   SYSTEM_PROMPT,
   TOOL_SELECTION_PROMPT,
 } from '../utils/ai-prompts'
 import { CircuitBreaker } from '../utils/circuit-breaker'
 import type { LangfuseParent } from '../utils/langfuse'
-import { createLangfuseClient, createTrace, flushLangfuse } from '../utils/langfuse'
+import {
+  createLangfuseClient,
+  createTrace,
+  flushLangfuse,
+  settleBackgroundWork,
+} from '../utils/langfuse'
 import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
 import type { ProgressEvent } from './agent/types'
 import {
+  ANSWER_CACHE_PREFIX,
   checkSemanticCache,
   flagResponse,
   hashQuery,
   logQuery,
   storeSemanticCache,
 } from './core/cache-log'
+import { type ClefModel, isClefModel } from './core/clef'
+import { detectFollowUp, type FollowupDecision, parseFollowupModel } from './core/clef-followup'
+import { type ClefGuardrailTrace, logClefGuardrailScores } from './core/clef-guardrail'
+import { runClefJudgeShadow } from './core/clef-judge'
+import { routeWithClef } from './core/clef-router'
 import { DEFAULT_TOP_K, loadPipelineConfig, loadPrompts, resolvePrompt } from './core/config'
 import {
   buildCarryOverContext,
@@ -50,6 +62,7 @@ import {
   extractTitle,
   getDocuments,
   injectRouteLinks,
+  normalizeResponseFormat,
 } from './core/documents'
 import { EmbeddingService } from './core/embedding'
 import { buildFilter, buildFiltersFromParsed } from './core/filters'
@@ -71,7 +84,9 @@ import {
   similarGradeRange,
 } from './core/nlp'
 import { executePlan, planQuery, synthesize } from './core/plan-execute'
+import { limitRouteRecommendations } from './core/recommendation-count'
 import { agenticRetrieve, applyMMR, mergeResults, searchBM25 } from './core/retrieval'
+import { enrichRouteSources } from './core/route-details'
 import type { SearchResult } from './core/types'
 import {
   buildAscentContext,
@@ -87,27 +102,31 @@ import type {
   StageTokenUsage,
 } from './orchestrators/pipeline/types'
 import { isAssistantVoiceQuestion, parseSuggestedQuestions } from './orchestrators/pipeline/utils'
+import { routeAlternatives } from './orchestrators/route-alternatives'
 
 /** ask() 的串流控制選項 */
 export interface AskStreamOptions {
+  onDraft?: import('./agent/types').ToolContext['onDraft']
   /** client 中斷訊號（SSE 連線關閉） */
   signal?: AbortSignal
   /** 作廢已推送的 token（agent 該輪改為呼叫工具、或 LLM 呼叫重試時） */
   onTokenReset?: () => Promise<void>
 }
 
+/** QueryService 從 pipeline context 讀的欄位（Langfuse parent、shadow judge 開關、waitUntil） */
+interface QueryServicePipelineCtx {
+  currentLfSpan?: import('../utils/langfuse').LangfuseSpanClient | null
+  langfuseTrace?: import('../utils/langfuse').LangfuseTraceClient | null
+  pipelineConfig?: { judge_shadow_model?: string }
+  waitUntilCtx?: { waitUntil(promise: Promise<unknown>): void }
+}
+
 export class QueryService {
   private embeddingService: EmbeddingService
 
-  private _pipelineCtx: {
-    currentLfSpan?: import('../utils/langfuse').LangfuseSpanClient | null
-    langfuseTrace?: import('../utils/langfuse').LangfuseTraceClient | null
-  } | null = null
+  private _pipelineCtx: QueryServicePipelineCtx | null = null
 
-  setPipelineCtx(pipelineCtx: {
-    currentLfSpan?: import('../utils/langfuse').LangfuseSpanClient | null
-    langfuseTrace?: import('../utils/langfuse').LangfuseTraceClient | null
-  }): void {
+  setPipelineCtx(pipelineCtx: QueryServicePipelineCtx): void {
     this._pipelineCtx = pipelineCtx
   }
 
@@ -116,18 +135,30 @@ export class QueryService {
   }
 
   private lastTokenCount: number | null = null
+  private lastTraceId: string | null = null
 
   constructor(private env: Env) {
     this.embeddingService = new EmbeddingService(env)
   }
 
-  // 將最終回答與建議問題轉為繁體中文（台灣用語），作為 prompt 指令外的保底防線
-  // 日文介面略過：OpenCC 會把日文漢字誤轉（如 国→國）
-  private finalizeResponse(response: AIAskResponse, locale?: AiLocale): AIAskResponse {
-    if (locale === 'ja') return response
-    response.answer = toTraditionalChinese(response.answer)
-    response.suggested_questions = response.suggested_questions.map(toTraditionalChinese)
-    return response
+  // 所有生成及快取路徑都在這裡補齊來源。日文只略過 OpenCC，仍須清理列表與重複標點。
+  private async finalizeResponse(
+    response: AIAskResponse,
+    query: string,
+    locale?: AiLocale
+  ): Promise<AIAskResponse> {
+    const sources = await enrichRouteSources(this.env.DB, response.sources)
+    const linked = injectRouteLinks(response.answer, sources, { existingLinksOnly: true })
+    const answer = limitRouteRecommendations(linked, query, sources)
+    return {
+      ...response,
+      sources,
+      answer: normalizeResponseFormat(locale === 'ja' ? answer : toTraditionalChinese(answer)),
+      suggested_questions:
+        locale === 'ja'
+          ? response.suggested_questions
+          : response.suggested_questions.map(toTraditionalChinese),
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -144,6 +175,35 @@ export class QueryService {
   ): Promise<AIAskResponse> {
     const streamingMode = !!onToken
     const { query, chat_history, no_cache = false } = request
+
+    // 換批依整段對話排除已展示的路線，不能用只有最近六則訊息的快取鍵。
+    const started = Date.now()
+    const alternatives = await routeAlternatives(this.env.DB, request, userId)
+    if (alternatives) {
+      const { answer, sources, trace } = alternatives
+      const queryId = await this.logQuery({
+        userId: userId ?? null,
+        query,
+        response: answer,
+        sources,
+        latencyMs: Date.now() - started,
+        tokenCount: 0,
+        queryType: 'sql',
+        modelUsed: 'sql',
+        pipelineTrace: JSON.stringify({ ...extraTrace, route_alternatives: trace }),
+      })
+      return this.finalizeResponse(
+        {
+          answer,
+          sources,
+          query_id: queryId,
+          query_route: 'sql',
+          suggested_questions: [],
+        },
+        query,
+        request.locale
+      )
+    }
 
     // 對話歷史
     const recentHistory: AIChatMessage[] = chat_history ? chat_history.slice(-6) : []
@@ -174,10 +234,10 @@ export class QueryService {
     // 快取鍵
     const personalizedContext = [memorySummary, ascentContext].filter(Boolean).join('|')
     const personalizedHash = personalizedContext ? `:p${this.hashQuery(personalizedContext)}` : ''
-    const userPrefix = userId ? `${userId}:` : ''
+    const userPrefix = userId ? `${userId}:${streamOpts?.onDraft ? 'cards:' : ''}` : ''
     // 非中文介面的回答語言不同，快取鍵加 locale 後綴避免互相汙染
     const localeSuffix = request.locale && request.locale !== 'zh' ? `:l${request.locale}` : ''
-    const cacheKey = `ai:ask:${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
+    const cacheKey = `${ANSWER_CACHE_PREFIX}${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
     const startTime = Date.now()
 
     // KV 快取前置檢查
@@ -194,29 +254,69 @@ export class QueryService {
           cacheHit: true,
           pipelineTrace: JSON.stringify({ cache: { type: 'kv' } }),
         }).catch(() => {})
-        return this.finalizeResponse(JSON.parse(cached) as AIAskResponse, request.locale)
+        return this.finalizeResponse(JSON.parse(cached) as AIAskResponse, query, request.locale)
       }
     }
 
     const isAnonymousNoHistory = !userId && recentHistory.length === 0 && !no_cache
 
     // 追問偵測：有對話歷史且 query 含指代詞（這些／其中／哪一條…）
-    const isFollowUp = isFollowUpQuery(query, recentHistory)
+    // ai_config followup_model = clef | clef-flash 時改由 Clef 判斷（core/clef-followup.ts），
+    // 失敗或逾時退回 regex。regex 命中時照舊立刻找上一輪來源，Clef 結果出來再決定要不要用；
+    // regex 沒命中、Clef 判為追問時才補查。預設 regex 時行為與原本相同。
+    const regexFollowUp = isFollowUpQuery(query, recentHistory)
+    const pipelineCfgPromise = loadPipelineConfig(this.env.DB)
+    const followupDecisionPromise: Promise<FollowupDecision> =
+      recentHistory.length === 0
+        ? Promise.resolve({
+            isFollowUp: false,
+            detector: 'regex',
+            configured: 'regex',
+            regex: false,
+          })
+        : pipelineCfgPromise.then(
+            (cfg) =>
+              detectFollowUp({
+                env: this.env,
+                model: parseFollowupModel(cfg.followup_model),
+                query,
+                recentHistory,
+                assistantTruncate: cfg.assistant_history_truncate,
+              }),
+            () => ({
+              isFollowUp: regexFollowUp,
+              detector: 'regex' as const,
+              configured: 'regex' as const,
+              regex: regexFollowUp,
+            })
+          )
+    const earlySourcesPromise = regexFollowUp
+      ? findPreviousTurnSources(this.env.DB, userId, recentHistory)
+      : null
+    const previousSourcesPromise = followupDecisionPromise.then((d) =>
+      d.isFollowUp
+        ? (earlySourcesPromise ?? findPreviousTurnSources(this.env.DB, userId, recentHistory))
+        : ([] as AISource[])
+    )
 
     // 批次讀取 pipeline 設定 + 提前 embed query + prompts + 追問時找回上一輪來源
-    const [pipelineCfg, earlyQueryVector, dbPrompts, previousSources] = await Promise.all([
-      loadPipelineConfig(this.env.DB),
-      isAnonymousNoHistory
-        ? this.embeddingService.embed(query)
-        : Promise.resolve(null as number[] | null),
-      loadPrompts(this.env.DB),
-      isFollowUp
-        ? findPreviousTurnSources(this.env.DB, userId, recentHistory)
-        : Promise.resolve([] as AISource[]),
-    ])
+    const [pipelineCfg, earlyQueryVector, dbPrompts, previousSources, followupDecision] =
+      await Promise.all([
+        pipelineCfgPromise,
+        isAnonymousNoHistory
+          ? this.embeddingService.embed(query)
+          : Promise.resolve(null as number[] | null),
+        loadPrompts(this.env.DB),
+        previousSourcesPromise,
+        followupDecisionPromise,
+      ])
+    const isFollowUp = followupDecision.isFollowUp
 
     const p = {
-      SYSTEM_PROMPT: resolvePrompt(dbPrompts['system_prompt'], SYSTEM_PROMPT, []),
+      SYSTEM_PROMPT:
+        resolvePrompt(dbPrompts['system_prompt'], SYSTEM_PROMPT, []) +
+        (dbPrompts['format_rules'] ? `\n\n${dbPrompts['format_rules']}` : ''),
+      FORMAT_RULES: dbPrompts['format_rules'] ?? '',
       TOOL_SELECTION_PROMPT: resolvePrompt(
         dbPrompts['tool_selection_prompt'],
         TOOL_SELECTION_PROMPT,
@@ -257,6 +357,11 @@ export class QueryService {
         'context',
         'query',
       ]),
+      SQL_RESULT_ASSEMBLY_PROMPT: resolvePrompt(
+        dbPrompts['sql_result_assembly_prompt'],
+        SQL_RESULT_ASSEMBLY_PROMPT,
+        ['query', 'count', 'results']
+      ),
     }
     const gatewayOptions = this.env.AI_GATEWAY_SLUG
       ? { gateway: { id: this.env.AI_GATEWAY_SLUG } }
@@ -294,6 +399,26 @@ export class QueryService {
         cache_key: cacheKey,
       },
     })
+    // 路由層以 X-Trace-Id 回給呼叫端（eval 腳本據此把回答連到 Langfuse dataset run）
+    this.lastTraceId = langfuseTrace?.id ?? null
+
+    // 路由層跑過的 Clef 輸入防護（ai_config guardrail_model）：分數送成 guardrail_shadow.* score
+    logClefGuardrailScores(
+      langfuseTrace,
+      extraTrace?.guardrails_clef as ClefGuardrailTrace | undefined
+    )
+
+    // 回應後才跑的背景工作（post_response 的 judge 等）也會寫 Langfuse：
+    // 記下這些 promise，最後的 flush 等它們結束再送一次，避免 span 與分數遺失
+    const backgroundWork: Promise<unknown>[] = []
+    const trackedCtx = ctx
+      ? {
+          waitUntil(promise: Promise<unknown>) {
+            backgroundWork.push(promise)
+            ctx.waitUntil(promise)
+          },
+        }
+      : undefined
 
     const controller = new AbortController()
     // client 中斷（SSE 連線關閉）→ 連動中止 pipeline / agent
@@ -345,6 +470,7 @@ export class QueryService {
               recentHistory,
               previousSources,
               model: pipelineCfg.lightweight_model,
+              fallbackModel: pipelineCfg.fallback_model,
               gatewayOptions,
               langfuseParent: langfuseTrace,
               assistantTruncate: pipelineCfg.assistant_history_truncate,
@@ -361,6 +487,20 @@ export class QueryService {
         carry_over_doc_count: carryDocs.length,
         rewritten_query: rewrite?.rewritten ?? null,
         rewrite_usage: rewrite?.usage ?? null,
+        ...(rewrite?.modelMeta ? { rewrite_model: rewrite.modelMeta } : {}),
+      }
+    }
+    // 設定為 Clef 時不論判斷結果都記錄偵測細節（偵測器、機率、延遲、退回原因、regex 對照）；
+    // 預設 regex 時 trace 與原本相同
+    if (followupDecision.configured !== 'regex') {
+      followupTrace = {
+        ...(followupTrace ?? { detected: false }),
+        detector: followupDecision.detector,
+        configured: followupDecision.configured,
+        regex: followupDecision.regex,
+        clef_prob: followupDecision.clef_prob ?? null,
+        latency_ms: followupDecision.latency_ms ?? null,
+        fallback_reason: followupDecision.fallback_reason ?? null,
       }
     }
 
@@ -385,7 +525,7 @@ export class QueryService {
       personalityType,
       streamingMode,
       onToken,
-      waitUntilCtx: ctx,
+      waitUntilCtx: trackedCtx,
       extraTrace,
       abortSignal: controller.signal,
       circuitBreaker,
@@ -398,7 +538,9 @@ export class QueryService {
       if (rewriteUsage) {
         pipelineCtx.tokenBreakdown.followup_rewrite = {
           ...rewriteUsage,
-          model: pipelineCfg.lightweight_model,
+          model:
+            (followupTrace.rewrite_model as { model_used?: string } | undefined)?.model_used ??
+            pipelineCfg.lightweight_model,
         }
       }
     }
@@ -410,6 +552,8 @@ export class QueryService {
       if (pipelineCfg.ai_mode === 'agent') {
         try {
           const { runAgent } = await import('./agent')
+          let sentDraft = false
+          const sendDraft = streamOpts?.onDraft
           const reactResult = await withTimeout(
             runAgent({
               query: request.query,
@@ -430,12 +574,20 @@ export class QueryService {
               env: this.env,
               locale: request.locale,
               langfuseTrace,
-              waitUntilCtx: ctx,
+              waitUntilCtx: trackedCtx,
               stream: streamingMode,
               onToken,
+              draftOperationPrefix: request.client_request_id,
+              onDraft: sendDraft
+                ? async (draft) => {
+                    sentDraft = true
+                    await sendDraft(draft)
+                  }
+                : undefined,
               onTokenReset: streamOpts?.onTokenReset,
               onProgress,
               signal: controller.signal,
+              formatRules: p.FORMAT_RULES,
             }),
             pipelineCfg.pipeline_timeout_ms,
             'pipeline'
@@ -443,7 +595,7 @@ export class QueryService {
           // 寫入 query log
           const reactSources: AISource[] = reactResult.sources.map((s, i) => ({
             id: s.id || `react-${i}`,
-            type: s.type === 'crag' ? ('crag' as const) : ('route' as const),
+            type: s.type ?? 'route',
             title: s.title,
             url: s.url,
             excerpt: s.excerpt ?? '',
@@ -476,18 +628,35 @@ export class QueryService {
           const { answer: parsedReactAnswer, suggested_questions: reactSuggestions } =
             parseSuggestedQuestions(reactResult.answer)
 
+          // Langfuse trace 最終更新（與 pipeline 路徑一致）：記錄回答與 metadata
+          langfuseTrace?.update({
+            output: parsedReactAnswer,
+            metadata: {
+              latency_ms: Date.now() - startTime,
+              strategy: 'agent',
+              turn_count: reactResult.turnCount,
+              tool_call_count: reactResult.toolCallCount,
+              query_id: queryId,
+            },
+          })
+
           // KV cache 寫入
-          const response: AIAskResponse = this.finalizeResponse(
+          const response: AIAskResponse = await this.finalizeResponse(
             {
               answer: parsedReactAnswer,
               sources: reactSources,
               query_id: queryId,
               suggested_questions: reactSuggestions,
             },
+            query,
             request.locale
           )
 
-          if (!request.no_cache && ctx) {
+          // 草稿票證屬於本次操作，不能重播只剩文字的回答；起草失敗的回答也不快取，避免一小時內重複同樣的錯誤
+          const triedDraft = (reactResult.turnTraces ?? []).some((t) =>
+            t.tools.some((tool) => tool.name === 'draft_goal_change')
+          )
+          if (!sentDraft && !triedDraft && !request.no_cache && ctx) {
             ctx.waitUntil(
               this.env.CACHE.put(cacheKey, JSON.stringify(response), { expirationTtl: 3600 })
             )
@@ -522,7 +691,11 @@ export class QueryService {
           pipelineCfg.pipeline_timeout_ms,
           'pipeline'
         )
-        return this.finalizeResponse(result.earlyReturn ?? result.finalResponse!, request.locale)
+        return this.finalizeResponse(
+          result.earlyReturn ?? result.finalResponse!,
+          query,
+          request.locale
+        )
       } else {
         // 原有引擎（feature flag 預設 false）
         const engine = new PipelineEngine(this.env)
@@ -531,7 +704,11 @@ export class QueryService {
           pipelineCfg.pipeline_timeout_ms,
           'pipeline'
         )
-        return this.finalizeResponse(result.earlyReturn ?? result.finalResponse!, request.locale)
+        return this.finalizeResponse(
+          result.earlyReturn ?? result.finalResponse!,
+          query,
+          request.locale
+        )
       }
     } catch (err) {
       controller.abort()
@@ -539,7 +716,11 @@ export class QueryService {
     } finally {
       // Langfuse flush：不阻塞回應，在 waitUntil 中執行
       if (langfuseClient && ctx) {
-        ctx.waitUntil(flushLangfuse(langfuseClient))
+        ctx.waitUntil(
+          flushLangfuse(langfuseClient)
+            .then(() => settleBackgroundWork(backgroundWork))
+            .then(() => flushLangfuse(langfuseClient))
+        )
       }
     }
   }
@@ -567,6 +748,10 @@ export class QueryService {
       return await this.ask(request, userId, ctx, onToken, extraTrace, onProgress, {
         signal,
         onTokenReset,
+        onDraft: async (draft) => {
+          if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError')
+          await write(JSON.stringify({ type: 'draft', draft }))
+        },
       })
     } catch (error) {
       // client 中斷時連線已關，不需要（也無法）再寫 error 事件
@@ -642,7 +827,8 @@ export class QueryService {
     areas: string[],
     regions: string[],
     gatewayOptions?: { gateway: { id: string } },
-    promptTemplate?: string
+    promptTemplate?: string,
+    fallbackModel?: string
   ) {
     return parseQueryWithLLM(
       this.env,
@@ -653,8 +839,18 @@ export class QueryService {
       regions,
       gatewayOptions,
       promptTemplate,
-      this.langfuseParent
+      this.langfuseParent,
+      fallbackModel
     )
+  }
+  routeWithClef(
+    query: string,
+    model: ClefModel,
+    crags: string[],
+    areas: string[],
+    regions: string[]
+  ) {
+    return routeWithClef(this.env, query, model, crags, areas, regions, {}, this.langfuseParent)
   }
   generateHyDE(
     query: string,
@@ -873,9 +1069,31 @@ export class QueryService {
       timeoutMs?: number
       contextTruncate?: number
       promptTemplate?: string
+      scoreNamePrefix?: string
     }
   ) {
-    return runJudge(this.env, query, context, response, opts, this.langfuseParent)
+    const parent = this.langfuseParent
+    const primary = runJudge(this.env, query, context, response, opts, parent)
+    // Shadow judge（ai_config judge_shadow_model）：原 judge 結束後才跑、不改它的結果；
+    // 在呼叫當下就註冊 waitUntil（trackedCtx），ask() 最後的 flushLangfuse 一定等得到它（#468）。
+    // 重生成後的第二次 judge（scoreNamePrefix = judge.regen）不跑，shadow 只對照首次 judge。
+    const shadowModel = this._pipelineCtx?.pipelineConfig?.judge_shadow_model
+    const waitUntilCtx = this._pipelineCtx?.waitUntilCtx
+    if (isClefModel(shadowModel) && waitUntilCtx && !opts?.scoreNamePrefix) {
+      waitUntilCtx.waitUntil(
+        primary
+          .catch(() => null)
+          .then(() =>
+            runClefJudgeShadow(
+              this.env,
+              shadowModel,
+              { query, context, response, contextTruncate: opts?.contextTruncate },
+              parent
+            )
+          )
+      )
+    }
+    return primary
   }
 
   // 日誌
@@ -909,6 +1127,11 @@ export class QueryService {
   /** 本次 ask() 實際消耗的 token 數（尚未寫過 query log 時為 null），供路由層修正配額預扣量 */
   getLastTokenCount(): number | null {
     return this.lastTokenCount
+  }
+
+  /** 本次 ask() 建立的 Langfuse trace id（未啟用 Langfuse 或快取命中時為 null） */
+  getLastTraceId(): string | null {
+    return this.lastTraceId
   }
   flagResponse(
     queryLogId: string,

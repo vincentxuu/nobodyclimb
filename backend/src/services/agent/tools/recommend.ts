@@ -1,10 +1,16 @@
 import { gradeToNumeric } from '../../core/climbing-schema'
 import { loadPipelineConfig } from '../../core/config'
-import { buildExcerpt, buildUrl, extractTitle } from '../../core/documents'
+import { buildExcerpt, buildUrl, extractTitle, formatRouteForLLM } from '../../core/documents'
 import { EmbeddingService } from '../../core/embedding'
+import { detectRouteClosure } from '../../core/route-closure'
+import { routeGrade, routeMetadata } from '../../core/route-filter'
 import { hybridSearch } from '../../tools/hybrid-search'
 import type { Tool, ToolContext, ToolResult } from '../types'
 import { type AgentRouteSource, fetchLatestVideoMap } from './route-sources'
+import { routeConstraints } from './search-routes'
+
+// 复用 formatRouteForLLM 的參數型別，避免跨目錄模組解析問題
+type RouteDoc = Parameters<typeof formatRouteForLLM>[0]
 
 export const recommendTool: Tool = {
   name: 'recommend',
@@ -40,8 +46,26 @@ export const recommendTool: Tool = {
       return { error: '用戶未登入，無法產生個人化推薦' }
     }
 
-    const { crag, grade } = input as { crag?: string; grade?: string }
+    const {
+      crag,
+      grade,
+      query: request,
+    } = input as {
+      crag?: string
+      grade?: string
+      query?: string
+    }
     const db = ctx.env.DB
+
+    // recommend_agent 常只帶 query（如「推薦墾丁5.10的路線」）而沒填 crag / grade；
+    // 此時要從問題本身解析岩場與難度，否則會跨岩場、跨難度推薦。明確參數優先（排在前面）。
+    const constraintText = [grade, request].filter(Boolean).join(' ')
+    const constraints = await routeConstraints(db, crag, constraintText)
+    if (!constraints || (grade && !constraints.vectorFilter.grade_numeric)) {
+      return { recommendations: [], count: 0 }
+    }
+    const { vectorFilter, matches } = constraints
+    const hasGradeFilter = Boolean(vectorFilter.grade_numeric)
 
     // 取得用戶近期攀登記錄
     const ascents = await db
@@ -64,19 +88,10 @@ export const recommendTool: Tool = {
       .all<{ route_id: string }>()
     const climbedRouteIds = new Set((climbedRoutes.results ?? []).map((r) => r.route_id))
 
-    // 建構查詢與篩選
+    // 建構查詢與篩選（沒有明確參數時沿用使用者原問題，保留岩場字樣供檢索）
     const query = crag
       ? `推薦適合我的 ${crag}${grade ? ` ${grade}` : ''} 攀岩路線`
-      : `推薦適合我的${grade ? ` ${grade}` : ''} 攀岩路線`
-
-    const vectorFilter: Record<string, unknown> = { type: { $eq: 'route' } }
-    if (crag) {
-      const cragRow = await db
-        .prepare('SELECT id FROM crags WHERE name LIKE ? LIMIT 1')
-        .bind(`%${crag}%`)
-        .first<{ id: string }>()
-      if (cragRow) vectorFilter['crag_id'] = { $eq: cragRow.id }
-    }
+      : request?.trim() || `推薦適合我的${grade ? ` ${grade}` : ''} 攀岩路線`
 
     // Embed + hybrid search
     const embeddingService = new EmbeddingService(ctx.env)
@@ -106,8 +121,10 @@ export const recommendTool: Tool = {
     let filtered = searchResult.candidateMatches
       .map((match) => {
         const doc = searchResult.documents.get(match.id)
-        if (!doc) return null
+        if (!doc || !matches(doc)) return null
         if (climbedRouteIds.has(doc.source_id)) return null
+        // 封閉 / 資料註明不建議攀登的路線不推薦（GT-085）
+        if (detectRouteClosure(doc.text)) return null
         return {
           id: doc.source_id,
           title: extractTitle(doc),
@@ -115,6 +132,7 @@ export const recommendTool: Tool = {
           score: match.score,
           text: doc.text.slice(0, 300),
           url: buildUrl(doc),
+          _doc: doc as RouteDoc,
         }
       })
       .filter(Boolean) as Array<{
@@ -124,25 +142,15 @@ export const recommendTool: Tool = {
       score: number
       text: string
       url?: string
+      _doc: RouteDoc
     }>
 
-    // 難度過濾
-    if (grade) {
-      const requestedGrade = gradeToNumeric(grade)
-      if (requestedGrade > 0) {
-        const majorBase = Math.floor(requestedGrade / 10) * 10
-        const gradeFiltered = filtered.filter((r) => {
-          const gradeNum = gradeToNumeric(r.excerpt?.match(/5\.\d+[a-d]?/)?.[0])
-          if (gradeNum === 0) return true
-          return Math.floor(gradeNum / 10) * 10 === majorBase
-        })
-        if (gradeFiltered.length >= 1) filtered = gradeFiltered
-      }
-    } else if (userMaxGrade !== null) {
+    // 明確難度（參數或問題中）已由 matches 強制驗證，個人能力僅在未指定時當作偏好。
+    if (!hasGradeFilter && userMaxGrade !== null) {
       const minGrade = userMaxGrade
       const maxGrade = userMaxGrade + 10
       const gradeFiltered = filtered.filter((r) => {
-        const gradeNum = gradeToNumeric(r.excerpt?.match(/5\.\d+[a-d]?/)?.[0])
+        const gradeNum = routeGrade(routeMetadata(r._doc))
         if (gradeNum === 0) return true
         return gradeNum >= minGrade && gradeNum <= maxGrade
       })
@@ -156,10 +164,14 @@ export const recommendTool: Tool = {
       db,
       filtered.map((r) => r.id)
     )
-    const recommendations = filtered.map((r) => ({
-      ...r,
-      latestVideoUrl: latestVideoMap.get(r.id),
-    }))
+    const recommendations = filtered.map((r) => {
+      const { _doc, ...rest } = r
+      return {
+        ...rest,
+        latestVideoUrl: latestVideoMap.get(r.id),
+        formattedText: formatRouteForLLM(_doc, latestVideoMap.get(r.id)),
+      }
+    })
 
     return {
       recentAscents: ascents.results ?? [],
@@ -180,6 +192,7 @@ export const recommendTool: Tool = {
         url?: string
         score?: number
         latestVideoUrl?: string
+        formattedText?: string
       }>
       count?: number
     }
@@ -191,10 +204,8 @@ export const recommendTool: Tool = {
     const lines: string[] = []
     if (data.recommendations?.length) {
       lines.push(`推薦路線（${data.count} 條）：`)
-      for (const [i, r] of data.recommendations.entries()) {
-        lines.push(
-          `${i + 1}. ${r.title}${r.excerpt ? `\n   ${r.excerpt}` : ''}${r.text ? `\n   ${r.text.slice(0, 200)}` : ''}`
-        )
+      for (const r of data.recommendations) {
+        lines.push(r.formattedText ?? r.title)
       }
     } else {
       lines.push('目前沒有推薦路線。')

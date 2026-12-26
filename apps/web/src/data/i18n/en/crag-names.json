@@ -1,0 +1,54 @@
+{
+  "crags": {
+    "longdong": {
+      "name": {
+        "zh": "龍洞",
+        "text": "Long Dong"
+      },
+      "location": {
+        "zh": "新北市貢寮區龍洞灣",
+        "text": "Longdong Bay, Gongliao District, New Taipei City"
+      }
+    },
+    "kenting": {
+      "name": {
+        "zh": "墾丁",
+        "text": "Kenting"
+      },
+      "location": {
+        "zh": "屏東縣恆春鎮船帆石",
+        "text": "Sail Rock, Hengchun Township, Pingtung County"
+      }
+    },
+    "shoushan": {
+      "name": {
+        "zh": "壽山",
+        "text": "Shoushan"
+      },
+      "location": {
+        "zh": "高雄市鼓山區壽山千光路",
+        "text": "Qianguang Road, Shoushan, Gushan District, Kaohsiung City"
+      }
+    },
+    "guanziling": {
+      "name": {
+        "zh": "關子嶺",
+        "text": "Guanziling"
+      },
+      "location": {
+        "zh": "台南市白河區關子嶺",
+        "text": "Guanziling, Baihe District, Tainan City"
+      }
+    },
+    "defulan": {
+      "name": {
+        "zh": "德芙蘭",
+        "text": "Defulan"
+      },
+      "location": {
+        "zh": "台中市和平區",
+        "text": "Heping District, Taichung City"
+      }
+    }
+  }
+}

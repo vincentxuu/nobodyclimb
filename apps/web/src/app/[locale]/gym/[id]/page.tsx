@@ -6,7 +6,7 @@ import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/constants'
 import { loadGymOverlays, localizeGymDetail } from '@/lib/data-i18n'
 import { facilityLabel, gymTypeLabel } from '@/lib/data-i18n/enum-labels'
 import type { GymDetailData } from '@/lib/gym-data'
-import { buildHreflangAlternates, buildOgLocale } from '@/lib/i18n-metadata'
+import { buildLocalizedAlternates, buildLocalizedUrl, buildOgLocale } from '@/lib/i18n-metadata'
 import GymDetailClient from './GymDetailClient'
 
 type GymDataT = Awaited<ReturnType<typeof getTranslations<'GymData'>>>
@@ -138,7 +138,7 @@ export async function generateMetadata({
       title: `${title} | ${SITE_NAME}`,
       description,
       type: 'website',
-      url: `${SITE_URL}/gym/${id}`,
+      url: buildLocalizedUrl(locale, `/gym/${id}`),
       images: [
         {
           url: `${SITE_URL}${OG_IMAGE}`,
@@ -156,10 +156,7 @@ export async function generateMetadata({
       description,
       images: [`${SITE_URL}${OG_IMAGE}`],
     },
-    alternates: {
-      canonical: `${SITE_URL}/gym/${id}`,
-      languages: buildHreflangAlternates(`/gym/${id}`),
-    },
+    alternates: buildLocalizedAlternates(locale, `/gym/${id}`),
   }
 }
 

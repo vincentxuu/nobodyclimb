@@ -79,7 +79,7 @@ statsRoutes.get(
         (SELECT COUNT(*) FROM biographies WHERE visibility = 'public') as biographies_count,
         (SELECT COUNT(*) FROM videos) as videos_count,
         (SELECT COUNT(*) FROM posts WHERE status = 'published') as posts_count,
-        (SELECT COUNT(*) FROM gyms) as gyms_count
+        (SELECT COUNT(*) FROM gyms WHERE deleted_at IS NULL AND status <> 'closed') as gyms_count
     `
 
       const result = await c.env.DB.prepare(query).first<StatsQueryResult>()

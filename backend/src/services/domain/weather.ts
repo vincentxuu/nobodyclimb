@@ -167,11 +167,14 @@ function buildLegacyElement(
   const time = timeList.map((slot: any) => {
     const valueObj = (slot.ElementValue || slot.elementValue || [])[0] || {}
     const value = extractElementValue(valueObj, valueKey)
+    // 天氣現象另帶天氣代碼（WeatherCode，01–42），前端依代碼翻譯，不依中文描述
+    const code = valueKey === 'Weather' ? valueObj.WeatherCode : undefined
     return {
       startTime: slot.StartTime || slot.startTime,
       endTime: slot.EndTime || slot.endTime,
       parameter: {
         parameterName: value ?? '',
+        ...(code ? { parameterValue: String(code) } : {}),
       },
     }
   })
@@ -245,6 +248,12 @@ function parseNumber(value: string | undefined): number | null {
   if (!value) return null
   const num = parseInt(value, 10)
   return isNaN(num) ? null : num
+}
+
+// CWA 天氣代碼（01–42），範圍外視為沒有代碼
+function parseWeatherCode(value: string | undefined): number | null {
+  const code = parseNumber(value)
+  return code !== null && code >= 1 && code <= 42 ? code : null
 }
 
 // 獲取天氣預報資料
@@ -579,6 +588,7 @@ function parseWeatherData(
       minTemp: parseNumber(minTempSlot?.parameter?.parameterName),
       maxTemp: parseNumber(maxTempSlot?.parameter?.parameterName),
       condition: slot.parameter?.parameterName || null,
+      conditionCode: parseWeatherCode(slot.parameter?.parameterValue),
       precipitation: parseNumber(popSlot?.parameter?.parameterName),
     })
   }
@@ -593,6 +603,7 @@ function parseWeatherData(
     minTemp: parseNumber(minTemp?.parameter?.parameterName),
     maxTemp: parseNumber(maxTemp?.parameter?.parameterName),
     condition: currentTime?.parameter?.parameterName || null,
+    conditionCode: parseWeatherCode(currentTime?.parameter?.parameterValue),
     precipitation: parseNumber(pop?.parameter?.parameterName),
     comfort: comfort?.parameter?.parameterName || null,
     updatedAt: new Date().toISOString(),

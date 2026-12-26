@@ -1,8 +1,14 @@
 import { AIAskResponse } from '../../../types'
 import { endSpan, startSpan } from '../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../utils/timeout'
+import { isTransientAIError } from '../../core/transient-retry'
 import { extractMemoriesFromQuery } from '../../domain/memory'
+import {
+  applyGenerationTimeoutFallback,
+  applyGenerationUnavailableFallback,
+} from './generation-fallback'
 import { getDefaultStepConfigs, STEP_REGISTRY } from './registry'
+import { getStepTimeout } from './step-timeout'
 import { crossEncoderStep } from './steps/cross-encoder'
 import { embeddingStep } from './steps/embedding'
 import { filterBuildStep } from './steps/filter-build'
@@ -22,7 +28,6 @@ import { toolSelectionStep } from './steps/tool-selection'
 import {
   BranchConfig,
   PHASE_ORDER,
-  PipelineConfig,
   PipelineContext,
   PipelinePhase,
   PipelineStep,
@@ -59,38 +64,6 @@ function sumTokenBreakdown(tb: Record<string, unknown>): number {
     }
   }
   return total
-}
-
-function getStepTimeout(stepId: StepId, config: PipelineConfig, ctx?: PipelineContext): number {
-  switch (stepId) {
-    case 'hyde':
-      return config.hyde_timeout_ms
-    case 'multi-query':
-      return config.multi_query_timeout_ms
-    case 'embedding':
-      return config.embedding_timeout_ms
-    case 'hybrid-search': {
-      // Plan-and-Execute 路徑需要更多時間（planning + execution + synthesis）
-      const strategy =
-        config.rag_strategy === 'auto' ? (ctx?.strategyHint ?? 'baseline') : config.rag_strategy
-      if (strategy === 'plan-execute') {
-        return (
-          config.planning_timeout_ms +
-          config.synthesis_timeout_ms +
-          config.plan_execute_max_steps * config.plan_step_timeout_ms
-        )
-      }
-      return config.search_timeout_ms
-    }
-    case 'llm-generation':
-      return config.generation_timeout_ms
-    case 'judge':
-      return config.judge_timeout_ms
-    case 'self-reflection':
-      return config.judge_timeout_ms
-    default:
-      return 0
-  }
 }
 
 export class PipelineEngine {
@@ -516,12 +489,35 @@ export class PipelineEngine {
               ctx.expandedVectors = undefined
               break
             case 'llm-generation':
-              ctx.answer = '抱歉，AI 回答生成超時，請稍後再試。'
+              // hybrid 有 SQL 候選集時改列出候選路線，其他路徑維持超時訊息
+              applyGenerationTimeoutFallback(ctx)
+              break
+            case 'text-to-sql':
+              // 與停用 text-to-sql 時一致：sql/hybrid/clarification 回復為 complex 走 RAG，
+              // 否則 queryType 停在 'sql' 會讓 retrieval steps 全被 skipWhen 跳過、generation 沒有 context
+              if (
+                ctx.queryType &&
+                ['sql', 'hybrid', 'clarification-needed'].includes(ctx.queryType)
+              ) {
+                ctx.queryType = 'complex'
+                ctx.trace.sql_fallback = true
+                ctx.trace.sql_fallback_reason = 'step_timeout'
+              }
+              ctx.sqlCandidates = undefined
+              ctx.sqlContext = undefined
               break
             case 'judge':
             case 'self-reflection':
               break
           }
+        } else if (
+          meta.id === 'llm-generation' &&
+          isTransientAIError(err) &&
+          applyGenerationUnavailableFallback(ctx)
+        ) {
+          // Workers AI 容量不足等暫時性錯誤：hybrid 改列候選路線，跟逾時一樣跳過 evaluation
+          if (!ctx.degradedStages) ctx.degradedStages = []
+          ctx.degradedStages.push(meta.id)
         } else {
           if (meta.phase === 'generation' && !ctx.answer && !ctx.earlyReturn) {
             ctx.answer = '抱歉，AI 服務暫時發生問題，請稍後再試。'
@@ -712,7 +708,7 @@ export class PipelineEngine {
       retrievalMs: ctx.phaseLatency?.retrievalMs ?? null,
       generationMs: ctx.phaseLatency?.generationMs ?? null,
       queryType: ctx.queryType,
-      modelUsed: ctx.effectiveLlmModel,
+      modelUsed: ctx.generationModelUsed ?? ctx.effectiveLlmModel,
       retrievalScore: ctx.retrievalScore ?? 0,
       selfReflectionTriggered: ctx.selfReflectionTriggered ?? 0,
       isHighConsumption: tokenCount > pipelineConfig.high_consumption_threshold,
@@ -739,7 +735,8 @@ export class PipelineEngine {
           }
         : {}),
     }
-    if (!isErrorAnswer)
+    // 生成逾時的降級回答（hybrid 候選清單）也不快取，下次再試 LLM
+    if (!isErrorAnswer && !ctx.degradedStages?.includes('llm-generation'))
       await ctx.env.CACHE.put(ctx.cacheKey, JSON.stringify(response), {
         expirationTtl: ctx.cacheTtl,
       })

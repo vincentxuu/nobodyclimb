@@ -48,11 +48,9 @@ backend 的 vitest **不在任何 workflow 裡**——AI 單元測試靠本地�
 - 接手他人工作先 `git log` 確認是否已有人修過同一批 review 意見
   （事故：`94abd61` 與 `122abe2` 兩個 session 重複修同四個問題）。
 
-**規則：非平凡 feature 走 OpenSpec。**
-- 觸發：新 feature、breaking change、schema/架構變更（bug fix/typo/設定不用）。
-- 步驟：`openspec-new-change` → proposal 核准前不寫 code → 實作 → `openspec-verify-change` → archive。
-- 現況：`openspec/specs/` 34 個 capability = 已建成的真相；`openspec/changes/` 21 個 active = 進行中。
-- 教訓：quiz 大 feature 曾以單體 proposal 進場，最後 archive 後重拆成 10 個 `add-quiz-*` 細 changes——一開始就拆。
+**規則：大 feature 一開始就拆成可獨立 review 的 PR。**
+- OpenSpec 已停用（不再寫 proposal、不再 archive）；`openspec/` 只保留作為歷史文件。
+- 教訓：quiz 大 feature 曾以單體 proposal 進場，最後重拆成 10 個 `add-quiz-*` 細項——一開始就拆。
 
 ## 重新驗證
 

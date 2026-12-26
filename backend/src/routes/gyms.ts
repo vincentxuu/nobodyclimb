@@ -1,12 +1,16 @@
 import { Hono } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
-import { adminMiddleware, authMiddleware } from '../middleware/auth'
+import { adminMiddleware, authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
 import { Env, Gym } from '../types'
 import { generateId, generateSlug, parsePagination } from '../utils/id'
-import { deleteR2Images } from '../utils/storage'
 
 export const gymsRoutes = new Hono<{ Bindings: Env }>()
+
+/** 前台可見條件：未軟刪除、且非已歇業（已歇業只在後台顯示） */
+const PUBLIC_GYM_FILTER = "deleted_at IS NULL AND status <> 'closed'"
+
+const gymStatusSchema = z.enum(['active', 'closed', 'suspended', 'unverified'])
 
 // Validation schemas
 const listGymsQuerySchema = z.object({
@@ -15,6 +19,8 @@ const listGymsQuerySchema = z.object({
   city: z.string().optional(),
   featured: z.enum(['true', 'false']).optional(),
   search: z.string().optional(),
+  /** 僅管理員有效：一併列出已歇業與已刪除的岩館 */
+  include_hidden: z.enum(['true', 'false']).optional(),
 })
 
 const gymIdParamSchema = z.object({
@@ -51,6 +57,10 @@ const createGymSchema = z.object({
   opening_hours: z.record(z.string()).optional(),
   facilities: z.array(z.string()).optional(),
   price_info: z.record(z.any()).optional(),
+  status: gymStatusSchema.optional(),
+  closed_at: z.string().nullable().optional(),
+  status_note: z.string().nullable().optional(),
+  status_checked_at: z.string().nullable().optional(),
 })
 
 const updateGymSchema = z.object({
@@ -69,6 +79,10 @@ const updateGymSchema = z.object({
   opening_hours: z.record(z.string()).optional(),
   facilities: z.array(z.string()).optional(),
   price_info: z.record(z.any()).optional(),
+  status: gymStatusSchema.optional(),
+  closed_at: z.string().nullable().optional(),
+  status_note: z.string().nullable().optional(),
+  status_checked_at: z.string().nullable().optional(),
 })
 
 // GET /gyms - List all gyms
@@ -77,19 +91,23 @@ gymsRoutes.get(
   describeRoute({
     tags: ['Gyms'],
     summary: '取得岩館列表',
-    description: '取得所有岩館列表，支援分頁、搜尋、城市過濾和精選過濾',
+    description:
+      '取得岩館列表，支援分頁、搜尋、城市過濾和精選過濾。不含已歇業與已刪除的岩館；管理員可帶 include_hidden=true 一併列出',
     responses: {
       200: { description: '成功取得岩館列表' },
     },
   }),
+  optionalAuthMiddleware,
   validator('query', listGymsQuerySchema),
   async (c) => {
     const { page, limit, offset } = parsePagination(c.req.query('page'), c.req.query('limit'))
     const city = c.req.query('city')
     const featured = c.req.query('featured')
     const search = c.req.query('search')
+    const isAdmin = c.get('user')?.role === 'admin'
+    const includeHidden = isAdmin && c.req.query('include_hidden') === 'true'
 
-    let whereClause = '1=1'
+    let whereClause = includeHidden ? '1=1' : PUBLIC_GYM_FILTER
     const params: (string | number)[] = []
 
     if (search) {
@@ -156,7 +174,7 @@ gymsRoutes.get(
     const limit = parseInt(c.req.query('limit') || '6', 10)
 
     const gyms = await c.env.DB.prepare(
-      `SELECT * FROM gyms WHERE is_featured = 1 ORDER BY rating_avg DESC LIMIT ?`
+      `SELECT * FROM gyms WHERE is_featured = 1 AND ${PUBLIC_GYM_FILTER} ORDER BY rating_avg DESC LIMIT ?`
     )
       .bind(limit)
       .all<Gym>()
@@ -189,7 +207,9 @@ gymsRoutes.get(
   async (c) => {
     const id = c.req.param('id')
 
-    const gym = await c.env.DB.prepare('SELECT * FROM gyms WHERE id = ?').bind(id).first<Gym>()
+    const gym = await c.env.DB.prepare(`SELECT * FROM gyms WHERE id = ? AND ${PUBLIC_GYM_FILTER}`)
+      .bind(id)
+      .first<Gym>()
 
     if (!gym) {
       return c.json(
@@ -230,7 +250,9 @@ gymsRoutes.get(
   async (c) => {
     const slug = c.req.param('slug')
 
-    const gym = await c.env.DB.prepare('SELECT * FROM gyms WHERE slug = ?').bind(slug).first<Gym>()
+    const gym = await c.env.DB.prepare(`SELECT * FROM gyms WHERE slug = ? AND ${PUBLIC_GYM_FILTER}`)
+      .bind(slug)
+      .first<Gym>()
 
     if (!gym) {
       return c.json(
@@ -315,6 +337,7 @@ gymsRoutes.post(
       400: { description: '請求參數錯誤' },
       401: { description: '未授權，需要登入' },
       403: { description: '無權限，僅限管理員' },
+      409: { description: 'slug 已被使用（含已刪除的岩館）' },
     },
   }),
   authMiddleware,
@@ -337,12 +360,30 @@ gymsRoutes.post(
     const id = generateId()
     const slug = body.slug || generateSlug(body.name)
 
+    // slug 有唯一限制；軟刪除的岩館仍佔用 slug，提示改用復原
+    const slugOwner = await c.env.DB.prepare('SELECT id, deleted_at FROM gyms WHERE slug = ?')
+      .bind(slug)
+      .first<{ id: string; deleted_at: string | null }>()
+    if (slugOwner) {
+      return c.json(
+        {
+          success: false,
+          error: 'Conflict',
+          message: slugOwner.deleted_at
+            ? `Slug is used by a deleted gym (${slugOwner.id}); restore it instead`
+            : 'Slug already exists',
+        },
+        409
+      )
+    }
+
     await c.env.DB.prepare(
       `INSERT INTO gyms (
       id, name, slug, description, address, city, region,
       latitude, longitude, phone, email, website, cover_image,
-      is_featured, opening_hours, facilities, price_info
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      is_featured, opening_hours, facilities, price_info,
+      status, closed_at, status_note, status_checked_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
@@ -361,7 +402,11 @@ gymsRoutes.post(
         body.is_featured || 0,
         body.opening_hours ? JSON.stringify(body.opening_hours) : null,
         body.facilities ? JSON.stringify(body.facilities) : null,
-        body.price_info ? JSON.stringify(body.price_info) : null
+        body.price_info ? JSON.stringify(body.price_info) : null,
+        body.status || 'active',
+        body.closed_at || null,
+        body.status_note || null,
+        body.status_checked_at || null
       )
       .run()
 
@@ -429,6 +474,10 @@ gymsRoutes.put(
       'website',
       'cover_image',
       'is_featured',
+      'status',
+      'closed_at',
+      'status_note',
+      'status_checked_at',
     ]
 
     for (const field of fields) {
@@ -463,6 +512,13 @@ gymsRoutes.put(
       )
     }
 
+    // 標為已歇業但沒給歇業日期時，記下今天；改回其他狀態時清掉歇業日期
+    if (body.status === 'closed' && body.closed_at === undefined) {
+      updates.push("closed_at = COALESCE(closed_at, date('now'))")
+    } else if (body.status && body.status !== 'closed' && body.closed_at === undefined) {
+      updates.push('closed_at = NULL')
+    }
+
     updates.push("updated_at = datetime('now')")
     values.push(id)
 
@@ -484,8 +540,9 @@ gymsRoutes.delete(
   '/:id',
   describeRoute({
     tags: ['Gyms'],
-    summary: '刪除岩館',
-    description: '刪除指定的岩館及其相關圖片資料（僅限管理員）',
+    summary: '刪除岩館（軟刪除）',
+    description:
+      '將岩館標為已刪除，前台不再顯示；資料與封面圖保留，可用 POST /gyms/:id/restore 復原（僅限管理員）',
     responses: {
       200: { description: '成功刪除岩館' },
       401: { description: '未授權，需要登入' },
@@ -499,9 +556,11 @@ gymsRoutes.delete(
   async (c) => {
     const id = c.req.param('id')
 
-    const existing = await c.env.DB.prepare('SELECT id, cover_image FROM gyms WHERE id = ?')
+    const existing = await c.env.DB.prepare(
+      'SELECT id FROM gyms WHERE id = ? AND deleted_at IS NULL'
+    )
       .bind(id)
-      .first<{ id: string; cover_image: string | null }>()
+      .first()
 
     if (!existing) {
       return c.json(
@@ -514,14 +573,68 @@ gymsRoutes.delete(
       )
     }
 
-    // Delete cover image from R2
-    await deleteR2Images(c.env.STORAGE, existing.cover_image)
-
-    await c.env.DB.prepare('DELETE FROM gyms WHERE id = ?').bind(id).run()
+    // 軟刪除：保留資料與 R2 封面圖，方便復原
+    await c.env.DB.prepare(
+      "UPDATE gyms SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?"
+    )
+      .bind(id)
+      .run()
 
     return c.json({
       success: true,
       message: 'Gym deleted successfully',
+    })
+  }
+)
+
+// POST /gyms/:id/restore - Restore a soft-deleted gym (admin only)
+gymsRoutes.post(
+  '/:id/restore',
+  describeRoute({
+    tags: ['Gyms'],
+    summary: '復原已刪除的岩館',
+    description: '清除岩館的軟刪除標記（僅限管理員）。已歇業狀態不受影響，需另外用 PUT 改 status',
+    responses: {
+      200: { description: '成功復原岩館' },
+      401: { description: '未授權，需要登入' },
+      403: { description: '無權限，僅限管理員' },
+      404: { description: '找不到已刪除的指定岩館' },
+    },
+  }),
+  authMiddleware,
+  adminMiddleware,
+  validator('param', gymIdParamSchema),
+  async (c) => {
+    const id = c.req.param('id')
+
+    const existing = await c.env.DB.prepare(
+      'SELECT id FROM gyms WHERE id = ? AND deleted_at IS NOT NULL'
+    )
+      .bind(id)
+      .first()
+
+    if (!existing) {
+      return c.json(
+        {
+          success: false,
+          error: 'Not Found',
+          message: 'Deleted gym not found',
+        },
+        404
+      )
+    }
+
+    await c.env.DB.prepare(
+      "UPDATE gyms SET deleted_at = NULL, updated_at = datetime('now') WHERE id = ?"
+    )
+      .bind(id)
+      .run()
+
+    const gym = await c.env.DB.prepare('SELECT * FROM gyms WHERE id = ?').bind(id).first<Gym>()
+
+    return c.json({
+      success: true,
+      data: gym,
     })
   }
 )

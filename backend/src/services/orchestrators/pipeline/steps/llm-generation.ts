@@ -1,22 +1,27 @@
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
+import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
+import {
+  callWithModelFallback,
+  type ModelCallMeta,
+  modelCallMetaOf,
+} from '../../../core/model-fallback'
+import { buildThinkingParams } from '../../../core/model-params'
+import { limitRouteRecommendations } from '../../../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
-import { buildThinkingParams } from '../../ai-graph/providers/cloudflare'
+import {
+  gradeSelectionPrompt,
+  needsGradeSelection,
+  renderGradeSelection,
+} from '../../recommendation-candidates'
 import { LLMResponse, PipelineContext, PipelineStep } from '../types'
-import { mergeCarryOverSources, parseSuggestedQuestions } from '../utils'
-
-// 相容 Workers AI 標準格式（response）與 OpenAI chat completions 格式（choices[0].message.content）
-function extractLLMResponse(result: unknown): string {
-  const r = result as Record<string, unknown>
-  if (typeof r.response === 'string' && r.response) return r.response
-  const choices = r.choices as Array<{ message?: { content?: string } }> | undefined
-  const content = choices?.[0]?.message?.content
-  if (typeof content === 'string' && content) return content
-  const thinking = r.thinking
-  if (typeof thinking === 'string' && thinking) return thinking
-  return ''
-}
+import {
+  buildHybridCandidateSources,
+  mergeCarryOverSources,
+  parseSuggestedQuestions,
+  pickMentionedSources,
+} from '../utils'
 
 export const llmGenerationStep: PipelineStep = {
   id: 'llm-generation',
@@ -43,10 +48,46 @@ export const llmGenerationStep: PipelineStep = {
 
     const effectiveLlmModel = ctx.effectiveLlmModel ?? pipelineConfig.llm_model
 
+    // Workers AI 容量不足（3040）等暫時性錯誤：時間預算（generation_timeout_ms）還夠就重試一次，
+    // 否則把錯誤往外丟，由 engine 降級（hybrid 列候選路線，其他路徑回友善錯誤）
+    const generationDeadline = Date.now() + pipelineConfig.generation_timeout_ms
+    const recordRetry = (err: unknown) => {
+      trace.generation_retry = {
+        reason: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      }
+    }
+    // 實際回答的模型（主模型重試仍 3040 → 備援模型）；寫進 trace、token 統計與 ai_query_logs.model_used
+    const recordModel = (meta: ModelCallMeta) => {
+      trace.generation_model = meta
+      ctx.generationModelUsed = meta.model_used
+    }
+    // 主模型帶 rejectIfBusy（忙碌立刻回 3040）→ 0.5s → 再一次 → 備援模型（一般排隊）
+    const generate = async <T>(
+      call: (model: string, runOptions: Record<string, unknown> | undefined) => Promise<T>,
+      extra: { shouldRetry?: (err: unknown) => boolean } = {}
+    ): Promise<{ result: T; meta: ModelCallMeta }> => {
+      try {
+        const out = await callWithModelFallback(call, {
+          primaryModel: effectiveLlmModel,
+          fallbackModel: pipelineConfig.fallback_model,
+          runOptions: gatewayOptions,
+          deadlineAt: generationDeadline,
+          shouldRetry: extra.shouldRetry,
+          onRetry: recordRetry,
+        })
+        recordModel(out.meta)
+        return out
+      } catch (err) {
+        // 備援也失敗或不能切：meta 留在 trace，錯誤交給 engine 降級（hybrid 列候選路線）
+        const meta = modelCallMetaOf(err)
+        if (meta) trace.generation_model = meta
+        throw err
+      }
+    }
+
     // GK 通識路徑
     // 生成一律關 thinking：參數依模型家族由 buildThinkingParams 統一決定
     // （GLM / DeepSeek / Kimi → chat_template_kwargs、Qwen3 → budget_tokens: 0、Mistral 等不加）
-    const thinkingOffParams = buildThinkingParams(effectiveLlmModel, false)
     if (ctx.queryType === 'general-knowledge') {
       const gkPersonalized = buildPersonalizedSystemPrompt(
         ctx.memorySummary ?? null,
@@ -54,32 +95,36 @@ export const llmGenerationStep: PipelineStep = {
         ctx.abilityLevel ?? null,
         prompts['GENERAL_KNOWLEDGE_SYSTEM_PROMPT']
       )
-      const gkParams = {
-        messages: [
-          { role: 'system', content: gkPersonalized },
-          { role: 'user', content: query },
-        ],
-        max_tokens: pipelineConfig.max_tokens_gk,
-        ...thinkingOffParams,
-      }
-      const llmResult = (await env.AI.run(
-        effectiveLlmModel,
-        gkParams,
-        gatewayOptions
-      )) as LLMResponse
-      const rawAnswer = extractLLMResponse(llmResult) || '抱歉，無法生成回答，請稍後再試。'
+      const gkMessages = [
+        { role: 'system', content: gkPersonalized },
+        { role: 'user', content: query },
+      ]
+      const gkStartedAt = new Date()
+      // inputs 依實際呼叫的模型建立：備援模型的 thinking 參數依它自己的家族
+      const { result: llmResult, meta: gkMeta } = await generate(
+        (model, runOptions) =>
+          (env.AI.run as Function)(
+            model,
+            {
+              messages: gkMessages,
+              max_tokens: pipelineConfig.max_tokens_gk,
+              ...buildThinkingParams(model, false),
+            },
+            runOptions
+          ) as Promise<unknown>
+      )
+      const gkModel = gkMeta.model_used
+      const llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'llm-generation-gk', gkModel)
+      const rawAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-gk',
-        model: effectiveLlmModel,
-        input: gkParams.messages,
+        startTime: gkStartedAt,
+        model: gkModel,
+        input: gkMessages,
         output: rawAnswer,
-        usage: llmResult.usage
-          ? {
-              promptTokens: llmResult.usage.prompt_tokens,
-              completionTokens: llmResult.usage.completion_tokens,
-              totalTokens: llmResult.usage.total_tokens,
-            }
-          : undefined,
+        usage: toLangfuseUsage(llmNorm.usage),
+        metadata: { ...gkMeta },
       })
       const { answer: rawGkAnswer, suggested_questions } = parseSuggestedQuestions(rawAnswer)
       const { output: gkFiltered, trace: gkOutputTrace } = checkOutput(
@@ -90,10 +135,12 @@ export const llmGenerationStep: PipelineStep = {
       const answer = gkFiltered || '抱歉，無法生成回答，請稍後再試。'
       trace.guardrails_output = gkOutputTrace
 
-      if (llmResult.usage) {
+      if (llmNorm.usage) {
         tokenBreakdown.main_generation = {
-          ...llmResult.usage,
-          model: effectiveLlmModel,
+          prompt_tokens: llmNorm.usage.prompt_tokens,
+          completion_tokens: llmNorm.usage.completion_tokens,
+          total_tokens: llmNorm.usage.total_tokens,
+          model: gkModel,
           estimated: false,
         }
       } else {
@@ -103,7 +150,7 @@ export const llmGenerationStep: PipelineStep = {
           prompt_tokens: estP,
           completion_tokens: estC,
           total_tokens: estP + estC,
-          model: effectiveLlmModel,
+          model: gkModel,
           estimated: true,
         }
       }
@@ -139,10 +186,10 @@ export const llmGenerationStep: PipelineStep = {
         tokenCount:
           totalTokens > 0
             ? totalTokens
-            : (llmResult.usage?.total_tokens ??
+            : (llmNorm.usage?.total_tokens ??
               Math.ceil((gkPersonalized.length + query.length + answer.length) / 2)),
         queryType: 'general-knowledge',
-        modelUsed: effectiveLlmModel,
+        modelUsed: gkModel,
         retrievalScore: 0,
         selfReflectionTriggered: 0,
         isHighConsumption: (totalTokens || 0) > pipelineConfig.high_consumption_threshold,
@@ -185,8 +232,11 @@ export const llmGenerationStep: PipelineStep = {
         ? `${ctx.carryOverContext}\n\n---\n\n${retrievedContext}`
         : retrievedContext
     // 寫回 ctx.context，否則 judge / self-reflection 只拿檢索結果評分，會把引用上一輪路線的回答判為 ungrounded
-    if (ctx.carryOverContext) ctx.context = context
-    const prompt = prompts['QUERY_TEMPLATE'].replace('{context}', context).replace('{query}', query)
+    if (ctx.carryOverContext || ctx.sqlContext) ctx.context = context
+    const selectGrades = needsGradeSelection(ctx)
+    const prompt = selectGrades
+      ? `使用者問題：${query}\n本輪候選：\n${retrievedContext}`
+      : prompts['QUERY_TEMPLATE'].replace('{context}', context).replace('{query}', query)
 
     const recentHistory = ctx.recentHistory
     const historyLLMMessages = recentHistory.slice(-pipelineConfig.chat_history_depth).map((m) => ({
@@ -201,10 +251,13 @@ export const llmGenerationStep: PipelineStep = {
       ctx.memorySummary ?? null,
       ctx.ascentContext ?? null,
       ctx.abilityLevel ?? null,
-      prompts['SYSTEM_PROMPT']
+      selectGrades ? gradeSelectionPrompt(query) : prompts['SYSTEM_PROMPT']
     )
     const llmMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-      { role: 'system' as const, content: personalizedSystemPrompt },
+      {
+        role: 'system' as const,
+        content: personalizedSystemPrompt,
+      },
       ...historyLLMMessages,
       { role: 'user' as const, content: prompt },
     ]
@@ -214,45 +267,64 @@ export const llmGenerationStep: PipelineStep = {
     let llmUsage: LLMResponse['usage'] | undefined
 
     if (ctx.streamingMode && ctx.onToken) {
-      rawLLMAnswer = await queryService.streamLLMGeneration(
-        effectiveLlmModel,
-        llmMessages,
-        pipelineConfig.max_tokens_generation,
-        gatewayOptions,
-        ctx.onToken
+      const onToken = ctx.onToken
+      // 已經送出 token 就不能重來（使用者會看到重複的開頭），只重試串流尚未開始的失敗
+      let streamed = false
+      const { result: streamedText } = await generate(
+        (model, runOptions) =>
+          queryService.streamLLMGeneration(
+            model,
+            llmMessages,
+            pipelineConfig.max_tokens_generation,
+            runOptions,
+            async (token: string) => {
+              if (selectGrades) return
+              streamed = true
+              await onToken(token)
+            }
+          ),
+        { shouldRetry: () => !streamed }
       )
+      rawLLMAnswer = streamedText
       if (!rawLLMAnswer) rawLLMAnswer = '抱歉，無法生成回答，請稍後再試。'
     } else {
-      const ragParams = {
-        messages: llmMessages,
-        max_tokens: pipelineConfig.max_tokens_generation,
-        ...thinkingOffParams,
-      }
-      const llmResult = (await (env.AI.run as Function)(
-        effectiveLlmModel,
-        ragParams,
-        gatewayOptions
-      )) as LLMResponse & { thinking?: string }
-
-      rawLLMAnswer = extractLLMResponse(llmResult) || '抱歉，無法生成回答，請稍後再試。'
-      llmUsage = llmResult.usage
+      const ragStartedAt = new Date()
+      const { result: llmResult, meta: ragMeta } = await generate(
+        (model, runOptions) =>
+          (env.AI.run as Function)(
+            model,
+            {
+              messages: llmMessages,
+              max_tokens: pipelineConfig.max_tokens_generation,
+              ...buildThinkingParams(model, false),
+            },
+            runOptions
+          ) as Promise<unknown>
+      )
+      const llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'llm-generation-rag', ragMeta.model_used)
+      rawLLMAnswer = llmNorm.text || '抱歉，無法生成回答，請稍後再試。'
+      llmUsage = llmNorm.usage
+        ? {
+            prompt_tokens: llmNorm.usage.prompt_tokens,
+            completion_tokens: llmNorm.usage.completion_tokens,
+            total_tokens: llmNorm.usage.total_tokens,
+          }
+        : undefined
       logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
         name: 'llm-generation-rag',
-        model: effectiveLlmModel,
+        startTime: ragStartedAt,
+        model: ragMeta.model_used,
         input: llmMessages,
         output: rawLLMAnswer,
-        usage: llmResult.usage
-          ? {
-              promptTokens: llmResult.usage.prompt_tokens,
-              completionTokens: llmResult.usage.completion_tokens,
-              totalTokens: llmResult.usage.total_tokens,
-            }
-          : undefined,
+        usage: toLangfuseUsage(llmNorm.usage),
+        metadata: { ...ragMeta },
       })
     }
 
+    const answeredModel = ctx.generationModelUsed ?? effectiveLlmModel
     if (llmUsage) {
-      tokenBreakdown.main_generation = { ...llmUsage, model: effectiveLlmModel, estimated: false }
+      tokenBreakdown.main_generation = { ...llmUsage, model: answeredModel, estimated: false }
     } else {
       const msgLen = llmMessages.reduce((sum, m) => sum + m.content.length, 0)
       const estP = Math.ceil(msgLen / 2)
@@ -261,7 +333,7 @@ export const llmGenerationStep: PipelineStep = {
         prompt_tokens: estP,
         completion_tokens: estC,
         total_tokens: estP + estC,
-        model: effectiveLlmModel,
+        model: answeredModel,
         estimated: true,
       }
     }
@@ -271,6 +343,30 @@ export const llmGenerationStep: PipelineStep = {
       ctx.circuitBreaker.recordSuccess().catch(() => {})
     }
 
+    const selection =
+      selectGrades && ctx.sqlCandidates
+        ? renderGradeSelection(rawLLMAnswer, ctx.sqlCandidates, query, ctx.recommendationIntent)
+        : undefined
+    if (selection) {
+      // Judge 的輸入有長度上限，先給它實際入選的資料，再放其他候選。
+      // 不把模型的回答當成證據，僅使用查詢到的欄位與條件。
+      const evidence = selection.rows.map(
+        ({ id, name, grade, crag_name, area_name, route_type, height, description }) =>
+          [id, name, grade, crag_name, area_name, route_type, height, description]
+            .filter(Boolean)
+            .join(' · ')
+      )
+      ctx.context = [
+        ctx.carryOverContext,
+        ctx.recommendationIntent?.notice,
+        ...evidence,
+        retrievedContext,
+      ]
+        .filter(Boolean)
+        .join('\n')
+      rawLLMAnswer = selection.answer
+      trace.selection_fallback = selection.fallback
+    }
     ctx.rawAnswer = rawLLMAnswer
     let { answer: parsedAnswer, suggested_questions } = parseSuggestedQuestions(rawLLMAnswer)
 
@@ -293,18 +389,30 @@ export const llmGenerationStep: PipelineStep = {
 
     ctx.cannotAnswer = cannotAnswer
     // 回答有提到的上一輪路線併入 sources：來源卡片、連結注入、下一輪追問的來源鏈都靠它
+    // hybrid 沒有檢索 sources，改用回答有提到的 SQL 候選路線（來源卡片、路線連結、下一輪追問都靠它）
+    const retrievedSources =
+      ctx.queryType === 'hybrid' && ctx.sqlCandidates && ctx.sqlCandidates.length > 0
+        ? [
+            ...(ctx.sources ?? []),
+            ...pickMentionedSources(parsedAnswer, buildHybridCandidateSources(ctx.sqlCandidates)),
+          ]
+        : ctx.sources
     const finalSources = cannotAnswer
       ? []
-      : mergeCarryOverSources(parsedAnswer, ctx.carryOverSources, ctx.sources)
+      : selection
+        ? buildHybridCandidateSources(selection.rows)
+        : mergeCarryOverSources(parsedAnswer, ctx.carryOverSources, retrievedSources)
     ctx.sources = finalSources
 
     // 注入路線連結
-    const answer =
+    const linkedAnswer =
       !cannotAnswer && finalSources.length > 0
         ? queryService.injectRouteLinks(parsedAnswer, finalSources)
         : parsedAnswer
+    const answer = limitRouteRecommendations(linkedAnswer, query, finalSources)
 
     ctx.answer = answer
+    if (selection && ctx.streamingMode) await ctx.onToken?.(answer)
 
     return ctx
   },

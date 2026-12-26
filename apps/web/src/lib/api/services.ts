@@ -1,3 +1,4 @@
+import type { SiteAnalyticsRangeDays, SiteAnalyticsReport, TideForecast } from '@nobodyclimb/types'
 import {
   AdminArea,
   AdminCrag,
@@ -1644,6 +1645,14 @@ export const cragService = {
   },
 
   /**
+   * 獲取岩場潮汐預報（沒有設定潮汐預報點的岩場 data 為 null）
+   */
+  getCragTides: async (cragId: string): Promise<ApiResponse<TideForecast | null>> => {
+    const response = await apiClient.get<ApiResponse<TideForecast | null>>(`/crags/${cragId}/tides`)
+    return response.data
+  },
+
+  /**
    * 獲取岩場評論
    */
   getReviews: async (cragId: string) => {
@@ -3091,6 +3100,17 @@ export const adminAnalyticsService = {
    */
   getContentAnalytics: async () => {
     const response = await apiClient.get<ApiResponse<ContentAnalytics>>('/stats/admin/content')
+    return response.data
+  },
+
+  /**
+   * 網站流量報表：Cloudflare、GA4、PostHog、Clarity（需要 admin 權限）
+   */
+  getSiteAnalytics: async (days: SiteAnalyticsRangeDays) => {
+    const response = await apiClient.get<ApiResponse<SiteAnalyticsReport>>(
+      '/admin/site-analytics',
+      { params: { days } }
+    )
     return response.data
   },
 }

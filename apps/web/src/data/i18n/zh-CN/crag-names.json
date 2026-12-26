@@ -1,0 +1,54 @@
+{
+  "crags": {
+    "longdong": {
+      "name": {
+        "zh": "龍洞",
+        "text": "龙洞"
+      },
+      "location": {
+        "zh": "新北市貢寮區龍洞灣",
+        "text": "新北市贡寮区龙洞湾"
+      }
+    },
+    "kenting": {
+      "name": {
+        "zh": "墾丁",
+        "text": "垦丁"
+      },
+      "location": {
+        "zh": "屏東縣恆春鎮船帆石",
+        "text": "屏东县恒春镇船帆石"
+      }
+    },
+    "shoushan": {
+      "name": {
+        "zh": "壽山",
+        "text": "寿山"
+      },
+      "location": {
+        "zh": "高雄市鼓山區壽山千光路",
+        "text": "高雄市鼓山区寿山千光路"
+      }
+    },
+    "guanziling": {
+      "name": {
+        "zh": "關子嶺",
+        "text": "关子岭"
+      },
+      "location": {
+        "zh": "台南市白河區關子嶺",
+        "text": "台南市白河区关子岭"
+      }
+    },
+    "defulan": {
+      "name": {
+        "zh": "德芙蘭",
+        "text": "德芙兰"
+      },
+      "location": {
+        "zh": "台中市和平區",
+        "text": "台中市和平区"
+      }
+    }
+  }
+}

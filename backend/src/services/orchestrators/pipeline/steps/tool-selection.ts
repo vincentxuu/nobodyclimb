@@ -1,9 +1,13 @@
 import {
   inferPersonalTemplate,
+  isOtherUsersRecordQuery,
+  OTHER_USERS_RECORD_MESSAGE,
   PERSONAL_QUERY_PATTERN,
   parseQuery,
   RECOMMENDATION_PATTERN,
 } from '../../../tools/parse-query'
+import { answerFromCatalog } from '../catalog-lookup'
+import { applyRecommendationIntent, structuredRequest } from '../recommendation-intent'
 import { PipelineContext, PipelineStep } from '../types'
 
 export const toolSelectionStep: PipelineStep = {
@@ -15,6 +19,7 @@ export const toolSelectionStep: PipelineStep = {
   defaultOrder: 1,
   requires: [],
   provides: [
+    'earlyReturn',
     'queryType',
     'parsedQuery',
     'effectiveLlmModel',
@@ -34,6 +39,31 @@ export const toolSelectionStep: PipelineStep = {
     const query = ctx.retrievalQuery ?? request.query
     const llmModel = pipelineConfig.llm_model
 
+    // --- 問其他使用者的完攀紀錄：隱私資料，不進搜尋，直接回固定訊息 ---
+    if (isOtherUsersRecordQuery(query)) {
+      ctx.queryType = 'sql'
+      trace.query_parsing = { other_users_records: true, tool: 'none', query_type: 'sql' }
+      const queryId = await ctx.queryService.logQuery({
+        userId: ctx.userId ?? null,
+        query: request.query,
+        response: OTHER_USERS_RECORD_MESSAGE,
+        sources: [],
+        latencyMs: Date.now() - ctx.startTime,
+        tokenCount: 0,
+        queryType: 'sql',
+        modelUsed: pipelineConfig.lightweight_model,
+        pipelineTrace: JSON.stringify(trace),
+      })
+      ctx.earlyReturn = {
+        answer: OTHER_USERS_RECORD_MESSAGE,
+        sources: [],
+        query_id: queryId,
+        suggested_questions: ['我爬過哪些路線？', '龍洞有哪些熱門路線？'],
+        query_route: 'sql',
+      }
+      return ctx
+    }
+
     // --- Pipeline 獨有：sim-route intent（單條路線版） ---
     const hasSimRouteIntent = ctx.queryService.hasSimilarRouteIntent(query)
     const wantsRecommendation = RECOMMENDATION_PATTERN.test(query)
@@ -48,7 +78,7 @@ export const toolSelectionStep: PipelineStep = {
       return ctx
     }
 
-    if (hasSimRouteIntent) {
+    if (hasSimRouteIntent && !structuredRequest(query)) {
       ctx.isSimRouteSearch = true
       const [routeRef, hydeDocResult] = await Promise.all([
         ctx.queryService.extractRouteReference(query),
@@ -104,14 +134,22 @@ export const toolSelectionStep: PipelineStep = {
     ])
     ctx.preloadedCrags = cragsResult.results
     ctx.preloadedAreas = areasResult.results
+    if (await answerFromCatalog(ctx, query)) return ctx
     const cragNames = ctx.preloadedCrags.map((c) => c.name)
     const areaNames = ctx.preloadedAreas.map((a) => a.name)
     const regionNames = [
       ...new Set(ctx.preloadedCrags.map((c) => c.region).filter(Boolean)),
     ] as string[]
 
+    if (await applyRecommendationIntent(ctx, query, cragNames, areaNames, regionNames)) return ctx
+
     const result = await parseQuery(
-      { parseQueryWithLLM: ctx.queryService.parseQueryWithLLM.bind(ctx.queryService) },
+      {
+        parseQueryWithLLM: ctx.queryService.parseQueryWithLLM.bind(ctx.queryService),
+        ...(ctx.queryService.routeWithClef
+          ? { routeWithClef: ctx.queryService.routeWithClef.bind(ctx.queryService) }
+          : {}),
+      },
       {
         query,
         llmModel,
@@ -125,6 +163,8 @@ export const toolSelectionStep: PipelineStep = {
           simple_model: pipelineConfig.simple_model,
           rag_strategy: pipelineConfig.rag_strategy,
           tool_confidence_threshold: pipelineConfig.tool_confidence_threshold,
+          router_model: pipelineConfig.router_model,
+          fallback_model: pipelineConfig.fallback_model,
         },
       }
     )
@@ -146,7 +186,11 @@ export const toolSelectionStep: PipelineStep = {
     if (result.multiToolPlan)
       ctx.multiToolPlan = result.multiToolPlan as unknown as PipelineContext['multiToolPlan']
     if (result.usage)
-      tokenBreakdown.tool_selection = { ...result.usage, model: llmModel, estimated: false }
+      tokenBreakdown.tool_selection = {
+        ...result.usage,
+        model: result.routerModelUsed ?? llmModel,
+        estimated: false,
+      }
     trace.query_parsing = result.trace.query_parsing
     trace.tool_selection = result.trace.tool_selection
 

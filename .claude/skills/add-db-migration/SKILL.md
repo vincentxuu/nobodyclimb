@@ -34,8 +34,12 @@ ls backend/migrations/ | grep -E '^[0-9]{4}_' | sort | tail -3
 
 ### 3. 同步改 `backend/src/db/schema.sql`
 
-把同樣的變更反映到全量快照（新表加整段 `CREATE TABLE IF NOT EXISTS`；
-加欄位則直接改該表的 CREATE 定義）。
+schema.sql 由 `backend/scripts/dump-schema.mjs` 從 preview 的 `sqlite_master` 產生
+（曾長期手寫未同步，落後幾十張表）。兩種做法擇一：
+
+- migration 套用到 preview 後，在 `backend/` 執行 `node scripts/dump-schema.mjs` 重新產生（建議）
+- 還沒套用到 preview 時，手動把變更反映到快照（新表加整段 `CREATE TABLE IF NOT EXISTS`；
+  加欄位則改該表的 CREATE 定義），之後再用腳本產生覆蓋
 
 ### 4. 本機套用與驗證
 
@@ -48,17 +52,26 @@ npx wrangler d1 execute nobodyclimb-db --local --file=./migrations/NNNN_xxx.sql
 驗證 SQL 語法沒錯、與 schema.sql 不衝突（在已套用 schema.sql 的 DB 上跑增量，
 重複建立會報錯的語句要處理成 IF NOT EXISTS 或確認欄位不存在）。
 
-### 5. 遠端套用（不要主動做）
+### 5. 遠端套用：由 CI 自動執行，不要手動套用
 
-Preview / production 的套用是**手動、高風險操作**：
-`wrangler d1 execute ... --remote --file=...`。
-**除非使用者明確要求，否則不要執行任何 `--remote` 指令**；
-在 PR 描述中註明「本 PR 含 migration NNNN，需部署時手動套用」即可。
+`.github/workflows/deploy-api.yml` 在 push 到 `develop` 時對 preview、push 到 `main` 時對 production
+執行 `wrangler d1 migrations apply`，依 `d1_migrations` 表的紀錄只跑尚未套用的 migration。
+所以 **PR 合併、部署時就會自動套用**，不需要也不應該手動套用。
+
+**不要用 `wrangler d1 execute --remote --file=migrations/NNNN_xxx.sql` 套用 migration**：
+這不會寫入 `d1_migrations`，CI 之後會再跑一次；`ALTER TABLE ... ADD COLUMN` 這類不可重複執行的語句
+會失敗，導致部署中斷。真的需要提前在 preview 驗證時，改用
+`wrangler d1 migrations apply nobodyclimb-db-preview --remote --env preview`（會寫入紀錄），
+而且仍須使用者明確同意。
 
 ## 陷阱
 
 - `backend/package.json` 的 `db:migrate` / `db:migrate:remote` 跑的是 **schema.sql**，
-  不是 numbered migrations；沒有「自動跑所有 pending migrations」的機制。
+  不是 numbered migrations。numbered migrations 由 CI 的 `wrangler d1 migrations apply` 套用（見步驟 5）。
+- migration 會被 CI 自動執行，請盡量寫成可重複執行（`IF NOT EXISTS`）；`ADD COLUMN` 無法加
+  `IF NOT EXISTS`，所以絕不能用 `d1 execute --file` 先手動套用。
+- `scripts/crag-data/backup-d1-sql.sh` 的備份會連同 `d1_migrations` 一起還原；用備份重建的資料庫
+  不會重跑 migration（曾因此遺失索引，見 migration 0085）。
 - 另有舊目錄 `backend/src/db/migrations/`（少數 npm scripts 指向它）——新 migration
   一律放 `backend/migrations/`，不要放舊目錄。
 - 資料搬移類 migration（UPDATE/INSERT SELECT）先在 --local 測過再進 PR。

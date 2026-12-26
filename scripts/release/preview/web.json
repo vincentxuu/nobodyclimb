@@ -1,0 +1,6 @@
+{
+  "name": "nc-preview-web-check",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": false,
+  "services": [{ "binding": "WEB", "service": "nobodyclimb-fe-preview", "remote": true }]
+}

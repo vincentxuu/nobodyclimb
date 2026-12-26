@@ -88,6 +88,7 @@ export async function retrievalQualityJudgeNode(state: GraphState): Promise<Part
 
     const result = await llmProvider.chat([{ role: 'user', content: prompt }], {
       model: pipelineConfig.lightweight_model,
+      thinking: false,
       maxTokens: 200,
       gatewayOptions: state.gatewayOptions,
     })

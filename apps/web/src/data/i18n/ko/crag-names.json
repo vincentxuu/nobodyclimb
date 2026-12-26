@@ -1,0 +1,54 @@
+{
+  "crags": {
+    "longdong": {
+      "name": {
+        "zh": "龍洞",
+        "text": "롱동"
+      },
+      "location": {
+        "zh": "新北市貢寮區龍洞灣",
+        "text": "신베이시 궁랴오구 롱동만"
+      }
+    },
+    "kenting": {
+      "name": {
+        "zh": "墾丁",
+        "text": "컨딩"
+      },
+      "location": {
+        "zh": "屏東縣恆春鎮船帆石",
+        "text": "핑둥현 헝춘진 촨판스(Sail Rock)"
+      }
+    },
+    "shoushan": {
+      "name": {
+        "zh": "壽山",
+        "text": "Shoushan"
+      },
+      "location": {
+        "zh": "高雄市鼓山區壽山千光路",
+        "text": "가오슝시 구산구 서우산 첸광루"
+      }
+    },
+    "guanziling": {
+      "name": {
+        "zh": "關子嶺",
+        "text": "Guanziling"
+      },
+      "location": {
+        "zh": "台南市白河區關子嶺",
+        "text": "타이난시 바이허구 관쯔링"
+      }
+    },
+    "defulan": {
+      "name": {
+        "zh": "德芙蘭",
+        "text": "Defulan"
+      },
+      "location": {
+        "zh": "台中市和平區",
+        "text": "타이중시 허핑구"
+      }
+    }
+  }
+}

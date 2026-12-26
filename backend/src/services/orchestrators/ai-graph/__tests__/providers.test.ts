@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createProvider, createProviders } from '../providers'
 
 describe('createProvider', () => {
@@ -24,9 +24,10 @@ describe('createProvider', () => {
 })
 
 describe('createProviders embedding fallback', () => {
-  const env = { ANTHROPIC_API_KEY: 'ant-test', GITHUB_TOKEN: 'gh-test', AI: {} } as any
+  const env = { ANTHROPIC_API_KEY: 'ant-test', AI: {} } as any
 
-  it.each(['anthropic', 'github'] as const)('%s 不支援 embedding，退回 cloudflare', (name) => {
+  it('anthropic 不支援 embedding，退回 cloudflare', () => {
+    const name = 'anthropic'
     const { llm, embedding } = createProviders({ llmProvider: name }, env)
     expect(llm.name).toBe(name)
     expect(embedding.name).toBe('cloudflare')
@@ -34,9 +35,48 @@ describe('createProviders embedding fallback', () => {
 
   it('EMBEDDING_PROVIDER 明確指定 github 也退回 cloudflare', () => {
     const { embedding } = createProviders(
-      { llmProvider: 'anthropic', embeddingProvider: 'github' },
+      { llmProvider: 'anthropic', embeddingProvider: 'github' as never },
       env
     )
     expect(embedding.name).toBe('cloudflare')
+  })
+})
+
+describe('OpenAI-compatible providers', () => {
+  it.each([
+    ['openrouter', 'OPENROUTER_API_KEY', 'https://openrouter.ai/api/v1/chat/completions'],
+    ['opencode', 'OPENCODE_API_KEY', 'https://opencode.ai/zen/v1/chat/completions'],
+  ] as const)('%s uses its own endpoint and Bearer key', async (name, key, url) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+      )
+    try {
+      expect(() => createProvider(name, {} as any)).toThrow(key)
+      const { llm, embedding } = createProviders({ llmProvider: name }, {
+        [key]: 'test-key',
+        AI: {},
+      } as any)
+      expect(llm.name).toBe(name)
+      expect(embedding.name).toBe('cloudflare')
+      const response = await llm.chat([{ role: 'user', content: 'hi' }], { model: 'test-model' })
+      expect(response.content).toBe('ok')
+      expect(fetchSpy).toHaveBeenCalledWith(
+        url,
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: 'Bearer test-key' }),
+          body: expect.stringContaining('"model":"test-model"'),
+        })
+      )
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('accepts the legacy OpenCode Zen key name', () => {
+    expect(createProvider('opencode', { OPENCODE_ZEN_API_KEY: 'test' } as any).name).toBe(
+      'opencode'
+    )
   })
 })

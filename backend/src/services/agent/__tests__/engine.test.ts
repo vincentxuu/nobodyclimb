@@ -553,6 +553,65 @@ describe('runAgentLoop', () => {
     }
   })
 
+  it('路線搜尋命中快取時保留來源與影片，不沿用上一次的 trace', async () => {
+    const store = new Map<string, string>()
+    const cache: AgentCache = {
+      async get(key) {
+        const raw = store.get(key)
+        return raw ? JSON.parse(raw) : null
+      },
+      async set(key, value) {
+        store.set(key, JSON.stringify(value))
+      },
+    }
+    const source = {
+      id: 'KT-SW-015',
+      type: 'route',
+      title: 'Happy Crimper',
+      url: '/crag/kenting/route/KT-SW-015',
+      latestVideoUrl: 'https://youtube.com/watch?v=fixture',
+    }
+    const tool = makeTool({
+      cacheTTL: 3600,
+      formatResult: () => ({
+        content: 'Happy Crimper 5.12a',
+        metadata: { resultCount: 1, sources: [source], _trace: { retrieval: { duration_ms: 50 } } },
+      }),
+    })
+    const registry = new ToolRegistry()
+    registry.registerTool(tool)
+    const query = '墾丁 5.12'
+    const run = () =>
+      runAgentLoop(
+        {
+          registry,
+          ctx: makeCtx({ cache }),
+          provider: mockProvider([
+            {
+              toolCalls: [{ id: 'tc-1', name: tool.name, input: { query } }],
+              stopReason: 'tool_use',
+              usage: { input: 100, output: 40 },
+            },
+            {
+              content: '推薦 Happy Crimper',
+              toolCalls: [],
+              stopReason: 'end_turn',
+              usage: { input: 50, output: 20 },
+            },
+          ]),
+        },
+        { ...DEFAULT_OPTS, query }
+      )
+    const first = await run()
+    const cached = await run()
+    expect(tool.execute).toHaveBeenCalledTimes(1)
+    expect([...store.keys()]).toEqual([expect.stringMatching(/^search_routes:v2:/)])
+    expect(first.sources).toEqual([source])
+    expect(cached.sources).toEqual(first.sources)
+    expect(cached.turnTraces[0].tools[0]).toMatchObject({ cacheHit: true, resultCount: 1 })
+    expect(cached.turnTraces[0].tools[0].trace).toBeUndefined()
+  })
+
   it('resultCount = 0 的空結果不寫入 tool cache', async () => {
     const cache: AgentCache = {
       get: vi.fn().mockResolvedValue(null),

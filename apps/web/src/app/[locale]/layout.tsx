@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import { NextIntlClientProvider } from 'next-intl'
-import { getMessages, getTranslations } from 'next-intl/server'
+import { getTranslations } from 'next-intl/server'
 import React from 'react'
 import { ChatWidget } from '@/components/ai'
 import { Footer } from '@/components/layout/footer'
@@ -14,6 +14,7 @@ import { ErrorBoundary } from '@/components/shared/error-boundary'
 import { ProgressBar } from '@/components/shared/progress-bar'
 import { ShareInvitation } from '@/components/shared/share-invitation'
 import { StoryPromptWrapper } from '@/components/shared/story-prompt-wrapper'
+import { coreMessages } from '@/i18n/route-messages'
 import { routing } from '@/i18n/routing'
 import { SITE_LOGO, SITE_NAME, SITE_URL } from '@/lib/constants'
 
@@ -25,7 +26,7 @@ const buildJsonLd = (site: { alternateName: string[]; description: string; keywo
   alternateName: site.alternateName,
   description: site.description,
   url: SITE_URL,
-  inLanguage: ['zh-TW', 'en', 'ja'],
+  inLanguage: ['zh-TW', 'zh-CN', 'en', 'ja', 'ko'],
   keywords: site.keywords,
   potentialAction: {
     '@type': 'SearchAction',
@@ -50,8 +51,17 @@ const buildJsonLd = (site: { alternateName: string[]; description: string; keywo
 // locale → html lang 屬性對應
 const localeLangMap: Record<string, string> = {
   zh: 'zh-TW',
+  'zh-CN': 'zh-CN',
   en: 'en',
   ja: 'ja',
+  ko: 'ko',
+}
+
+// 各語系額外載入的 Google Fonts（Noto Sans TC 為共用基底，一律載入）
+const localeFontMap: Record<string, string> = {
+  'zh-CN': '&family=Noto+Sans+SC:wght@300;400;500;700',
+  ja: '&family=Noto+Sans+JP:wght@300;400;500;700',
+  ko: '&family=Noto+Sans+KR:wght@300;400;500;700',
 }
 
 type Props = {
@@ -63,11 +73,11 @@ export default async function LocaleLayout({ children, params }: Props) {
   const { locale } = await params
 
   // 驗證 locale 是否有效
-  if (!routing.locales.includes(locale as 'zh' | 'en' | 'ja')) {
+  if (!routing.locales.includes(locale as (typeof routing.locales)[number])) {
     notFound()
   }
 
-  const messages = await getMessages()
+  const messages = await coreMessages()
   const tSite = await getTranslations({ locale, namespace: 'Metadata.site' })
   const jsonLd = buildJsonLd({
     alternateName: tSite.raw('alternateNames') as string[],
@@ -89,7 +99,7 @@ export default async function LocaleLayout({ children, params }: Props) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Allerta+Stencil&family=Noto+Sans+TC:wght@300;400;500;700&display=swap"
+          href={`https://fonts.googleapis.com/css2?family=Allerta+Stencil&family=Noto+Sans+TC:wght@300;400;500;700${localeFontMap[locale] ?? ''}&display=swap`}
           rel="stylesheet"
         />
         {/* Quill Editor CSS - 透過 CDN 載入避免 SSR 問題 */}

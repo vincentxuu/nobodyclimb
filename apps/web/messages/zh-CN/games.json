@@ -1,0 +1,338 @@
+{
+  "GamesPage": {
+    "title": "攀岩系统练习",
+    "subtitle": "练习绳索系统操作，学习安全攀岩技术",
+    "learnMode": {
+      "title": "学习模式",
+      "description": "答错显示详细解释"
+    },
+    "examMode": {
+      "title": "系统考试",
+      "comingSoon": "即将推出"
+    },
+    "certificationMode": {
+      "title": "认证徽章",
+      "comingSoon": "即将推出"
+    },
+    "disclaimer": "题目内容根据国际攀岩联盟 (IFSC)、美国登山协会 (AAC)等权威来源编写。实际操作请在专业教练指导下进行，本系统仅供学习参考。"
+  },
+  "RopeGame": {
+    "defaultTitle": "攀岩系统练习",
+    "questionCount": "{count} 题",
+    "difficulty": {
+      "1": "入门",
+      "2": "高级",
+      "3": "困难"
+    },
+    "parents": {
+      "sport": "运动攀登",
+      "trad": "传统攀登"
+    },
+    "categories": {
+      "sport-belay": {
+        "name": "基础确保",
+        "description": "学习正确的确保技术与安全观念"
+      },
+      "sport-lead": {
+        "name": "先锋攀登",
+        "description": "掌握先锋攀登的绳索管理与挂绳技巧"
+      },
+      "sport-toprope": {
+        "name": "顶绳架设",
+        "description": "学习顶绳系统的架设与安全确认"
+      },
+      "sport-rappel": {
+        "name": "垂降系统",
+        "description": "掌握垂降设备操作与安全进程"
+      },
+      "trad-anchor": {
+        "name": "固定点架设",
+        "description": "学习多点固定系统的架设原则"
+      },
+      "trad-protection": {
+        "name": "保护装备",
+        "description": "掌握各类保护装备的放置技巧"
+      },
+      "trad-multipitch": {
+        "name": "多绳距系统",
+        "description": "学习多绳距攀登的绳索管理"
+      },
+      "trad-rescue": {
+        "name": "自我救援",
+        "description": "掌握基本的自我救援技术"
+      }
+    },
+    "categoryNotFound": "找不到该类别",
+    "checkUrl": "请确认网址是否正确",
+    "loadingQuestions": "正在加载题目...",
+    "exit": "离开",
+    "nextQuestion": "下一题 →",
+    "continue": "继续 →",
+    "correct": "答对了！",
+    "incorrect": "答错了",
+    "correctAnswer": "正确答案",
+    "explanation": "解释",
+    "hint": "提示",
+    "references": "参考资料",
+    "scenario": "情境",
+    "question": "问题",
+    "questionImageAlt": "题目图片",
+    "orderingHint": "请将步骤拖曳至正确的顺序，完成后点击「确认顺序」。",
+    "confirmOrder": "确认顺序",
+    "gameOver": "游戏结束",
+    "completed": "完成练习！",
+    "score": "分数",
+    "accuracy": "正确率",
+    "maxCombo": "最高连击",
+    "time": "用时",
+    "playAgain": "再玩一次",
+    "backHome": "回到首页",
+    "belayStation": "确保站",
+    "soundOff": "关闭音效",
+    "soundOn": "打开音效"
+  },
+  "Quiz": {
+    "homeAria": "前往首页",
+    "landing": {
+      "badge": "24 题 · 3-5 分钟",
+      "title": "你是哪种<em>攀岩者</em>？",
+      "description": "探索你的攀岩性格，找到最适合你的训练方式和攀岩伙伴",
+      "start": "开始测验",
+      "note": "不需要登录 · 完全免费"
+    },
+    "axisLabels": {
+      "body": "身体风格",
+      "motive": "攀爬动机",
+      "mind": "心理模式"
+    },
+    "likert": {
+      "1": "非常不同意",
+      "2": "不同意",
+      "3": "普通",
+      "4": "同意",
+      "5": "非常同意"
+    },
+    "prevQuestion": "上一题",
+    "result": {
+      "taglineQuote": "「{tagline}」",
+      "radarTitle": "性格雷达图",
+      "radarAxes": {
+        "body": "力量/技巧",
+        "motive": "目标/自由",
+        "mind": "大胆/稳健"
+      },
+      "gritIndex": "恒毅力指数",
+      "flowIndex": "心流指数",
+      "profileTitle": "性格描述",
+      "flowState": "Flow 最佳状态",
+      "clutchState": "Clutch 关键时刻",
+      "strengths": "优势",
+      "blindSpots": "盲点",
+      "trainingTitle": "专属训练计划",
+      "weekHeading": "Week {week}：{theme}",
+      "dayHeading": "Day {day}：{title}",
+      "minutes": "{count} 分钟",
+      "goTraining": "前往训练计划",
+      "loginUnlock": "登录解锁完整训练计划",
+      "compatTitle": "相性分析",
+      "bestPartner": "最佳拍档",
+      "worstMatch": "最大克星",
+      "share": "分享结果",
+      "retake": "重新测验",
+      "join": "加入 NobodyClimb",
+      "tryYourself": "测测你自己 →"
+    },
+    "share": {
+      "title": "我是{name} — NobodyClimb 攀岩人格测验",
+      "modalTitle": "分享你的结果",
+      "toSocial": "分享到社区",
+      "copied": "已拷贝！",
+      "copyLink": "拷贝链接",
+      "generating": "正在生成图卡..."
+    },
+    "collection": {
+      "title": "8 种攀岩人格",
+      "subtitle": "探索每种攀岩人格的特质与风格"
+    },
+    "training": {
+      "redirecting": "正在导向登录页面...",
+      "notAvailable": "此型态的训练计划尚未开放",
+      "completedCount": "已完成 {completed} / {total} 天",
+      "headerTitle": "{name} 训练计划",
+      "daysUnit": "天",
+      "guideTitle": "开始你的训练计划",
+      "guideBody": "这个计划专为<strong>{name}</strong>设计，内核理念是「训练你的反面」——透过强化你较少使用的面向，成为更全面的攀岩者。",
+      "statWeeks": "4 周",
+      "statWeeksLabel": "完整计划",
+      "statDays": "12 天",
+      "statDaysLabel": "训练天数",
+      "statDuration": "20-45 分",
+      "statDurationLabel": "每日时长",
+      "graduatedTitle": "训练计划完成！",
+      "graduatedDesc": "恭喜你完成 {name} 的 4 周训练计划",
+      "viewNotes": "查看笔记",
+      "addNotes": "添加笔记",
+      "notesPlaceholder": "记录今天的训练心得...",
+      "savingNotes": "保存中...",
+      "saveNotes": "保存笔记"
+    },
+    "questions": {
+      "body-l1": "我喜欢用力量直接拉上去，而不是慢慢找脚点",
+      "motive-l1": "我会设置明确的攀岩等级目标并努力达成",
+      "mind-l1": "我愿意尝试可能会坠落的高难度动作",
+      "body-r1": "我会花很多时间研究脚点的位置和踩法",
+      "motive-r1": "我攀岩主要是为了享受过程，不太在意等级",
+      "mind-r1": "我会先观察整条路线再开始攀爬",
+      "body-l2": "我觉得锻炼肌力比练习平衡更有效率",
+      "motive-l2": "完攀一条目标路线会让我非常有成就感",
+      "mind-l2": "我喜欢在没有完全准备好的情况下挑战新路线",
+      "body-r2": "我认为好的技巧比蛮力更能突破难关",
+      "motive-r2": "我喜欢尝试各种不同风格的路线",
+      "mind-r2": "我偏好从简单的路线开始慢慢加难度",
+      "body-l3": "遇到动态动作时我会感到兴奋",
+      "motive-l3": "我会为了突破某个难度而反复练习特定动作",
+      "mind-l3": "我觉得坠落是攀岩的一部分，不需要害怕",
+      "body-r3": "我喜欢用巧妙的身体摆位来节省力气",
+      "motive-r3": "比起反复练同一条路线，我更想探索新路线",
+      "mind-r3": "我会确保每个动作都稳定后才继续往上",
+      "body-l4": "我偏好需要大幅拉伸或跳跃的路线",
+      "motive-l4": "我喜欢追踪自己的攀登纪录和进步曲线",
+      "mind-l4": "遇到未知的路线我会直接尝试，而不是先观察很久",
+      "body-r4": "我更享受需要精细脚法的垂直或薄片路线",
+      "motive-r4": "我觉得攀岩最棒的部分是和朋友一起的时光",
+      "mind-r4": "我认为做好充分准备比冒险尝试更重要"
+    },
+    "personalities": {
+      "PGB": {
+        "name": "碎岩者",
+        "tagline": "以力量征服，用决心突破",
+        "description": "你是天生的力量型攀岩者，总是用最直接的方式面对挑战。明确的目标驱动你不断前进，大胆的心态让你敢于尝试极限动作。在岩壁上，你就像一台碎岩机——势不可挡。",
+        "strengths": [
+          "强大的身体素质与爆发力",
+          "目标明确不轻易放弃",
+          "敢于挑战高难度路线"
+        ],
+        "blindSpots": [
+          "可能忽略技巧与节奏的重要性",
+          "过度执着目标时容易受伤"
+        ],
+        "flowState": "全力输出，感受肌肉与岩壁的对话",
+        "clutchState": "面对 crux 时用爆发力一搏"
+      },
+      "PGS": {
+        "name": "锻造者",
+        "tagline": "稳扎稳打，锻造实力",
+        "description": "你相信力量需要时间锻造。目标导向的你会制定长期训练计划，搭配稳健的心态逐步累积实力。你不急于求成，但每一步都踏得扎实。",
+        "strengths": [
+          "有纪律的训练习惯",
+          "稳定的进步轨迹",
+          "良好的体能管理"
+        ],
+        "blindSpots": [
+          "可能过于保守错过突破时机",
+          "计划过于僵化缺乏弹性"
+        ],
+        "flowState": "在熟悉的训练节奏中感受力量的成长",
+        "clutchState": "靠长期累积的实力稳定通过难点"
+      },
+      "PFB": {
+        "name": "野火",
+        "tagline": "燃烧热情，自由攀登",
+        "description": "你像野火般充满能量与不可预测性。偏好力量型攀登但不受目标束缚，大胆的心态让你愿意尝试各种风格。你享受攀岩本身的乐趣，不在乎分数与等级。",
+        "strengths": [
+          "充沛的攀岩热情",
+          "愿意尝试不同风格",
+          "不怕失败的勇气"
+        ],
+        "blindSpots": [
+          "缺乏系统性训练",
+          "难以在单一方向深入精进"
+        ],
+        "flowState": "在新路在线感受身体的自由与力量",
+        "clutchState": "靠直觉与胆量突破未知难点"
+      },
+      "PFS": {
+        "name": "恒者",
+        "tagline": "如锚般坚定，享受过程",
+        "description": "你是攀岩世界的定海神针。力量型的身体搭配自由探索的动机与稳健的心态，让你能在各种环境中保持稳定。你不追求速成，而是享受每次攀登的过程。",
+        "strengths": [
+          "情绪稳定不易受压力影响",
+          "良好的基础体能",
+          "持续且不间断的攀岩习惯"
+        ],
+        "blindSpots": [
+          "可能缺乏明确的进步方向",
+          "过于舒适不愿跳出安全圈"
+        ],
+        "flowState": "在熟悉的岩场中感受力量与平静的交融",
+        "clutchState": "用稳定的心态与体能慢慢磨过难点"
+      },
+      "TGB": {
+        "name": "狙击手",
+        "tagline": "精准出手，一击必杀",
+        "description": "你是技巧型攀岩者中的狙击手。明确的目标让你专注于特定路线的攻克，大胆的心态让你敢于尝试极限动作。你追求的是用最精准的技巧完成最难的挑战。",
+        "strengths": [
+          "优秀的动作阅读能力",
+          "对目标路线的专注力",
+          "关键时刻的运行力"
+        ],
+        "blindSpots": [
+          "对非目标路线可能缺乏耐心",
+          "过度追求效率忽略体验"
+        ],
+        "flowState": "在完美的技巧运行中感受精准的快感",
+        "clutchState": "用精准的动作解读一次性通过 crux"
+      },
+      "TGS": {
+        "name": "解码者",
+        "tagline": "解读岩壁，系统精进",
+        "description": "你像密码学家一样分析每条路线。技巧型的攀登风格搭配目标导向的动机与稳健的心态，让你善于拆解问题、制定策略，然后系统性地攻克挑战。",
+        "strengths": [
+          "出色的路线解读能力",
+          "系统化的训练方法",
+          "冷静的问题解决能力"
+        ],
+        "blindSpots": [
+          "可能过度分析而犹豫不决",
+          "缺乏即兴应变的弹性"
+        ],
+        "flowState": "在解读路线谜题的过程中进入心流",
+        "clutchState": "用冷静的分析找到最佳解法"
+      },
+      "TFB": {
+        "name": "浪人",
+        "tagline": "四处游走，技巧为伴",
+        "description": "你是攀岩界的游牧者。精湛的技巧让你适应各种岩质与风格，自由探索的动机驱动你走遍各地岩场，大胆的心态让你无畏未知。每一面岩壁都是新的冒险。",
+        "strengths": [
+          "适应力强可攀登各种岩质",
+          "丰富的攀岩经验与见识",
+          "享受探索的乐趣"
+        ],
+        "blindSpots": [
+          "难以在单一领域达到顶尖",
+          "缺乏长期训练的持续性"
+        ],
+        "flowState": "在全新的岩场中发现身体与岩壁的对话",
+        "clutchState": "靠丰富的经验即兴应对未知难点"
+      },
+      "TFS": {
+        "name": "禅者",
+        "tagline": "静心攀登，与岩合一",
+        "description": "你是攀岩界的修行者。技巧型的攀登风格搭配自由探索的动机与稳健的心态，让你追求的不是等级或成绩，而是攀登过程中身心合一的境界。",
+        "strengths": [
+          "优秀的身心协调能力",
+          "不受外在压力影响的稳定性",
+          "深度的攀岩感受力"
+        ],
+        "blindSpots": [
+          "可能缺乏突破的动力",
+          "对竞技面向兴趣较低"
+        ],
+        "flowState": "在攀登中感受呼吸、动作与岩壁的合一",
+        "clutchState": "用深呼吸与专注力找到内在的稳定"
+      }
+    },
+    "trainingProgressUpdateFailed": "更新失败",
+    "trainingProgressUpdateFailedDesc": "训练进度更新失败，请稍后再试"
+  }
+}

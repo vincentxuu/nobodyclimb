@@ -230,7 +230,6 @@ export function checkTranslations(records) {
   }
 }
 
-// 文章由部署時的同步腳本入庫；migration 只放資料庫結構，不得再夾帶文章。
 // 中文稿不得混入簡體字形；日文專有名詞等例外列在 zh-hant-allow.json。
 export function checkTraditional(meta, body) {
   if (meta.lang !== 'zh') return
@@ -243,6 +242,8 @@ export function checkTraditional(meta, body) {
         .join('、')}；若為專有名詞請加入 scripts/blog/zh-hant-allow.json`
     )
 }
+
+// 文章由部署時的同步腳本入庫；migration 只放資料庫結構，不得再夾帶文章。
 export function discoverSources(workspaceRoot) {
   const migrations = join(workspaceRoot, 'backend/migrations')
   for (const name of existsSync(migrations) ? readdirSync(migrations).sort() : [])

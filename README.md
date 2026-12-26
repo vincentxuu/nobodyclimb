@@ -42,7 +42,7 @@ NobodyClimb is a community platform for climbing enthusiasts — record your cli
 | Web frontend | Next.js 15 + React 19 + TailwindCSS | `apps/web/` |
 | Mobile app | React Native + Expo 54 + Tamagui | `apps/mobile/` |
 | Backend API | Hono + Cloudflare Workers (D1 / R2 / KV) | `backend/` |
-| AI inference | LangGraph + Multi-Provider (CF Workers AI / OpenAI / Anthropic / Google) | `backend/src/services/` |
+| AI inference | LangGraph + Multi-Provider (CF Workers AI / OpenAI / Anthropic / Google / OpenRouter / OpenCode Zen) | `backend/src/services/` |
 | AI observability | Langfuse (trace / span / generation tracking) | `backend/src/utils/` |
 | Shared packages | TypeScript (types / schemas / utils / hooks) | `packages/` |
 
@@ -98,7 +98,7 @@ The platform ships with a built-in AI assistant with a modular RAG toolbox (42 p
 ### Key capabilities
 
 - **LangGraph engine** — state-graph-driven AI pipeline with modular node architecture
-- **Multi-provider** — abstraction layer to switch between Cloudflare Workers AI, OpenAI, Anthropic, and Google models
+- **Multi-provider** — abstraction layer to switch between Cloudflare Workers AI, OpenAI, Anthropic, Google, OpenRouter, and OpenCode Zen models
 - **Langfuse observability** — end-to-end trace / span / generation tracking with cost and latency visualization
 - **Hybrid retrieval** — combines vector search (BGE-M3) + BM25 full-text + RRF fusion with CRAG fallback
 - **Three-layer reranking** — cross-encoder (semantic) → MMR (diversity) → popularity (domain-specific)
@@ -110,6 +110,14 @@ The platform ships with a built-in AI assistant with a modular RAG toolbox (42 p
 - **Quota system** — per-level daily limits (both request count and tokens)
 - **RAG evaluation** — 60 golden test cases, multi-strategy A/B comparison, LLM-as-Judge scoring, sub-group analysis
 - **Admin dashboard** — AI settings, RAG tool toggles, log queries, prompt settings, knowledge base management, cost tracking
+
+#### External LLM API keys
+
+Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_AI_API_KEY`, `OPENROUTER_API_KEY`, or `OPENCODE_API_KEY` in `backend/.dev.vars` for local development. OpenCode Zen also accepts `OPENCODE_ZEN_API_KEY`. For deployed environments, use Worker secrets, for example `pnpm exec wrangler secret put OPENROUTER_API_KEY --env preview` from `backend/` (use `--env production` for production).
+
+In `/admin/ai/agent`, select the provider for Orchestrator or HyDE and enter a supported model ID. Keep Cloudflare embedding and reranking to reuse the existing vector index. For Pipeline mode, configure `LLM_PROVIDER` together with compatible Pipeline model IDs. OpenRouter and OpenCode Zen charges depend on the provider model and plan; the dashboard does not yet include external model pricing. See `backend/.dev.vars.example`.
+
+OpenCode Go supports Agent Judge via the Decision API. Set `OPENCODE_GO_API_KEY`, select OpenCode Go under Judge in model settings, and enter a Decision model ID (for example, `jev-1.14`). The [Go documentation](https://opencode.ai/docs/console/go/#decision-models) describes Decision API support for RAG applications and the coding-agent use case for text generation.
 
 ## How it works
 

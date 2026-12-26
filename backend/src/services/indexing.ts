@@ -1,6 +1,8 @@
 import { AIDocumentMetadata, Crag, Env, Route } from '../types'
 import { CONTEXTUAL_CHUNK_PROMPT } from '../utils/ai-prompts'
+import { formatRouteLength } from './core/documents'
 import { EmbeddingService } from './core/embedding'
+import { buildThinkingParams } from './core/model-params'
 import { extractResponseText } from './core/types'
 
 const CONTEXT_GENERATION_BATCH_SIZE = 5 // 並行 LLM 呼叫上限，避免超出 Workers AI 速率限制
@@ -71,8 +73,8 @@ export class IndexingService {
     if (route.first_ascent) {
       parts.push(`首攀：${route.first_ascent}`)
     }
-    if (route.height) {
-      parts.push(`路線長度：${route.height} 公尺`)
+    if (formatRouteLength(route.height)) {
+      parts.push(`路線長度：${formatRouteLength(route.height)}`)
     }
 
     return parts.join('\n')
@@ -335,8 +337,9 @@ export class IndexingService {
       const result = await (this.env.AI.run as Function)(model, {
         messages: [{ role: 'user', content: prompt }],
         max_tokens: IndexingService.CONTEXTUAL_MAX_TOKENS[type] ?? 80,
+        ...buildThinkingParams(model, false),
       })
-      return extractResponseText(result as { response?: unknown })
+      return extractResponseText(result)
     } catch {
       return ''
     }

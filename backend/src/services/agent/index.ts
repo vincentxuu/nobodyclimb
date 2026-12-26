@@ -2,7 +2,9 @@ import { getMemoriesSummary } from '../../repositories/memory'
 import type { AiLocale, Env } from '../../types'
 import { buildAgentBasePrompt } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
+import { buildTodayDirective } from '../../utils/taipei-date'
 import { injectRouteLinks } from '../core/documents'
+import { limitRouteRecommendations } from '../core/recommendation-count'
 import { extractMemoriesFromQuery } from '../domain/memory'
 import {
   buildAscentContext,
@@ -12,6 +14,7 @@ import {
 } from '../domain/personalization'
 import { createProvider } from '../orchestrators/ai-graph/providers'
 import type { ProviderName as LegacyProviderName } from '../orchestrators/ai-graph/providers/types'
+import { isOtherUsersRecordQuery, OTHER_USERS_RECORD_MESSAGE } from '../tools/parse-query'
 import { runAgentLoop } from './agent-loop'
 import { KVAgentCache } from './cache'
 import { classifyQuery, GREETING_RESPONSE, SYSTEM_RESPONSE } from './classifier'
@@ -67,11 +70,14 @@ type PartialModelConfig = Partial<ModelConfig> & {
 
 function normalizeModelConfig(
   value: PartialModelConfig | undefined,
-  fallback: ModelConfig
+  fallback: ModelConfig,
+  allowDecision = false
 ): ModelConfig {
+  if ((value?.provider as string | undefined) === 'github') return fallback
+  if (value?.provider === 'opencode-go' && !allowDecision) return fallback
   return {
     provider: value?.provider ?? fallback.provider,
-    model: value?.model ?? fallback.model,
+    model: value?.model ?? (value?.provider === 'opencode-go' ? 'jev-1.14' : fallback.model),
     temperature: value?.temperature ?? fallback.temperature,
     maxTokens: value?.maxTokens ?? fallback.maxTokens,
     // admin 可在 agent_models JSON 加 "thinking": true 重新開啟推理模型的 thinking
@@ -104,7 +110,7 @@ export async function loadModelMap(db: D1Database): Promise<ModelMap> {
       multiQuery: normalizeModelConfig(parsed.multiQuery, DEFAULT_MODEL_MAP.multiQuery),
       textToSql: normalizeModelConfig(parsed.textToSql, DEFAULT_MODEL_MAP.textToSql),
       rerank: normalizeModelConfig(parsed.rerank, DEFAULT_MODEL_MAP.rerank),
-      judge: normalizeModelConfig(parsed.judge, DEFAULT_MODEL_MAP.judge),
+      judge: normalizeModelConfig(parsed.judge, DEFAULT_MODEL_MAP.judge, true),
       embedding: normalizeModelConfig(parsed.embedding, DEFAULT_MODEL_MAP.embedding),
     }
   } catch {
@@ -210,9 +216,14 @@ export interface RunAgentParams {
   waitUntilCtx?: { waitUntil(promise: Promise<unknown>): void }
   stream?: boolean
   onToken?: (token: string) => Promise<void>
+  onDraft?: ToolContext['onDraft']
+  /** 前端送出的 client_request_id，作為草稿 operation_id 前綴 */
+  draftOperationPrefix?: string
   onTokenReset?: () => Promise<void>
   onProgress?: (event: ProgressEvent) => Promise<void>
   signal?: AbortSignal
+  /** 從 DB 動態載入的回答格式規則（format_rules），插入 system prompt 確保與 pipeline 一致 */
+  formatRules?: string
 }
 
 export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
@@ -244,6 +255,18 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     }
   }
 
+  // 0.2 問其他使用者的完攀紀錄：隱私資料，與 pipeline 回同一則固定訊息
+  if (isOtherUsersRecordQuery(query)) {
+    return {
+      answer: OTHER_USERS_RECORD_MESSAGE,
+      sources: [],
+      totalTokens: 0,
+      turnCount: 0,
+      toolCallCount: 0,
+      perModelStats: [],
+    }
+  }
+
   // 0.5 通用知識 → 用 hyde 觸點（小模型）直接回答
   if (category === 'general_knowledge') {
     const models = await loadModelMap(env.DB)
@@ -254,7 +277,13 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
           { role: 'system', content: '你是攀岩知識專家，用繁體中文簡潔回答攀岩相關問題。' },
           { role: 'user', content: query },
         ],
-        { model: models.hyde.model, maxTokens: 512, temperature: 0.3 }
+        {
+          model: models.hyde.model,
+          maxTokens: 512,
+          temperature: 0.3,
+          // 預設關 thinking，admin 可在 agent_models 設 thinking: true 重新開啟
+          thinking: models.hyde.thinking ?? false,
+        }
       )
       const answer = await runPostLoopGuards(response.content, query, env, models)
       const tracker = new DefaultTokenTracker()
@@ -320,11 +349,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         if (skillSystemPrompt) {
           subAgent = { ...subAgent, systemPrompt: skillSystemPrompt }
         }
-        if (languageDirective) {
-          subAgent = {
-            ...subAgent,
-            systemPrompt: `${subAgent.systemPrompt}\n\n${languageDirective}`,
-          }
+        // 子 agent 也要知道今天日期（行程、潮汐、目標都會用到相對日期）
+        subAgent = {
+          ...subAgent,
+          systemPrompt: [subAgent.systemPrompt, buildTodayDirective(), languageDirective]
+            .filter(Boolean)
+            .join('\n\n'),
         }
 
         if (params.onProgress) {
@@ -357,7 +387,11 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         const guarded = await runPostLoopGuards(result.answer, query, env, models)
         // 與 pipeline 一致：後處理注入站內路線連結與影片連結
         const aiSources = gathered.sources.map(toAISource)
-        const finalAnswer = injectRouteLinks(guarded, aiSources)
+        const finalAnswer = limitRouteRecommendations(
+          injectRouteLinks(guarded, aiSources),
+          query,
+          aiSources
+        )
 
         if (waitUntilCtx && userId) {
           waitUntilCtx.waitUntil(extractMemoriesFromQuery(query, userId, env.DB, env.AI))
@@ -425,6 +459,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     isAuthenticated: !!userId,
     requiredTools: requiredToolNames,
   })
+  if (!params.onDraft) registry.removeTool('draft_goal_change')
   await registerMCPTools(env.DB, registry, env as unknown as Record<string, unknown>)
   const cache = new KVAgentCache(env.CACHE)
   const toolCtx: ToolContext = {
@@ -436,6 +471,10 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     tracker,
     cache,
     availableTools: registry.getToolNames(),
+    onDraft: params.onDraft,
+    draftOperations: params.draftOperationPrefix
+      ? { prefix: params.draftOperationPrefix, seen: {} }
+      : undefined,
   }
 
   // 3. Build personalized system prompt（工具說明動態生成，基於 skill bodies + ctx）
@@ -452,11 +491,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     memorySummary,
     ascentContext,
     abilityLevel,
-    buildAgentBasePrompt(toolsSection, capabilitySection)
+    buildAgentBasePrompt(toolsSection, capabilitySection, params.formatRules)
   )
   const proactiveSection = buildProactivePromptSection(proactiveCtx)
   const systemPrompt = [
     baseSystemPrompt,
+    buildTodayDirective(),
     proactiveSection,
     params.carryOverContext ?? null,
     languageDirective,
@@ -508,7 +548,11 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   }
   // 與 pipeline 一致：後處理注入站內路線連結與影片連結
   const aiSources = result.sources.map(toAISource)
-  const finalAnswer = injectRouteLinks(guardedAnswer, aiSources)
+  const finalAnswer = limitRouteRecommendations(
+    injectRouteLinks(guardedAnswer, aiSources),
+    query,
+    aiSources
+  )
 
   // 7. Async observers + tool stats（非同步，不擋回應）
   if (waitUntilCtx) {
@@ -518,6 +562,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         answer: finalAnswer,
         userId,
         totalTokens: tracker.getTotalTokens(),
+        judgeContext: result.sources
+          .filter((source) => source.excerpt)
+          .slice(0, 8)
+          .map((source) => `${source.title}: ${source.excerpt}`)
+          .join('\n')
+          .slice(0, 2000),
       })
     )
     waitUntilCtx.waitUntil(updateToolStats(env.DB, tracker.getTurnRecords()))

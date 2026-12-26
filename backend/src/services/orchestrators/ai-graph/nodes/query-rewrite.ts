@@ -67,6 +67,7 @@ export async function queryRewriteNode(state: GraphState): Promise<Partial<Graph
 
     const result = await llmProvider.chat([{ role: 'user', content: prompt }], {
       model: pipelineConfig.lightweight_model,
+      thinking: false,
       maxTokens: 200,
       gatewayOptions: state.gatewayOptions,
     })

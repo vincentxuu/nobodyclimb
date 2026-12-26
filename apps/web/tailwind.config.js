@@ -27,7 +27,8 @@ module.exports = {
     },
     extend: {
       fontFamily: {
-        sans: [FONT_FAMILY.sans, 'sans-serif'],
+        // --font-locale 依 <html lang> 切換（見 globals.css），讓簡中/日文/韓文用各自字形
+        sans: ['var(--font-locale)', FONT_FAMILY.sans, 'sans-serif'],
         mono: [FONT_FAMILY.mono, 'monospace'],
         display: [FONT_FAMILY.display, FONT_FAMILY.sans, 'sans-serif'],
       },

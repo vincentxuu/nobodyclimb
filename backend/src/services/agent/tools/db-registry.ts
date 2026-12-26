@@ -21,13 +21,23 @@ export async function createDBToolRegistry(
   opts: { isAuthenticated: boolean; requiredTools?: string[] }
 ): Promise<{ registry: ToolRegistry }> {
   const { results: dbTools } = await db
-    .prepare('SELECT name, enabled, description_override, config FROM tools WHERE enabled = 1')
+    .prepare(
+      'SELECT name, enabled, description_override, config FROM tools WHERE enabled = 1 AND (requires_auth = 0 OR ? = 1)'
+    )
+    .bind(opts.isAuthenticated ? 1 : 0)
     .all<DBToolRecord>()
 
   const enabledNames = new Set((dbTools ?? []).map((r) => r.name))
   const overrides = new Map((dbTools ?? []).map((r) => [r.name, r]))
 
-  const activeToolNames = opts.requiredTools ? new Set(opts.requiredTools) : enabledNames
+  // 相容已發佈及釘選的舊技能。新技能可只授權查詢，不能因此取得草稿工具。
+  const activeToolNames = opts.requiredTools
+    ? new Set(
+        opts.requiredTools.flatMap((name) =>
+          name === 'manage_goals' ? ['list_goals', 'draft_goal_change'] : [name]
+        )
+      )
+    : enabledNames
 
   const registry = new ToolRegistry()
   for (const name of activeToolNames) {

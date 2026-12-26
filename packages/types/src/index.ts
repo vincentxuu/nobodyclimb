@@ -22,6 +22,8 @@ export * from './quiz'
 // 攀岩等級相關
 export * from './rank'
 
+// 網站流量分析（後台）
+export * from './site-analytics'
 // 統計相關
 export * from './stats'
 // 使用者相關

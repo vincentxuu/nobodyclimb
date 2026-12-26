@@ -229,11 +229,21 @@ const MODEL_OPTIONS: Record<string, string[]> = {
   embedding: EMBEDDING_MODELS,
 }
 
+const AGENT_TEXT_PROVIDERS = [
+  { value: 'workers-ai', label: 'Cloudflare Workers AI' },
+  { value: 'openai', label: 'OpenAI' },
+  { value: 'anthropic', label: 'Anthropic' },
+  { value: 'google', label: 'Google Gemini' },
+  { value: 'openrouter', label: 'OpenRouter' },
+  { value: 'opencode', label: 'OpenCode Zen' },
+]
+
 function ModelSettingsPanel() {
   const { data: config, isLoading } = useAIConfig()
   const { mutate: updateConfig, isPending } = useUpdateAIConfig()
   const [expanded, setExpanded] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, { provider: string; model: string }>>({})
 
   const currentModels: Record<string, { model?: string; provider?: string }> = (() => {
     try {
@@ -257,10 +267,15 @@ function ModelSettingsPanel() {
   }
 
   const handleAgentModelChange = useCallback(
-    (roleKey: string, model: string) => {
-      const updated = { ...currentModels }
-      if (!updated[roleKey]) updated[roleKey] = {}
-      updated[roleKey].model = model
+    (roleKey: string, model: string, provider?: string) => {
+      const updated = {
+        ...currentModels,
+        [roleKey]: {
+          ...currentModels[roleKey],
+          model,
+          ...(provider ? { provider } : {}),
+        },
+      }
       updateConfig(
         { agent_models: JSON.stringify(updated) },
         {
@@ -328,6 +343,106 @@ function ModelSettingsPanel() {
             {AGENT_MODEL_ROLES.map(({ key, label, description, category }) => {
               const current = currentModels[key]?.model ?? defaults[key] ?? ''
               const options = MODEL_OPTIONS[category] ?? TEXT_MODELS
+              if (key === 'orchestrator' || key === 'hyde' || key === 'judge') {
+                const providers =
+                  key === 'judge'
+                    ? [
+                        AGENT_TEXT_PROVIDERS[0],
+                        { value: 'opencode-go', label: 'OpenCode Go (Decision)' },
+                      ]
+                    : AGENT_TEXT_PROVIDERS
+                const configuredProvider = currentModels[key]?.provider ?? 'workers-ai'
+                const normalizedProvider =
+                  configuredProvider === 'cloudflare' ? 'workers-ai' : configuredProvider
+                const supported = providers.some((p) => p.value === normalizedProvider)
+                const configured = {
+                  provider: supported ? normalizedProvider : 'workers-ai',
+                  model: supported ? current : defaults[key],
+                }
+                const draft = drafts[key] ?? configured
+                const cloudflare = draft.provider === 'workers-ai'
+                const setDraft = (value: { provider: string; model: string }) =>
+                  setDrafts((previous) => ({ ...previous, [key]: value }))
+                return (
+                  <div
+                    key={key}
+                    className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-wb-100">{label}</p>
+                      <p className="text-xs text-wb-50">{description}</p>
+                      {!supported && (
+                        <p className="text-xs text-wb-60">原供應商已不支援，請儲存新的模型設定。</p>
+                      )}
+                    </div>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <select
+                        aria-label={label + ' 供應商'}
+                        value={draft.provider}
+                        disabled={isPending}
+                        onChange={(e) =>
+                          setDraft({
+                            provider: e.target.value,
+                            model:
+                              e.target.value === 'workers-ai'
+                                ? defaults[key]
+                                : e.target.value === 'opencode-go'
+                                  ? 'jev-1.14'
+                                  : '',
+                          })
+                        }
+                        className="rounded-lg border border-wb-20 bg-white px-3 py-1.5 text-xs text-wb-80"
+                      >
+                        {providers.map((provider) => (
+                          <option key={provider.value} value={provider.value}>
+                            {provider.label}
+                          </option>
+                        ))}
+                      </select>
+                      {cloudflare ? (
+                        <select
+                          aria-label={label + ' 模型'}
+                          value={draft.model}
+                          disabled={isPending}
+                          onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+                          className="max-w-full rounded-lg border border-wb-20 bg-white px-3 py-1.5 text-xs font-mono text-wb-80"
+                        >
+                          {[...new Set([...options, draft.model])].map((model) => (
+                            <option key={model} value={model}>
+                              {model.split('/').pop()}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          aria-label={label + ' 模型 ID'}
+                          placeholder="模型 ID"
+                          value={draft.model}
+                          disabled={isPending}
+                          onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+                          className="min-w-0 max-w-full rounded-lg border border-wb-20 bg-white px-3 py-1.5 text-xs font-mono text-wb-80"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        disabled={
+                          isPending ||
+                          !draft.model.trim() ||
+                          (supported &&
+                            draft.provider === configured.provider &&
+                            draft.model.trim() === configured.model)
+                        }
+                        onClick={() =>
+                          handleAgentModelChange(key, draft.model.trim(), draft.provider)
+                        }
+                        className="rounded-lg border border-wb-20 px-3 py-1.5 text-xs text-wb-80 disabled:opacity-50"
+                      >
+                        儲存
+                      </button>
+                    </div>
+                  </div>
+                )
+              }
               return (
                 <div key={key} className="flex items-center justify-between px-5 py-3">
                   <div>

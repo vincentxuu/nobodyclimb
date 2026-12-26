@@ -21,7 +21,14 @@ export {
 export { type UnclaimedContent, useContentClaim } from './useContentClaim'
 export { useCoreStories } from './useCoreStories'
 // 岩場相關 hooks
-export { useCragAreas, useCragDetail, useCragRoutes, useCrags, useRouteDetail } from './useCrags'
+export {
+  useCragAreas,
+  useCragDetail,
+  useCragRoutes,
+  useCrags,
+  useCragTides,
+  useRouteDetail,
+} from './useCrags'
 export { useDebounce } from './useDebounce'
 export { useDebouncedCallback } from './useDebouncedCallback'
 // 人格演化相關 hooks

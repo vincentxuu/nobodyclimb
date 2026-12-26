@@ -1,0 +1,10 @@
+category_zh,category_en,use_case,brands_mentioned,brand_source,evidence_or_regulatory_note,prd_module,notes,retrieved_date
+按摩球,massage ball,自我放鬆前臂、肩背,,community/processed/parts/03b-gear_brands.csv（recovery_tools：Foam roller／按摩球，3 次）,,M3、M4 恢復,,2026-12-10
+滾筒（泡棉滾筒）,foam roller,自我放鬆大肌群,,community/processed/parts/03b-gear_brands.csv（同上）,食藥署「經本署認定不以醫療器材列管產品列表」#47 滾輪按摩器（research-regulation）；不得宣稱醫療效能,M3,,2026-12-10
+夾式前臂滾輪,forearm roller (clamp type),前臂緊繃放鬆,Armaid,community/processed/parts/03b-gear_brands.csv（recovery_tools，4 次）,,M3,岩友提到用於內上髁炎恢復輔助；平台不可寫成療效,2026-12-10
+按摩槍,massage gun / percussion device,前臂痠痛放鬆,Theragun|Booster,community/processed/parts/03b-gear_brands.csv（recovery_tools，6 次）,是否屬醫療器材依產品宣稱而定（推測，未查證）,M3,,2026-12-10
+指力計／測力計,force gauge (e.g. for no-hang),精準控制手指負荷、記錄數據；PRD 提到可用於滑車復健後的漸進負荷,Tindeq,community/processed/parts/03b-gear_brands.csv（finger_training：Tindeq Progressor，13 次）,PRD M3 指力測試、藍牙力量計列為後續選項,M3、M11,,2026-12-10
+指力板（降載用）,hangboard,訓練工具；復健階段只在專業指示下使用,Beastmaker|Tension Climbing|Metolius,community/processed/parts/03b-gear_brands.csv（finger_training）,青少年骺板未閉合不建議 campus board（research notes）,M3,主要是訓練工具，非恢復工具,2026-12-10
+伸指肌訓練帶,finger extensor bands,拮抗肌訓練,,,,M3,品牌未查,2026-12-10
+握力球、復健黏土,grip putty / ball,低負荷手指活動,,,,M3、M11,品牌未查,2026-12-10
+米桶訓練,rice bucket (DIY),前臂與手指低負荷耐力、拮抗肌,,,,M3,自製，不需購買,2026-12-10

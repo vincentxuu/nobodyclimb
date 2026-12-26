@@ -1,4 +1,5 @@
 import { BORDER_RADIUS, SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
+import type { GoalDraftCard as GoalDraftCardData } from '@nobodyclimb/schemas'
 import type { AiQuota, ApiResponse } from '@nobodyclimb/types'
 import { useRouter } from 'expo-router'
 import {
@@ -39,6 +40,7 @@ import type { ToolProgressItem } from '@/lib/ai/toolProgress'
 import { apiClient } from '@/lib/api'
 import { useAIAskStream } from '@/lib/hooks/useAIAskStream'
 import { useAuthStore } from '@/store/authStore'
+import { GoalDraftCard, type GoalDraftState } from './GoalDraftCard'
 import { ToolProgressList } from './ToolProgressList'
 
 interface AISource {
@@ -59,6 +61,9 @@ interface ChatMessage {
   suggestedQuestions?: string[]
   /** 串流中的工具執行進度 */
   tools?: ToolProgressItem[]
+  /** 本輪 SSE 產生的目標變更草稿；僅存記憶體，不寫入聊天歷史 */
+  drafts?: GoalDraftCardData[]
+  draftStates?: Record<string, GoalDraftState>
   /** streaming：生成中；stopped：使用者停止；interrupted：連線中斷（後兩者保留已產生的部分內容） */
   status?: 'streaming' | 'stopped' | 'interrupted'
   /** interrupted 時顯示的中斷原因 */
@@ -153,6 +158,7 @@ async function deleteChatSession(sessionId: string) {
 }
 
 // 只送完整的對話內容：前端產生的錯誤提示、被停止或中斷的不完整回答都不送進 chat_history
+// 草稿（含票證）只存記憶體，從不放進 content，也不在此送出
 function toChatHistory(messages: ChatMessage[]): AIAskRequest['chat_history'] {
   const history = messages
     .filter((message) => !message.isError && !message.status && !!message.content)
@@ -216,17 +222,20 @@ const MessageBubble = memo(function MessageBubble({
   canRegenerate,
   isPending,
   onRegenerate,
+  onDraftChange,
 }: {
   message: ChatMessage
   canRegenerate: boolean
   isPending: boolean
   onRegenerate?: () => void
+  onDraftChange: (messageId: string, id: string, state: GoalDraftState) => void
 }) {
   const isUser = message.role === 'user'
   const tools = message.tools ?? []
+  const drafts = message.drafts ?? []
 
-  // 串流剛開始、還沒有文字也沒有工具進度時不畫空泡泡（由下方 loading 列表示）
-  if (!isUser && !message.content && tools.length === 0) return null
+  // 串流剛開始、還沒有文字、工具進度與草稿時不畫空泡泡（由下方 loading 列表示）
+  if (!isUser && !message.content && tools.length === 0 && drafts.length === 0) return null
 
   return (
     <View style={[styles.messageRow, isUser && styles.userMessageRow]}>
@@ -239,6 +248,18 @@ const MessageBubble = memo(function MessageBubble({
           <Text style={isUser ? styles.userMessageText : styles.assistantMessageText}>
             {message.content}
           </Text>
+        )}
+        {!isUser && drafts.length > 0 && (
+          <View style={styles.drafts}>
+            {drafts.map((draft) => (
+              <GoalDraftCard
+                key={draft.id}
+                draft={draft}
+                state={message.draftStates?.[draft.id]}
+                onStateChange={(id, next) => onDraftChange(message.id, id, next)}
+              />
+            ))}
+          </View>
         )}
         {!isUser && message.status && message.status !== 'streaming' && (
           <Text variant="caption" color="textMuted">
@@ -266,6 +287,12 @@ const MessageBubble = memo(function MessageBubble({
 })
 
 export function ChatWidget() {
+  // 換帳號時一併卸載對話與其持有的操作票證。
+  const userId = useAuthStore((state) => state.user?.id)
+  return <AccountChatWidget key={userId ?? 'guest'} />
+}
+
+function AccountChatWidget() {
   const router = useRouter()
   const isAuthenticated = useAuthStore((state) => !!state.user)
   const scrollRef = useRef<ScrollView>(null)
@@ -287,6 +314,17 @@ export function ChatWidget() {
   const [showHistory, setShowHistory] = useState(false)
   const [showConfirmClear, setShowConfirmClear] = useState(false)
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
+
+  // Modal 關閉或暫時切到歷史列表時，保留已確認狀態和復原能力。
+  const onDraftChange = useCallback((messageId: string, id: string, next: GoalDraftState) => {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, draftStates: { ...message.draftStates, [id]: next } }
+          : message
+      )
+    )
+  }, [])
 
   const updateSessionId = useCallback((sessionId: string | null) => {
     sessionIdRef.current = sessionId
@@ -428,7 +466,7 @@ export function ChatWidget() {
           ...(isRegenerate && hadSession ? { regenerate: true } : {}),
           ...(isRegenerate ? { no_cache: true } : {}),
         },
-        ({ text, tools }) => patchAssistant({ content: text, tools })
+        ({ text, tools, drafts }) => patchAssistant({ content: text, tools, drafts })
       )
 
       if (outcome.status === 'done') {
@@ -438,6 +476,7 @@ export function ChatWidget() {
           sources: result.sources,
           queryId: result.queryId,
           suggestedQuestions: result.suggestedQuestions,
+          drafts: result.drafts,
           status: undefined,
         })
         setSuggestions(result.suggestedQuestions)
@@ -451,8 +490,12 @@ export function ChatWidget() {
       }
 
       if (outcome.status === 'stopped') {
-        if (outcome.partialText) {
-          patchAssistant({ content: outcome.partialText, status: 'stopped' })
+        if (outcome.partialText || outcome.drafts.length > 0) {
+          patchAssistant({
+            content: outcome.partialText,
+            drafts: outcome.drafts,
+            status: 'stopped',
+          })
         } else {
           restoreReplaced()
         }
@@ -482,9 +525,10 @@ export function ChatWidget() {
         if (error.code === 'session_not_found') updateSessionId(null)
       }
 
-      if (outcome.partialText) {
+      if (outcome.partialText || outcome.drafts.length > 0) {
         patchAssistant({
           content: outcome.partialText,
+          drafts: outcome.drafts,
           status: 'interrupted',
           notice: getAIErrorMessage(error),
         })
@@ -631,7 +675,9 @@ export function ChatWidget() {
   // 串流中的回答已有文字或工具進度時，由泡泡本身呈現，不再顯示 loading 列
   const hasStreamingOutput =
     lastMessage?.status === 'streaming' &&
-    (!!lastMessage.content || (lastMessage.tools?.length ?? 0) > 0)
+    (!!lastMessage.content ||
+      (lastMessage.tools?.length ?? 0) > 0 ||
+      (lastMessage.drafts?.length ?? 0) > 0)
 
   return (
     <>
@@ -752,6 +798,7 @@ export function ChatWidget() {
                   ref={scrollRef}
                   style={styles.messages}
                   contentContainerStyle={styles.messagesContent}
+                  keyboardShouldPersistTaps="handled"
                   onScroll={handleScroll}
                   scrollEventThrottle={100}
                 >
@@ -776,6 +823,7 @@ export function ChatWidget() {
                         <MessageBubble
                           key={message.id}
                           message={message}
+                          onDraftChange={onDraftChange}
                           canRegenerate={canRegenerate}
                           isPending={canRegenerate && isBusy}
                           onRegenerate={canRegenerate ? handleRegenerate : undefined}
@@ -982,6 +1030,9 @@ const styles = StyleSheet.create({
   assistantMessageText: {
     color: SEMANTIC_COLORS.textMain,
     lineHeight: 22,
+  },
+  drafts: {
+    gap: SPACING.sm,
   },
   sources: {
     gap: SPACING.xs,

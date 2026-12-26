@@ -538,12 +538,13 @@ allowed-tools:
 name: goals
 description: 攀岩目標設定與追蹤。當使用者說目標、挑戰、想要達到、進度時觸發。需登入。
 allowed-tools:
-  - manage_goals
+  - list_goals
+  - draft_goal_change
 ---
 
 # 目標追蹤
 
-幫使用者設定攀岩目標（如挑戰某個難度、完攀特定路線），追蹤進度並在接近達成時提醒。
+使用 list_goals 查詢攀岩目標與進度。新增目標、更新進度或標記達成時，只能使用 draft_goal_change 起草，提醒使用者在卡片確認後才會生效。
 `,
     recommend: `---
 name: recommend

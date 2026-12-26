@@ -229,6 +229,7 @@ test('已知錯誤主張不能發布，未驗主張必須在原稿明示限制',
 
 test('中文稿混入簡體字形會被擋下，繁體慣用字與日文專有名詞不誤判', () => {
   const zh = (body, extra = {}) => checkTraditional({ id: 'zh', lang: 'zh', ...extra }, body)
+  assert.doesNotThrow(() => zh('在新北市萬里區跟里長確認岩場入口。'))
   assert.throws(() => zh('建議平日午后入場。'), /「后」→「後」/)
   assert.throws(() => zh('這里是会員專區。'), /「里」→「裡」.*「会」→「會」/)
   assert.throws(() => zh('正文沒問題。', { title: '岩馆指南' }), /「馆」→「館」/)

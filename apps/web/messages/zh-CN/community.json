@@ -1,0 +1,268 @@
+{
+  "SearchPage": {
+    "metaTitle": "搜索",
+    "metaDescription": "在 NobodyClimb 搜索攀岩相关内容",
+    "searchResults": "搜索结果",
+    "searchResultsFor": "{query} 的搜索结果",
+    "searchPlaceholder": "搜索...",
+    "tabAll": "全部",
+    "tabBiography": "人物志",
+    "tabCrag": "岩场介绍",
+    "tabBlog": "博客",
+    "searchInProgress": "搜索功能开发中",
+    "searchKeyword": "搜索关键字：{query}{type}"
+  },
+  "NotificationCenter": {
+    "title": "通知",
+    "markAllRead": "全部已读",
+    "close": "关闭通知",
+    "empty": "还没有通知",
+    "startedFollowing": "开始追踪你了",
+    "markAsRead": "标记为已读",
+    "delete": "删除",
+    "deleteNotification": "删除通知",
+    "loadMore": "加载更多"
+  },
+  "SharePage": {
+    "title": "匿名分享故事",
+    "emailLabel": "Email（可选）",
+    "emailHint": "留下 email，之后用同一个 email 注册就能自动认领",
+    "filledCount": "已填写 {count} 题",
+    "emptyPrompt": "选择题目开始分享",
+    "leaveEmail": "留 Email",
+    "publishAnonymous": "匿名发布",
+    "errorNoStory": "请至少填写一个故事",
+    "errorSessionLost": "Session 遗失，请刷新页面",
+    "errorSubmitFailed": "提交失败"
+  },
+  "ShareButton": {
+    "copiedTitle": "已拷贝链接",
+    "copiedDescription": "分享链接已拷贝到剪贴板",
+    "copyFailedTitle": "拷贝失败",
+    "copyFailedDescription": "无法拷贝链接，请手动拷贝",
+    "nativeShare": "分享...",
+    "copied": "已拷贝",
+    "copyLink": "拷贝链接",
+    "shareToFacebook": "分享到 Facebook",
+    "shareToX": "分享到 X (Twitter)",
+    "shareToLine": "分享到 LINE"
+  },
+  "ShareInvitation": {
+    "close": "关闭",
+    "title": "想分享你的攀岩故事吗？",
+    "description": "每个攀岩者都有独特的故事，匿名分享也可以",
+    "startShare": "开始分享",
+    "loginToShare": "登录后分享",
+    "viewedCount": "你已浏览 {count} 个攀岩者故事"
+  },
+  "AnonymousShare": {
+    "answeredCount": "已填写 ({count})",
+    "startHere": "从这题开始",
+    "coreStoriesTitle": "内核故事",
+    "coreStoriesSubtitle": "深度分享",
+    "oneLinersTitle": "一句话",
+    "oneLinersSubtitle": "快速回答",
+    "moreStoriesTitle": "更多故事",
+    "moreStoriesSubtitle": "选填",
+    "writeMore": "想写更多",
+    "storyPlaceholder": "分享你的故事...",
+    "answerPlaceholder": "输入你的回答...",
+    "eligibilityTitle": "再多看看别人的故事",
+    "eligibilityDesc": "浏览更多攀岩者的故事后，就可以开始分享",
+    "viewedCount": "已浏览 {count} 个故事",
+    "exploreStories": "探索攀岩者故事",
+    "alreadySignedInTitle": "你已经登录了",
+    "alreadySignedInDesc": "可以直接在个人页面编辑你的故事",
+    "goEdit": "前往编辑我的故事",
+    "sharedTitle": "故事已分享！",
+    "sharedDesc": "你的故事已经以匿名方式发布",
+    "totalStories": "共 {count} 则故事",
+    "claimTitle": "之后想认领这个故事？",
+    "claimDesc": "用同一个设备和浏览器登录，系统会自动帮你链接",
+    "viewMyStory": "查看我的故事",
+    "keepExploring": "继续探索其他故事",
+    "back": "返回",
+    "save": "保存",
+    "charsNeeded": "还需要 {count} 个字",
+    "readyToSave": "可以保存了",
+    "charCount": "{count} 字"
+  },
+  "ClaimContent": {
+    "claimFailed": "认领失败",
+    "mergeFailed": "合并失败",
+    "title": "发现你之前分享的故事！",
+    "subtitle": "要把这个故事链接到你的账号吗？",
+    "storyCount": "{count} 则故事",
+    "keepAnonymous": "保持匿名显示",
+    "keepAnonymousHint": "其他人只会看到「{name}」，不会看到你的账号信息",
+    "claim": "认领这个故事",
+    "skip": "不是我的，跳过",
+    "mergeTitle": "你已经有人物志了",
+    "mergeSubtitle": "要把匿名故事的内容合并到你现有的人物志吗？",
+    "merge": "合并到我的人物志",
+    "keepSeparate": "保持分开，不合并"
+  },
+  "RankBadge": {
+    "tiers": {
+      "foothill": {
+        "display": "麓",
+        "description": "踏上山脚，攀岩旅途的起点"
+      },
+      "wall": {
+        "display": "壁",
+        "description": "面对岩壁，开始真正的攀爬"
+      },
+      "ridge": {
+        "display": "棱",
+        "description": "站上棱线，俯瞰山谷与天际"
+      },
+      "summit": {
+        "display": "巅",
+        "description": "登上顶点，攀岩已融入灵魂"
+      },
+      "admin": {
+        "display": "管理员",
+        "description": "管理员"
+      }
+    },
+    "levelLabel": "等级：{rank}",
+    "levelUpHint": "充实攀岩日志可提升等级"
+  },
+  "InstagramEmbed": {
+    "invalidUrl": "无效的 Instagram URL",
+    "checkUrl": "请确认 URL 格式正确",
+    "loading": "加载 Instagram 贴文中...",
+    "loadFailed": "无法加载 Instagram 贴文",
+    "viewOnInstagram": "在 Instagram 上查看 →",
+    "viewPost": "在 Instagram 查看这则贴文"
+  },
+  "StoryDetail": {
+    "invalidType": "无效的故事类型",
+    "notFound": "找不到这则故事",
+    "loadError": "加载故事时发生错误",
+    "likeFailed": "按赞失败",
+    "commentFailed": "添加留言失败",
+    "deleteCommentUnsupported": "此类型不支持删除留言",
+    "browseMore": "浏览更多故事",
+    "home": "首页",
+    "stories": "故事",
+    "backToList": "返回故事列表",
+    "wordCount": "{count} 字",
+    "viewStory": "查看故事",
+    "viewAuthorStory": "查看 {name} 的完整故事",
+    "moreFrom": "来自 {name} 的更多故事",
+    "readMore": "阅读全文",
+    "dateToday": "今天",
+    "dateYesterday": "昨天",
+    "dateDaysAgo": "{count} 天前",
+    "dateWeeksAgo": "{count} 周前",
+    "dateMonthsAgo": "{count} 个月前",
+    "typeLabels": {
+      "coreStories": "内核故事",
+      "oneLiners": "一句话",
+      "stories": "小故事",
+      "default": "故事"
+    },
+    "metaDescription": "阅读这则{typeLabel}，来自攀岩社区的真实故事"
+  },
+  "Ascent": {
+    "types": {
+      "redpoint": {
+        "label": "Redpoint",
+        "description": "经过练习后一次完攀"
+      },
+      "flash": {
+        "label": "Flash",
+        "description": "第一次尝试且看过他人攀爬"
+      },
+      "onsight": {
+        "label": "Onsight",
+        "description": "第一次尝试且未看过任何信息"
+      },
+      "attempt": {
+        "label": "Attempt",
+        "description": "未完攀"
+      },
+      "toprope": {
+        "label": "Top Rope",
+        "description": "上方确保攀登"
+      },
+      "lead": {
+        "label": "Lead",
+        "description": "先锋攀登"
+      },
+      "seconding": {
+        "label": "Second",
+        "description": "跟攀"
+      },
+      "repeat": {
+        "label": "Repeat",
+        "description": "重复完攀"
+      }
+    },
+    "card": {
+      "attempts": "{count} 次尝试",
+      "perceivedGrade": "感受：{grade}",
+      "photoAlt": "照片 {index}",
+      "youtubeAlt": "YouTube 视频",
+      "instagramPost": "Instagram 贴文"
+    },
+    "form": {
+      "title": "记录攀爬",
+      "type": "攀爬类型",
+      "date": "攀爬日期",
+      "attempts": "尝试次数",
+      "rating": "个人评分 (可选)",
+      "perceivedGrade": "感受难度 (可选)",
+      "perceivedGradePlaceholder": "例如：比标示难度稍难",
+      "notes": "笔记 (可选)",
+      "notesPlaceholder": "记录这次攀爬的心得...",
+      "photos": "照片 (可选)",
+      "mediaLinks": "媒体链接 (可选)",
+      "youtubePlaceholder": "YouTube 视频链接",
+      "instagramPlaceholder": "Instagram 贴文链接",
+      "cancel": "取消",
+      "saving": "保存中...",
+      "save": "保存"
+    },
+    "dialog": {
+      "selectCrag": "选择岩场",
+      "selectArea": "选择区域 ({name})",
+      "selectSector": "选择子区域 ({name})",
+      "selectRoute": "选择路线 ({name})",
+      "routeSearchPlaceholder": "直接搜索路线名称或难度...",
+      "noRoutes": "找不到符合的路线",
+      "orStepByStep": "或逐步选择",
+      "searchCrag": "搜索岩场...",
+      "noCrags": "找不到符合的岩场",
+      "routeCount": "{count} 条路线",
+      "orSelectArea": "或选择区域",
+      "searchArea": "搜索区域...",
+      "noAreas": "找不到符合的区域",
+      "orSelectSector": "或选择子区域",
+      "searchSector": "搜索子区域...",
+      "showAllRoutes": "显示所有路线",
+      "showAllRoutesDesc": "不筛选子区域，显示 {count} 条路线",
+      "noSectors": "找不到符合的子区域",
+      "searchRoute": "搜索路线..."
+    }
+  },
+  "RouteStory": {
+    "formTitle": "分享路线故事",
+    "routeRequired": "请选择路线",
+    "contentRequired": "请输入内容",
+    "titleLabel": "标题 (可选)",
+    "titlePlaceholder": "例如：为什么叫做这个名字",
+    "contentLabel": "故事内容 *",
+    "contentPlaceholder": "分享这条路线的命名由来、历史故事或特别的经历...",
+    "cancel": "取消",
+    "publishing": "发布中...",
+    "publish": "发布",
+    "featured": "精选",
+    "photoAlt": "照片 {index}",
+    "video": "视频",
+    "post": "贴文",
+    "helpful": "有帮助",
+    "noLikes": "还没有人按赞"
+  }
+}
