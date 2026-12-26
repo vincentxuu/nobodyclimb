@@ -130,6 +130,11 @@ export interface Tool {
   maxResultChars: number
   /** Cache TTL（秒），0 表示不快取 */
   cacheTTL: number
+  /**
+   * 快取範圍。預設 'user'：依使用者分開快取，避免把 A 的個人資料回給 B。
+   * 只有結果與登入者無關的公開資料工具才可設 'shared'（如路線搜尋、岩場、天氣）。
+   */
+  cacheScope?: 'user' | 'shared'
   parameters: Record<string, unknown>
   prompt(ctx: ToolContext): string
   execute(input: unknown, ctx: ToolContext): Promise<unknown>
