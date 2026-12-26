@@ -125,7 +125,8 @@
         "target": "目标",
         "notes": "笔记",
         "targetDate": "目标日期",
-        "currentValue": "目前进度"
+        "currentValue": "目前进度",
+        "goalType": "目标类型"
       },
       "achieveHint": "确认后将把这个目标标记为已达成。",
       "confirm": "确认",
@@ -141,7 +142,12 @@
       "errors": {
         "required": "必填字段不能空白",
         "invalid": "内容格式不正确，请检查后再试",
-        "action": "操作失败，请稍后再试"
+        "action": "操作失败，请稍后再试",
+        "alreadyHandled": "这张草稿已在其他地方处理，或目标已有变更。需要的话请让 AI 重新产生。",
+        "expired": "这张草稿已过期，请让 AI 重新产生。",
+        "notFound": "这张草稿或相关目标已不存在。",
+        "conflict": "目标已有后续修改或已处理过，无法复原。",
+        "undoExpired": "复原期限已过，无法复原这次变更。"
       }
     },
     "suggestionPool": [

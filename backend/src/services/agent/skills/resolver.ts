@@ -8,6 +8,11 @@ function wantsGoal(query: string): boolean {
   )
 }
 
+// 表達或變更目標時才跳過子 agent 直達；「推薦適合我目標難度的路線」這類推薦問句仍走推薦子 agent
+function wantsGoalChange(query: string): boolean {
+  return wantsGoal(query) && !/推薦|建議|適合|\b(?:recommend|suggest)/i.test(query)
+}
+
 function matchesTrigger(description: string, query: string): boolean {
   const words = description.match(/當使用者(?:說|問)?([^。]+?)時?觸發/)?.[1]
   return (
@@ -104,7 +109,7 @@ export class SkillResolver {
   }
 
   findDirectRoute(query: string, isAuthenticated: boolean): ResolvedSkill | null {
-    if (!isAuthenticated || wantsGoal(query)) return null
+    if (!isAuthenticated || wantsGoalChange(query)) return null
     const subAgentSkills = this.skills.filter((s) =>
       s.allowedTools.some((t) => t.endsWith('_agent'))
     )

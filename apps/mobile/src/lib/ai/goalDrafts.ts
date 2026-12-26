@@ -33,6 +33,7 @@ export function parseGoalDrafts(value: unknown): GoalDraftCard[] {
   })
 }
 
+/** 到期時間無法解析時視為已過期（與 web 一致，避免送出必定失敗的請求） */
 export function isGoalDraftExpired(draft: GoalDraftCard, now: number = Date.now()): boolean {
   const expiresAt = Date.parse(draft.expires_at)
   return Number.isNaN(expiresAt) || expiresAt <= now
@@ -67,8 +68,8 @@ export async function confirmGoalDraft(
 ): Promise<GoalDraftConfirmation> {
   const parsed = goalDraftSchema.safeParse(payload)
   if (!parsed.success) {
-    const message = parsed.error.issues[0]?.message ?? '草稿內容不完整'
-    throw new AIChatError('invalid_input', { serverMessage: message })
+    // zod 訊息來自共用契約、非使用者語系，不顯示；由 getGoalDraftErrorOutcome 對應文案
+    throw new AIChatError('invalid_input')
   }
   const confirmation = await postDraftAction<GoalDraftConfirmation>(
     `/goals/drafts/${encodeURIComponent(draftId)}/confirm`,
@@ -107,32 +108,74 @@ export async function undoGoalDraft(
   )
 }
 
-const DEFAULT_GOAL_DRAFT_ERROR_MESSAGE = '操作失敗，請稍後再試。'
+// 草稿操作失敗文案：依 HTTP 狀態碼對應（mobile 沒有 i18n，直接用繁體中文）。
+// 後端 message 不直接顯示給使用者。
+export const GOAL_DRAFT_ERROR_MESSAGES = {
+  invalid: '草稿內容不完整，請檢查欄位後再試。',
+  notFound: '這張草稿或相關目標已不存在。',
+  alreadyHandled: '這張草稿已在其他地方處理，或目標已有變更。需要的話請讓 AI 重新產生。',
+  expired: '這張草稿已過期，請讓 AI 重新產生。',
+  conflict: '目標已有後續修改或已處理過，無法復原。',
+  undoExpired: '復原期限已過，無法復原這次變更。',
+  network: '網路連線失敗，請稍後再試。',
+  unauthorized: '登入已過期，請重新登入後再試。',
+  action: '操作失敗，請稍後再試。',
+} as const
 
-/** 草稿操作失敗是否為「已過期」：HTTP 410 或錯誤碼含 expir，或後端 message 明說過期 */
-export function isGoalDraftExpiredError(error: unknown): boolean {
-  if (!(error instanceof AIChatError)) return false
-  if (error.status === 401 || error.status === 403) return false
-  if (error.status === 410) return true
-  if (/expir/i.test(error.code)) return true
-  return /過期|到期|expired/i.test(error.serverMessage ?? '')
+export type GoalDraftAction = 'confirm' | 'discard' | 'undo'
+
+/**
+ * 草稿操作失敗的結果：
+ * - retry：可修正後重試（停在原狀態並顯示訊息）
+ * - expired：草稿已過期（410），轉為唯讀
+ * - closed：已在別處處理、目標已變更或不存在（409 / 404），轉為唯讀終止狀態
+ * 復原（undo）失敗的 expired / closed 代表復原票證已失效，呼叫端要清掉票證
+ */
+export type GoalDraftErrorOutcome = {
+  kind: 'retry' | 'expired' | 'closed'
+  message: string
 }
 
-export function getGoalDraftErrorMessage(error: unknown): string {
-  if (!(error instanceof AIChatError)) return DEFAULT_GOAL_DRAFT_ERROR_MESSAGE
-  if (isGoalDraftExpiredError(error)) return '這張草稿已過期，請讓 AI 重新產生。'
-  // 後端 message 已說明原因時優先顯示（例如目標已被刪除）
-  if (error.serverMessage) return error.serverMessage
+/** 草稿操作失敗是否為「已過期」：HTTP 410 */
+export function isGoalDraftExpiredError(error: unknown): boolean {
+  return error instanceof AIChatError && error.status === 410
+}
+
+export function getGoalDraftErrorOutcome(
+  error: unknown,
+  action: GoalDraftAction
+): GoalDraftErrorOutcome {
+  if (!(error instanceof AIChatError))
+    return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.action }
+  const isUndo = action === 'undo'
+  switch (error.status) {
+    case 410:
+      return isUndo
+        ? { kind: 'closed', message: GOAL_DRAFT_ERROR_MESSAGES.undoExpired }
+        : { kind: 'expired', message: GOAL_DRAFT_ERROR_MESSAGES.expired }
+    case 409:
+      return {
+        kind: 'closed',
+        message: isUndo
+          ? GOAL_DRAFT_ERROR_MESSAGES.conflict
+          : GOAL_DRAFT_ERROR_MESSAGES.alreadyHandled,
+      }
+    case 404:
+      return { kind: 'closed', message: GOAL_DRAFT_ERROR_MESSAGES.notFound }
+    case 400:
+      return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.invalid }
+    case 401:
+      return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.unauthorized }
+  }
   switch (error.code) {
     case 'invalid_input':
-    case 'InvalidInput':
-      return '草稿內容不完整，請檢查欄位後再試。'
+      return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.invalid }
     case 'network_error':
     case 'interrupted':
-      return '網路連線失敗，請稍後再試。'
+      return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.network }
     case 'unauthorized':
-      return '登入已過期，請重新登入後再試。'
+      return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.unauthorized }
     default:
-      return DEFAULT_GOAL_DRAFT_ERROR_MESSAGE
+      return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.action }
   }
 }

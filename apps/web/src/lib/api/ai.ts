@@ -613,15 +613,10 @@ export async function undoGoalDraft(draftId: string, undoToken: string): Promise
   })
 }
 
-// 失敗信封 { success:false, error:string, message:string } → 顯示用訊息；不透漏票證內容
-export function extractApiErrorMessage(error: unknown): string | null {
-  const data = (error as { response?: { data?: { message?: unknown; error?: unknown } } } | null)
-    ?.response?.data
-  if (data && typeof data === 'object') {
-    if (typeof data.message === 'string' && data.message.trim()) return data.message
-    if (typeof data.error === 'string' && data.error.trim()) return data.error
-  }
-  return null
+// 草稿操作失敗時取 HTTP 狀態碼，由呼叫端對應成在地化文案（後端 message 不直接顯示給使用者）
+export function getApiErrorStatus(error: unknown): number | null {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status
+  return typeof status === 'number' ? status : null
 }
 
 // =============================================

@@ -471,7 +471,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     availableTools: registry.getToolNames(),
     onDraft: params.onDraft,
     draftOperations: params.draftOperationPrefix
-      ? { prefix: params.draftOperationPrefix, next: 0 }
+      ? { prefix: params.draftOperationPrefix, seen: {} }
       : undefined,
   }
 

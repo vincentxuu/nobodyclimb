@@ -196,10 +196,12 @@ export async function askAIStream(
 /** 一次性問答（串流不可用時的 fallback） */
 export async function askAIOnce(request: AIAskRequest, signal: AbortSignal): Promise<AIAskResult> {
   try {
-    const response = await apiClient.post<ApiResponse<AIAskResponse>>('/ai/ask', request, {
-      timeout: 60000,
-      signal,
-    })
+    const response = await apiClient.post<ApiResponse<AIAskResponse>>(
+      '/ai/ask',
+      // 呼叫端（askAI / useAIAskStream）應已帶入本次送出的 id；這裡只是保底
+      { ...request, client_request_id: request.client_request_id ?? generateShortId(24) },
+      { timeout: 60000, signal }
+    )
     const data = response.data.data
     if (!response.data.success || !data) {
       throw createErrorFromResponse(response.status, response.data)
@@ -233,12 +235,18 @@ export async function askAI(
   handlers: AIAskStreamHandlers,
   signal: AbortSignal
 ): Promise<AIAskResult> {
+  // 同一次送出只產生一個 client_request_id，串流與 fallback 一次性請求共用，
+  // 後端據此避免同一操作產生多張草稿
+  const submission: AIAskRequest = {
+    ...request,
+    client_request_id: request.client_request_id ?? generateShortId(24),
+  }
   try {
-    return await askAIStream(request, handlers, signal)
+    return await askAIStream(submission, handlers, signal)
   } catch (error) {
     if (signal.aborted) throw error
-    if (error instanceof AIStreamUnavailableError) return askAIOnce(request, signal)
-    if (error instanceof AIChatError && error.status === 401) return askAIOnce(request, signal)
+    if (error instanceof AIStreamUnavailableError) return askAIOnce(submission, signal)
+    if (error instanceof AIChatError && error.status === 401) return askAIOnce(submission, signal)
     throw error
   }
 }

@@ -125,7 +125,8 @@
         "target": "目標",
         "notes": "筆記",
         "targetDate": "目標日期",
-        "currentValue": "目前進度"
+        "currentValue": "目前進度",
+        "goalType": "目標類型"
       },
       "achieveHint": "確認後將把這個目標標記為已達成。",
       "confirm": "確認",
@@ -141,7 +142,12 @@
       "errors": {
         "required": "必填欄位不能空白",
         "invalid": "內容格式不正確，請檢查後再試",
-        "action": "操作失敗，請稍後再試"
+        "action": "操作失敗，請稍後再試",
+        "alreadyHandled": "這張草稿已在其他地方處理，或目標已有變更。需要的話請讓 AI 重新產生。",
+        "expired": "這張草稿已過期，請讓 AI 重新產生。",
+        "notFound": "這張草稿或相關目標已不存在。",
+        "conflict": "目標已有後續修改或已處理過，無法復原。",
+        "undoExpired": "復原期限已過，無法復原這次變更。"
       }
     },
     "suggestionPool": [

@@ -1,5 +1,6 @@
 'use client'
 
+import { generateShortId } from '@nobodyclimb/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AIAskRequest,
@@ -221,7 +222,9 @@ export function useChatSession({
       query: string,
       history: ChatMessageData[],
       assistantId: string,
-      regenerate: boolean
+      regenerate: boolean,
+      // 每次使用者送出（或重新生成）產生一次；串流與一次性請求共用，同一次送出重試時沿用
+      clientRequestId: string
     ): Promise<void> => {
       const runId = ++runIdRef.current
       const isStale = () => runIdRef.current !== runId
@@ -250,6 +253,7 @@ export function useChatSession({
         include_sources: true,
         chat_history: chatHistory.length > 0 ? chatHistory : undefined,
         locale: localeRef.current,
+        client_request_id: clientRequestId,
         ...(sid ? { session_id: sid } : {}),
         ...(regenerate ? { no_cache: true } : {}),
         ...(replaceLastAnswer ? { regenerate: true } : {}),
@@ -386,7 +390,7 @@ export function useChatSession({
       }
       const placeholder = createPlaceholder()
       setMessages((prev) => [...prev, userMessage, placeholder])
-      void runQuery(trimmed, history, placeholder.id, false)
+      void runQuery(trimmed, history, placeholder.id, false, generateShortId(24))
     },
     [runQuery, setBusy]
   )
@@ -401,7 +405,7 @@ export function useChatSession({
     loadSeqRef.current++
     const placeholder = createPlaceholder()
     setMessages([...target.kept, placeholder])
-    void runQuery(target.query, target.before, placeholder.id, true)
+    void runQuery(target.query, target.before, placeholder.id, true, generateShortId(24))
   }, [runQuery, setBusy])
 
   // 開新對話（保留舊對話在歷史）；session 等第一次送出時才建立，避免留下空對話

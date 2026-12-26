@@ -6,21 +6,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Loader2, Plus, RefreshCcw, TrendingUp, Trophy, XCircle } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import {
-  confirmGoalDraft,
-  discardGoalDraft,
-  extractApiErrorMessage,
-  undoGoalDraft,
-} from '@/lib/api/ai'
+import { confirmGoalDraft, discardGoalDraft, getApiErrorStatus, undoGoalDraft } from '@/lib/api/ai'
 import { cn } from '@/lib/utils'
 
 // 目標變更草稿卡：
 // 1. 依 action 顯示標題與目標；建立 / 更新進度的欄位可編輯後再確認
 // 2. 確認（POST /goals/drafts/:id/confirm）成功後可復原（/undo）
 // 3. 放棄（/discard）、過期、錯誤提示；按鈕防重複送出
+// 4. 錯誤依 HTTP 狀態碼對應在地化文案，不直接顯示後端 message；
+//    410 / 409 / 404 代表這張草稿已無法再操作，轉為唯讀的終止狀態
 // 票證（approval_token / undo_token）只在記憶體與 API 間傳遞，不 log、不進聊天歷史
 
-type DraftUiStatus = 'idle' | 'confirmed' | 'discarded' | 'undone'
+// expired：後端回 410；closed：後端回 409 / 404（已在別處處理、目標已變更或不存在），皆為唯讀終止狀態
+type DraftUiStatus = 'idle' | 'confirmed' | 'discarded' | 'undone' | 'expired' | 'closed'
 type PendingAction = 'confirm' | 'discard' | 'undo' | null
 
 const GOAL_TYPES = ['grade', 'route', 'volume', 'custom'] as const
@@ -30,9 +28,32 @@ function isGoalType(value: string): value is GoalType {
   return (GOAL_TYPES as readonly string[]).includes(value)
 }
 
+// 無法解析的到期時間視為已過期（與 mobile 一致，避免送出必定失敗的請求）
 function isExpired(expiresAt: string): boolean {
   const time = Date.parse(expiresAt)
-  return Number.isFinite(time) && time <= Date.now()
+  return !Number.isFinite(time) || time <= Date.now()
+}
+
+type Translate = (key: string) => string
+
+// HTTP 狀態碼 → 卡片狀態與在地化錯誤文案（後端 message 為繁中字串，不直接顯示）
+function toErrorPatch(
+  action: Exclude<PendingAction, null>,
+  status: number | null,
+  t: Translate
+): Partial<DraftState> {
+  if (action === 'undo') {
+    // 復原票證已失效：清掉票證，停在已確認狀態，不再顯示復原按鈕
+    if (status === 409) return { undoToken: undefined, error: t('drafts.errors.conflict') }
+    if (status === 410) return { undoToken: undefined, error: t('drafts.errors.undoExpired') }
+    if (status === 404) return { undoToken: undefined, error: t('drafts.errors.notFound') }
+    return { error: t('drafts.errors.action') }
+  }
+  if (status === 410) return { status: 'expired', error: t('drafts.errors.expired') }
+  if (status === 409) return { status: 'closed', error: t('drafts.errors.alreadyHandled') }
+  if (status === 404) return { status: 'closed', error: t('drafts.errors.notFound') }
+  if (status === 400) return { error: t('drafts.errors.invalid') }
+  return { error: t('drafts.errors.action') }
 }
 
 interface GoalDraftCardsProps {
@@ -93,7 +114,7 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
   const locale = useLocale()
   const queryClient = useQueryClient()
   const store = getCardStore(card)
-  const { status, pending, error, payload } = useSyncExternalStore(
+  const { status, pending, error, payload, undoToken } = useSyncExternalStore(
     store.subscribe,
     store.read,
     store.read
@@ -125,7 +146,7 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
           void queryClient.invalidateQueries({ queryKey: ['coaching-analysis'] })
         }
       } catch (err) {
-        store.update({ error: extractApiErrorMessage(err) ?? t('drafts.errors.action') })
+        store.update(toErrorPatch(action, getApiErrorStatus(err), t))
       } finally {
         store.update({ pending: null })
       }
@@ -213,7 +234,7 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <select
                 disabled={!canEdit}
-                aria-label={t('drafts.action.create')}
+                aria-label={t('drafts.fields.goalType')}
                 className="max-w-full rounded-md bg-muted px-2 py-1 text-foreground"
                 value={payload.goal_type}
                 onChange={(event) => {
@@ -323,19 +344,22 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
               icon={<CheckCircle2 className="h-3.5 w-3.5" />}
               label={t('drafts.statusConfirmed')}
             />
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={busy}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-            >
-              {pending === 'undo' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {pending === 'undo' ? t('drafts.undoing') : t('drafts.undo')}
-            </button>
+            {/* 復原票證失效（409 / 410 / 404）後不再顯示，避免重複送出必定失敗的請求 */}
+            {undoToken && (
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={busy}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+              >
+                {pending === 'undo' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {pending === 'undo' ? t('drafts.undoing') : t('drafts.undo')}
+              </button>
+            )}
           </>
         )}
 
@@ -351,7 +375,7 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
             label={t('drafts.statusUndone')}
           />
         )}
-        {expired && status === 'idle' && (
+        {((expired && status === 'idle') || status === 'expired') && (
           <StatusBadge icon={<XCircle className="h-3.5 w-3.5" />} label={t('drafts.expired')} />
         )}
       </div>

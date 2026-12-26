@@ -15,6 +15,11 @@ async function resolver() {
       allowedToolsJson: '["manage_goals"]',
     },
     {
+      slug: 'recommend',
+      description: '當使用者說推薦、適合時觸發。需登入。',
+      allowedToolsJson: '["recommend_agent"]',
+    },
+    {
       slug: 'coaching',
       description: '當使用者說訓練、練習時觸發。需登入。',
       allowedToolsJson: '["coaching_agent"]',
@@ -39,5 +44,9 @@ describe('攀岩目標路由', () => {
   it('查詢完攀紀錄不額外載入目標工具', async () => {
     const skills = await resolver()
     expect(skills.getRequiredTools(skills.resolve('我的完攀紀錄', true))).toEqual(['user_profile'])
+  })
+  it('推薦問句提到目標仍直接交給推薦子 agent', async () => {
+    const skills = await resolver()
+    expect(skills.findDirectRoute('推薦適合我目標難度的路線', true)?.slug).toBe('recommend')
   })
 })

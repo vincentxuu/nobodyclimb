@@ -218,11 +218,15 @@ export async function createGoalDraft(
   if (operationId) {
     const existing = await db
       .prepare(
-        'SELECT id, status, expires_at FROM goal_drafts WHERE user_id = ? AND operation_id = ?'
+        'SELECT id, status, action, goal_id FROM goal_drafts WHERE user_id = ? AND operation_id = ?'
       )
       .bind(userId, operationId)
-      .first<{ id: string; status: GoalDraftRow['status']; expires_at: string }>()
+      .first<Pick<GoalDraftRow, 'id' | 'status' | 'action' | 'goal_id'>>()
     if (existing) {
+      // 同一操作必須是同一種變更、同一個目標，否則不沿用，避免改寫成別的草稿
+      if (existing.action !== draft.action || existing.goal_id !== goalId) {
+        throw new GoalDraftError(409, 'Conflict', '操作識別碼已用於其他變更')
+      }
       if (existing.status !== 'pending') {
         throw new GoalDraftError(409, 'Conflict', '此操作已處理，不會重複建立草稿')
       }
@@ -233,7 +237,8 @@ export async function createGoalDraft(
           `UPDATE goal_drafts
            SET action = ?, goal_id = ?, payload = ?, goal_title = ?, approval_token_hash = ?,
                expires_at = ?, goal_revision = ?
-           WHERE id = ? AND user_id = ? AND operation_id = ? AND status = 'pending'`
+           WHERE id = ? AND user_id = ? AND operation_id = ? AND status = 'pending'
+             AND action = ? AND goal_id IS ?`
         )
         .bind(
           draft.action,
@@ -245,7 +250,9 @@ export async function createGoalDraft(
           goalRevision,
           existing.id,
           userId,
-          operationId
+          operationId,
+          draft.action,
+          goalId
         )
         .run()
       if (!result.meta.changes) {
@@ -632,7 +639,9 @@ export async function undoGoalDraft(
   // 先條件式還原／刪除目標，再條件式把草稿標成 undone。
   // 目標已有後續修改時兩句都不會生效，整批等於沒發生。
   const [mutation, claim] = await db.batch([mutationStatement, claimStatement])
-  if (mutation.meta.changes !== 1 || claim.meta.changes !== 1) {
+  // 復原「新增」時目標若已被使用者刪除，草稿仍會標成 undone：結果與復原一致，視為成功
+  const goalAlreadyGone = snapshot.action === 'create' && mutation.meta.changes === 0
+  if ((mutation.meta.changes !== 1 && !goalAlreadyGone) || claim.meta.changes !== 1) {
     throw new GoalDraftError(409, 'Conflict', '目標已有後續修改或操作已處理，無法復原')
   }
 }

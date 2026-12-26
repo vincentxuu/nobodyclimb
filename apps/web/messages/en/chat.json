@@ -125,7 +125,8 @@
         "target": "Target",
         "notes": "Notes",
         "targetDate": "Target date",
-        "currentValue": "Current progress"
+        "currentValue": "Current progress",
+        "goalType": "Goal type"
       },
       "achieveHint": "Confirming will mark this goal as achieved.",
       "confirm": "Confirm",
@@ -141,7 +142,12 @@
       "errors": {
         "required": "Required fields cannot be empty",
         "invalid": "Invalid content format, please check and try again",
-        "action": "Action failed, please try again later"
+        "action": "Action failed, please try again later",
+        "alreadyHandled": "This draft was already handled elsewhere, or the goal has changed. Ask the AI for a new draft if needed.",
+        "expired": "This draft has expired. Ask the AI to create a new one.",
+        "notFound": "This draft or its goal is no longer available.",
+        "conflict": "The goal was changed or this action was already handled, so it can no longer be undone.",
+        "undoExpired": "The undo period has ended, so this change can no longer be undone."
       }
     },
     "suggestionPool": [

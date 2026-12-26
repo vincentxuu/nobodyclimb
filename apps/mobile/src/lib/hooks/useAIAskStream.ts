@@ -4,6 +4,7 @@
  * 訊息列表的狀態仍由呼叫端（ChatWidget）持有，這裡只負責一次問答的生命週期。
  */
 import type { GoalDraftCard } from '@nobodyclimb/schemas'
+import { generateShortId } from '@nobodyclimb/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AIAskRequest, type AIAskResult, askAI } from '../ai/ask'
 import { upsertGoalDraft } from '../ai/goalDrafts'
@@ -56,10 +57,16 @@ export function useAIAskStream() {
         if (!controller.signal.aborted) onUpdate({ text, tools, drafts })
       }
 
+      // 每次使用者送出產生一次；串流與 fallback 一次性請求沿用同一個 id
+      const submission: AIAskRequest = {
+        ...request,
+        client_request_id: request.client_request_id ?? generateShortId(24),
+      }
+
       setIsStreaming(true)
       try {
         const result = await askAI(
-          request,
+          submission,
           {
             onToken: (token) => {
               text += token

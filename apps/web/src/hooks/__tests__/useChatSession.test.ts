@@ -270,6 +270,24 @@ describe('useChatSession', () => {
     ])
   })
 
+  it('每次送出在呼叫端產生一次 client_request_id，不同送出各自不同', async () => {
+    const { hook, calls } = await setup()
+    act(() => hook.result.current.send('hi'))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    act(() => calls[0].onDone(DONE))
+    act(() => calls[0].finish())
+    await waitFor(() => expect(hook.result.current.isBusy).toBe(false))
+
+    act(() => hook.result.current.send('再問'))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    const first = calls[0].request.client_request_id
+    const second = calls[1].request.client_request_id
+    expect(first).toEqual(expect.any(String))
+    expect(first).toHaveLength(24)
+    expect(second).toHaveLength(24)
+    expect(second).not.toBe(first)
+  })
+
   it('串流 429 quota_exceeded：更新配額並以錯誤碼標記訊息', async () => {
     const { hook, calls } = await setup()
     act(() => hook.result.current.send('hi'))

@@ -296,4 +296,22 @@ describe('攀岩目標草稿 API（SQLite）', () => {
       status: 409,
     })
   })
+
+  it('同一 operation_id 但變更種類或目標不同時不沿用', async () => {
+    seed()
+    await createGoalDraft(db, 'alice', create, 'req-4:x')
+    await expect(
+      createGoalDraft(db, 'alice', { action: 'achieve', goal_id: 'a' }, 'req-4:x')
+    ).rejects.toMatchObject({ status: 409 })
+    expect(sqlite.prepare('SELECT action FROM goal_drafts').all()).toEqual([{ action: 'create' }])
+  })
+
+  it('新增後目標已被刪除，復原仍回報成功', async () => {
+    const card = await createGoalDraft(db, 'alice', create)
+    const result = await confirm(card)
+    sqlite.exec('DELETE FROM user_goals')
+    const undo = await request(card.id, 'undo', { undo_token: result.data.undo_token })
+    expect(undo.success).toBe(true)
+    expect(sqlite.prepare('SELECT status FROM goal_drafts').get()).toEqual({ status: 'undone' })
+  })
 })

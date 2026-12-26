@@ -10,7 +10,10 @@ import type { ToolContext } from '../types'
 
 // ---------------------------------------------------------------------------
 // 測試草稿工具時隔離資料庫與票證簽發
-vi.mock('../../domain/goal-drafts', () => ({ createGoalDraft: vi.fn() }))
+vi.mock('../../domain/goal-drafts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../domain/goal-drafts')>()),
+  createGoalDraft: vi.fn(),
+}))
 // ---------------------------------------------------------------------------
 
 const MODELS = {
@@ -150,18 +153,20 @@ describe('GoalService', () => {
       const db = stubDb(makePrepareChain({ firstResult: updated }))
       const service = new GoalService(db)
 
-      const result = await service.updateProgress('goal-1', '5.11b')
+      const result = await service.updateProgress('user-1', 'goal-1', '5.11b')
       expect(result).not.toBeNull()
       expect(result!.current_value).toBe('5.11b')
     })
   })
 
   describe('achieveGoal', () => {
-    it('does not throw', async () => {
+    it('只更新本人的目標，並回報是否有更新', async () => {
       const db = stubDb()
+      const prepare = vi.spyOn(db, 'prepare')
       const service = new GoalService(db)
 
-      await expect(service.achieveGoal('goal-1')).resolves.toBeUndefined()
+      await expect(service.achieveGoal('user-1', 'goal-1')).resolves.toEqual(expect.any(Boolean))
+      expect(String(prepare.mock.calls.at(-1)?.[0])).toContain('AND user_id = ?')
     })
   })
 
@@ -398,10 +403,11 @@ describe('draft_goal_change', () => {
     target: '5.12a',
   } as const
   const draft = vi.mocked(createGoalDraft)
-  it('同一次請求的多張草稿依序取得 operation_id，重送時相同', async () => {
-    const run = async () => {
+  it('operation_id 依變更內容產生，重送時呼叫順序改變仍對到同一張', async () => {
+    const progress = { action: 'progress', goal_id: 'goal-9', current_value: '3' } as const
+    const run = async (order: ReadonlyArray<typeof create | typeof progress>) => {
       const ctx = makeCtx({ userId: 'user-1', onDraft: vi.fn() })
-      ctx.draftOperations = { prefix: 'req-abc12345', next: 0 }
+      ctx.draftOperations = { prefix: 'req-abc12345', seen: {} }
       draft.mockResolvedValue({
         id: 'd',
         module: 'goals',
@@ -410,12 +416,18 @@ describe('draft_goal_change', () => {
         approval_token: 'PRIVATE',
         expires_at: '2027-01-01T00:00:00.000Z',
       })
-      await draftGoalChangeTool.execute(create, ctx)
-      await draftGoalChangeTool.execute(create, ctx)
-      return draft.mock.calls.slice(-2).map((c) => c[3])
+      const ids: Record<string, unknown> = {}
+      for (const payload of order) {
+        await draftGoalChangeTool.execute(payload, ctx)
+        ids[payload.action] = draft.mock.calls.at(-1)?.[3]
+      }
+      return ids
     }
-    expect(await run()).toEqual(['req-abc12345:0', 'req-abc12345:1'])
-    expect(await run()).toEqual(['req-abc12345:0', 'req-abc12345:1'])
+    const first = await run([create, progress])
+    const retry = await run([progress, create])
+    expect(retry).toEqual(first)
+    expect(first.progress).toBe('req-abc12345:progress.goal-9:0')
+    expect(String(first.create)).toMatch(/^req-abc12345:create\.[0-9a-f]{8}:0$/)
     draft.mockReset()
   })
   it.each([
@@ -470,5 +482,14 @@ describe('draft_goal_change', () => {
     )
     expect(result).toHaveProperty('error')
     expect(JSON.stringify(result)).not.toContain('PRIVATE')
+  })
+  it('已處理過的操作回覆模型不要說失敗', async () => {
+    const { GoalDraftError } = await import('../../domain/goal-drafts')
+    draft.mockRejectedValueOnce(new GoalDraftError(409, 'Conflict', 'x'))
+    const result = await draftGoalChangeTool.execute(
+      create,
+      makeCtx({ userId: 'user-1', onDraft: vi.fn() })
+    )
+    expect(String((result as { error: string }).error)).toContain('已經處理過')
   })
 })

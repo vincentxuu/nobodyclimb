@@ -122,17 +122,80 @@ it('重新打開已確認的草稿時保留編輯後的目標與復原操作', a
   await act(async () => {
     fireEvent.press(screen.getByText('確認建立'))
   })
-  expect(update).toHaveBeenLastCalledWith(card.id, {
-    status: 'confirmed',
-    confirmedTitle: '挑戰新路線',
-    undoToken: 'undo',
-  })
+  expect(update).toHaveBeenLastCalledWith(
+    card.id,
+    expect.objectContaining({
+      status: 'confirmed',
+      confirmedTitle: '挑戰新路線',
+      undoToken: 'undo',
+    })
+  )
   unmount()
-  render(<GoalDraftCard draft={card} state={update.mock.calls[1][1]} onStateChange={update} />)
+  render(<GoalDraftCard draft={card} state={update.mock.lastCall?.[1]} onStateChange={update} />)
   expect(screen.queryByText('確認建立')).toBeNull()
   expect(screen.getByText(/挑戰新路線/)).toBeTruthy()
   await act(async () => {
     fireEvent.press(screen.getByText('復原'))
   })
   expect(update).toHaveBeenLastCalledWith(card.id, expect.objectContaining({ status: 'undone' }))
+})
+
+it('關閉再打開時保留尚未送出的編輯欄位', () => {
+  const card = draft()
+  const update = jest.fn()
+  const { unmount } = render(<GoalDraftCard draft={card} onStateChange={update} />)
+  fireEvent.changeText(screen.getByLabelText('目標名稱'), '還沒送出的標題')
+  fireEvent.press(screen.getByLabelText('路線'))
+  unmount()
+  render(<GoalDraftCard draft={card} state={update.mock.lastCall?.[1]} onStateChange={update} />)
+  expect(screen.getByLabelText('目標名稱').props.value).toBe('還沒送出的標題')
+  expect(screen.getByLabelText('路線').props.accessibilityState).toEqual(
+    expect.objectContaining({ selected: true })
+  )
+})
+
+it.each([
+  [409, /已在其他地方處理/],
+  [404, /已不存在/],
+])('確認回 %s 時轉為唯讀，不顯示後端訊息', async (status, message) => {
+  mockPost.mockRejectedValue({
+    response: { status, data: { success: false, error: 'Conflict', message: '後端原始訊息' } },
+  })
+  render(<GoalDraftCard draft={draft()} />)
+  fireEvent.press(screen.getByText('確認建立'))
+  expect(await screen.findByText(message)).toBeTruthy()
+  expect(screen.queryByText('後端原始訊息')).toBeNull()
+  expect(screen.queryByText('確認建立')).toBeNull()
+  expect(screen.queryByText('放棄')).toBeNull()
+})
+
+it.each([
+  [409, /無法復原/],
+  [410, /復原期限已過/],
+])('復原回 %s 時清掉票證並停止顯示復原按鈕', async (status, message) => {
+  mockPost.mockResolvedValueOnce(ok).mockRejectedValueOnce({
+    response: { status, data: { success: false, message: '後端原始訊息' } },
+  })
+  render(<GoalDraftCard draft={draft()} />)
+  fireEvent.press(screen.getByText('確認建立'))
+  expect(await screen.findByText('已建立目標')).toBeTruthy()
+  fireEvent.press(screen.getByText('復原'))
+  expect(await screen.findByText(message)).toBeTruthy()
+  expect(screen.queryByText('復原')).toBeNull()
+  expect(screen.queryByText('後端原始訊息')).toBeNull()
+  expect(mockPost).toHaveBeenCalledTimes(2)
+})
+
+it('操作按鈕與目標類型的觸控範圍至少 44pt', () => {
+  render(<GoalDraftCard draft={draft()} />)
+  const chip = screen.getByLabelText('難度')
+  const chipStyle = Object.assign({}, ...[chip.props.style].flat(Infinity).filter(Boolean))
+  const slop = chip.props.hitSlop ?? {}
+  expect(chipStyle.minHeight + (slop.top ?? 0) + (slop.bottom ?? 0)).toBeGreaterThanOrEqual(44)
+})
+
+it('到期時間無法解析時視為已過期', () => {
+  render(<GoalDraftCard draft={{ ...draft(), expires_at: 'not-a-date' }} />)
+  expect(screen.queryByText('確認建立')).toBeNull()
+  expect(screen.getByText(/草稿已過期/)).toBeTruthy()
 })

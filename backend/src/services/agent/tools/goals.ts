@@ -1,5 +1,5 @@
-import { goalDraftSchema, z } from '@nobodyclimb/schemas'
-import { createGoalDraft } from '../../domain/goal-drafts'
+import { type GoalDraft, goalDraftSchema, z } from '@nobodyclimb/schemas'
+import { createGoalDraft, GoalDraftError } from '../../domain/goal-drafts'
 import { GoalService } from '../../domain/goals'
 import type { Tool, ToolContext, ToolResult } from '../types'
 
@@ -102,6 +102,28 @@ export const listGoalsTool: Tool = {
   },
 }
 
+/** FNV-1a 32-bit，只用來把標題縮成穩定的短鍵，不作安全用途 */
+function shortHash(value: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+
+/** 依變更內容產生 operation_id：create 以正規化標題、progress/achieve 以 goal_id 為鍵 */
+export function nextDraftOperationId(ctx: ToolContext, draft: GoalDraft): string | undefined {
+  const ops = ctx.draftOperations
+  if (!ops) return undefined
+  const subject =
+    draft.action === 'create' ? shortHash(draft.title.trim().toLowerCase()) : draft.goal_id
+  const key = `${draft.action}.${subject}`
+  const n = ops.seen[key] ?? 0
+  ops.seen[key] = n + 1
+  return `${ops.prefix}:${key}:${n}`
+}
+
 export const draftGoalChangeTool: Tool = {
   name: 'draft_goal_change',
   tags: ['goals', 'personal'],
@@ -143,14 +165,26 @@ export const draftGoalChangeTool: Tool = {
     const parsed = goalDraftSchema.safeParse(input)
     if (!parsed.success) return { error: '目標變更資料不完整或格式錯誤，請確認後再試。' }
     try {
-      // 同一次送出的第 N 張草稿使用固定 operation_id，重送時取代原草稿而不是多一張
-      const ops = ctx.draftOperations
-      const operationId = ops ? `${ops.prefix}:${ops.next++}` : undefined
+      // 同一次送出的同一個變更使用固定 operation_id，重送時取代原草稿而不是多一張
+      const operationId = nextDraftOperationId(ctx, parsed.data)
       const card = await createGoalDraft(ctx.env.DB, ctx.userId, parsed.data, operationId)
       // 票證僅交由串流事件傳送，不可放進工具結果或追蹤資料。
       await ctx.onDraft(card)
       return { drafted: true }
-    } catch {
+    } catch (error) {
+      // 依原因回覆模型（不含票證），避免把「已確認過」說成「失敗」
+      if (error instanceof GoalDraftError && error.status === 409) {
+        return {
+          error:
+            '這項目標變更在這次對話中已經處理過（已確認或已放棄），不會再產生草稿。請告訴使用者到目標頁查看目前狀態，不要說變更失敗。',
+        }
+      }
+      if (error instanceof GoalDraftError && error.status === 404) {
+        return {
+          error:
+            '找不到本人進行中的這個目標，請先用 list_goals 確認目標 ID，或詢問使用者是哪一個目標。',
+        }
+      }
       return { error: '無法提供草稿，請重新確認目標與連線狀態。' }
     }
   },

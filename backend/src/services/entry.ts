@@ -652,8 +652,11 @@ export class QueryService {
             request.locale
           )
 
-          // 草稿票證屬於本次操作，不能重播只剩文字的回答。
-          if (!sentDraft && !request.no_cache && ctx) {
+          // 草稿票證屬於本次操作，不能重播只剩文字的回答；起草失敗的回答也不快取，避免一小時內重複同樣的錯誤
+          const triedDraft = (reactResult.turnTraces ?? []).some((t) =>
+            t.tools.some((tool) => tool.name === 'draft_goal_change')
+          )
+          if (!sentDraft && !triedDraft && !request.no_cache && ctx) {
             ctx.waitUntil(
               this.env.CACHE.put(cacheKey, JSON.stringify(response), { expirationTtl: 3600 })
             )

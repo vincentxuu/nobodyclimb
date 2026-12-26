@@ -79,23 +79,35 @@ export class GoalService {
     }
   }
 
-  async updateProgress(goalId: string, currentValue: string): Promise<UserGoal | null> {
-    const now = new Date().toISOString()
-    await this.db
-      .prepare('UPDATE user_goals SET current_value = ?, updated_at = ? WHERE id = ?')
-      .bind(currentValue, now, goalId)
-      .run()
-    return this.db.prepare('SELECT * FROM user_goals WHERE id = ?').bind(goalId).first<UserGoal>()
-  }
-
-  async achieveGoal(goalId: string): Promise<void> {
+  // 寫入一律帶 user_id，只能改本人的目標
+  async updateProgress(
+    userId: string,
+    goalId: string,
+    currentValue: string
+  ): Promise<UserGoal | null> {
     const now = new Date().toISOString()
     await this.db
       .prepare(
-        "UPDATE user_goals SET status = 'achieved', achieved_at = ?, updated_at = ? WHERE id = ?"
+        'UPDATE user_goals SET current_value = ?, updated_at = ? WHERE id = ? AND user_id = ?'
       )
-      .bind(now, now, goalId)
+      .bind(currentValue, now, goalId, userId)
       .run()
+    return this.db
+      .prepare('SELECT * FROM user_goals WHERE id = ? AND user_id = ?')
+      .bind(goalId, userId)
+      .first<UserGoal>()
+  }
+
+  /** 標記本人的目標為已達成；回傳是否有更新到資料（不是本人或不存在時為 false） */
+  async achieveGoal(userId: string, goalId: string): Promise<boolean> {
+    const now = new Date().toISOString()
+    const result = await this.db
+      .prepare(
+        "UPDATE user_goals SET status = 'achieved', achieved_at = ?, updated_at = ? WHERE id = ? AND user_id = ?"
+      )
+      .bind(now, now, goalId, userId)
+      .run()
+    return (result.meta?.changes ?? 0) > 0
   }
 
   async checkGoalProgress(userId: string): Promise<GoalProgressSummary> {
@@ -215,15 +227,15 @@ export class GoalService {
         const targetNumeric = gradeToNumeric(goal.target)
         const ascentNumeric = gradeToNumeric(ascent.grade)
         if (targetNumeric > 0 && ascentNumeric >= targetNumeric) {
-          await this.achieveGoal(goal.id)
+          await this.achieveGoal(userId, goal.id)
           achievedGoals.push({ ...goal, status: 'achieved' })
         } else if (ascentNumeric > 0) {
-          const updated = await this.updateProgress(goal.id, ascent.grade)
+          const updated = await this.updateProgress(userId, goal.id, ascent.grade)
           if (updated) updatedGoals.push(updated)
         }
       } else if (goal.goal_type === 'route') {
         if (ascent.route_name.includes(goal.target) || goal.target.includes(ascent.route_name)) {
-          await this.achieveGoal(goal.id)
+          await this.achieveGoal(userId, goal.id)
           achievedGoals.push({ ...goal, status: 'achieved' })
         }
       } else if (goal.goal_type === 'volume') {
@@ -239,10 +251,10 @@ export class GoalService {
           .bind(userId, startOfMonth.toISOString())
           .first<{ cnt: number }>()
         const current = result?.cnt ?? 0
-        const updated = await this.updateProgress(goal.id, String(current))
+        const updated = await this.updateProgress(userId, goal.id, String(current))
         if (updated) {
           if (current >= targetCount) {
-            await this.achieveGoal(goal.id)
+            await this.achieveGoal(userId, goal.id)
             achievedGoals.push({ ...updated, status: 'achieved' })
           } else {
             updatedGoals.push(updated)

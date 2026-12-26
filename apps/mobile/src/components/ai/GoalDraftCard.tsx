@@ -18,9 +18,8 @@ import { Button, Text } from '@/components/ui'
 import {
   confirmGoalDraft,
   discardGoalDraft,
-  getGoalDraftErrorMessage,
+  getGoalDraftErrorOutcome,
   isGoalDraftExpired,
-  isGoalDraftExpiredError,
   undoGoalDraft,
 } from '@/lib/ai/goalDrafts'
 
@@ -32,13 +31,45 @@ type CardStatus =
   | 'undoing'
   | 'discarded'
   | 'undone'
+  // 後端回 409 / 404：已在別處處理、目標已變更或不存在，唯讀終止狀態
+  | 'closed'
+
+type GoalType = Extract<GoalDraft, { action: 'create' }>['goal_type']
+
+/** 使用者編輯中的欄位值；存在父層的每則訊息草稿狀態，modal 關閉再打開不會遺失 */
+export type GoalDraftFields = {
+  goalType: GoalType
+  title: string
+  target: string
+  notes: string
+  targetDate: string
+  currentValue: string
+}
 
 export type GoalDraftState = {
   status: CardStatus
   undoToken?: string
   confirmedTitle?: string
   expired?: boolean
+  /** 終止狀態（closed、復原票證失效）的說明，modal 重開後仍要顯示 */
+  notice?: string
+  fields?: GoalDraftFields
 }
+
+function initialFields(payload: GoalDraft): GoalDraftFields {
+  return {
+    goalType: payload.action === 'create' ? payload.goal_type : 'custom',
+    title: payload.action === 'create' ? payload.title : '',
+    target: payload.action === 'create' ? payload.target : '',
+    notes: payload.action === 'create' ? (payload.notes ?? '') : '',
+    targetDate: payload.action === 'create' ? (payload.target_date ?? '') : '',
+    currentValue: payload.action === 'progress' ? payload.current_value : '',
+  }
+}
+
+// 觸控目標至少 44pt：chip 外觀高度 40，hitSlop 上下各補 4
+const CHIP_MIN_HEIGHT = SPACING[10]
+const CHIP_HIT_SLOP = { top: SPACING.xs, bottom: SPACING.xs, left: 0, right: 0 }
 
 const ACTION_LABELS: Record<GoalDraft['action'], string> = {
   create: '新增目標',
@@ -98,29 +129,28 @@ export function GoalDraftCard({
   const action = payload.action
 
   const [localState, setLocalState] = useState<GoalDraftState>({ status: 'pending' })
-  const { status, undoToken, confirmedTitle, expired } = state ?? localState
+  const current = state ?? localState
+  const { status, undoToken, confirmedTitle, expired, notice } = current
+  const fields = current.fields ?? initialFields(payload)
+  const { goalType, title, target, notes, targetDate, currentValue } = fields
+  // 狀態切換一律帶著已編輯的欄位；本地與父層同步更新（父層未回灌 state 時仍可運作）
   const transition = (next: GoalDraftState) => {
-    if (onStateChange) onStateChange(draft.id, next)
-    else setLocalState(next)
+    const merged: GoalDraftState = { fields, ...next }
+    setLocalState(merged)
+    onStateChange?.(draft.id, merged)
   }
+  const updateFields = (patch: Partial<GoalDraftFields>) => {
+    transition({ ...current, fields: { ...fields, ...patch } })
+  }
+  const setGoalType = (value: GoalType) => updateFields({ goalType: value })
+  const setTitle = (value: string) => updateFields({ title: value })
+  const setTarget = (value: string) => updateFields({ target: value })
+  const setNotes = (value: string) => updateFields({ notes: value })
+  const setTargetDate = (value: string) => updateFields({ targetDate: value })
+  const setCurrentValue = (value: string) => updateFields({ currentValue: value })
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [timeExpired, setTimeExpired] = useState(() => isGoalDraftExpired(draft))
   const busyRef = useRef(false)
-
-  // create 欄位
-  const [goalType, setGoalType] = useState<Extract<GoalDraft, { action: 'create' }>['goal_type']>(
-    action === 'create' ? payload.goal_type : 'custom'
-  )
-  const [title, setTitle] = useState(action === 'create' ? payload.title : '')
-  const [target, setTarget] = useState(action === 'create' ? payload.target : '')
-  const [notes, setNotes] = useState(action === 'create' ? (payload.notes ?? '') : '')
-  const [targetDate, setTargetDate] = useState(
-    action === 'create' ? (payload.target_date ?? '') : ''
-  )
-  // progress 欄位
-  const [currentValue, setCurrentValue] = useState(
-    action === 'progress' ? payload.current_value : ''
-  )
 
   const isPending = status === 'pending'
   const isExpired = expired || timeExpired
@@ -198,11 +228,21 @@ export function GoalDraftCard({
         confirmedTitle: title.trim(),
       })
     } catch (error) {
-      transition({ status: 'pending', expired: isGoalDraftExpiredError(error) })
-      setErrorMessage(getGoalDraftErrorMessage(error))
+      handleDraftError(error, 'confirm')
     } finally {
       busyRef.current = false
     }
+  }
+
+  // confirm / discard 失敗：410 → 過期唯讀；409 / 404 → 終止狀態；其餘停在可編輯狀態供重試
+  function handleDraftError(error: unknown, kind: 'confirm' | 'discard') {
+    const outcome = getGoalDraftErrorOutcome(error, kind)
+    if (outcome.kind === 'closed') {
+      transition({ status: 'closed', notice: outcome.message })
+      return
+    }
+    transition({ status: 'pending', expired: outcome.kind === 'expired' })
+    setErrorMessage(outcome.kind === 'expired' ? null : outcome.message)
   }
 
   async function handleDiscard() {
@@ -214,8 +254,7 @@ export function GoalDraftCard({
       await discardGoalDraft(draft.id, draft.approval_token)
       transition({ status: 'discarded' })
     } catch (error) {
-      transition({ status: 'pending', expired: isGoalDraftExpiredError(error) })
-      setErrorMessage(getGoalDraftErrorMessage(error))
+      handleDraftError(error, 'discard')
     } finally {
       busyRef.current = false
     }
@@ -225,17 +264,19 @@ export function GoalDraftCard({
     if (busyRef.current || !undoToken) return
     busyRef.current = true
     setErrorMessage(null)
-    transition({ status: 'undoing', confirmedTitle })
+    transition({ status: 'undoing', confirmedTitle, undoToken })
     try {
       await undoGoalDraft(draft.id, undoToken)
       transition({ status: 'undone', confirmedTitle })
     } catch (error) {
-      transition({
-        status: 'confirmed',
-        confirmedTitle,
-        undoToken: isGoalDraftExpiredError(error) ? undefined : undoToken,
-      })
-      setErrorMessage(getGoalDraftErrorMessage(error))
+      const outcome = getGoalDraftErrorOutcome(error, 'undo')
+      if (outcome.kind === 'retry') {
+        transition({ status: 'confirmed', confirmedTitle, undoToken })
+        setErrorMessage(outcome.message)
+      } else {
+        // 409 / 410 / 404：復原票證已失效，清掉票證並停在已確認的終止狀態，按鈕不再出現
+        transition({ status: 'confirmed', confirmedTitle, notice: outcome.message })
+      }
     } finally {
       busyRef.current = false
     }
@@ -312,6 +353,7 @@ export function GoalDraftCard({
                     return (
                       <Pressable
                         key={option.value}
+                        hitSlop={CHIP_HIT_SLOP}
                         accessibilityRole="button"
                         disabled={!isEditable}
                         onPress={() => setGoalType(option.value)}
@@ -380,7 +422,7 @@ export function GoalDraftCard({
             <View style={styles.actions}>
               <Button
                 variant="secondary"
-                size="sm"
+                size="lg"
                 style={styles.actionButton}
                 disabled={isBusy}
                 loading={status === 'discarding'}
@@ -390,7 +432,7 @@ export function GoalDraftCard({
               </Button>
               <Button
                 variant="primary"
-                size="sm"
+                size="lg"
                 style={styles.actionButton}
                 disabled={isBusy}
                 loading={status === 'confirming'}
@@ -406,28 +448,34 @@ export function GoalDraftCard({
           <Text variant="small" fontWeight="600" style={{ color: theme.text }}>
             {DONE_LABELS[action]}
           </Text>
-          {errorMessage && (
+          {(notice || errorMessage) && (
             <Text variant="small" fontWeight="600" style={{ color: theme.text }}>
-              {errorMessage}
+              {notice ?? errorMessage}
             </Text>
           )}
-          <View style={styles.actions}>
-            <Button
-              variant="secondary"
-              size="sm"
-              style={styles.actionButton}
-              disabled={isBusy || !undoToken}
-              loading={status === 'undoing'}
-              leftIcon={Undo2}
-              onPress={handleUndo}
-            >
-              復原
-            </Button>
-          </View>
+          {undoToken && (
+            <View style={styles.actions}>
+              <Button
+                variant="secondary"
+                size="lg"
+                style={styles.actionButton}
+                disabled={isBusy}
+                loading={status === 'undoing'}
+                leftIcon={Undo2}
+                onPress={handleUndo}
+              >
+                復原
+              </Button>
+            </View>
+          )}
         </>
       ) : (
         <Text variant="small" fontWeight="600" style={{ color: theme.muted }}>
-          {status === 'discarded' ? '已放棄這張草稿' : '已復原這次變更'}
+          {status === 'closed'
+            ? notice
+            : status === 'discarded'
+              ? '已放棄這張草稿'
+              : '已復原這次變更'}
         </Text>
       )}
     </View>
@@ -466,6 +514,8 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   chip: {
+    minHeight: CHIP_MIN_HEIGHT,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: BORDER_RADIUS.full,
     paddingHorizontal: SPACING.sm,
