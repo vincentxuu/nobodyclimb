@@ -3,8 +3,11 @@
  *
  * 訊息列表的狀態仍由呼叫端（ChatWidget）持有，這裡只負責一次問答的生命週期。
  */
+import type { GoalDraftCard } from '@nobodyclimb/schemas'
+import { generateShortId } from '@nobodyclimb/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AIAskRequest, type AIAskResult, askAI } from '../ai/ask'
+import { upsertGoalDraft } from '../ai/goalDrafts'
 import { type ToolProgressItem, upsertToolProgress } from '../ai/toolProgress'
 
 // token 逐字到達時不逐一 setState，固定間隔吐一次，避免整個訊息列表高頻重繪
@@ -13,12 +16,13 @@ const FLUSH_INTERVAL_MS = 50
 export interface AIAskLiveState {
   text: string
   tools: ToolProgressItem[]
+  drafts: GoalDraftCard[]
 }
 
 export type AIAskOutcome =
   | { status: 'done'; result: AIAskResult }
-  | { status: 'stopped'; partialText: string }
-  | { status: 'error'; error: unknown; partialText: string }
+  | { status: 'stopped'; partialText: string; drafts: GoalDraftCard[] }
+  | { status: 'error'; error: unknown; partialText: string; drafts: GoalDraftCard[] }
 
 export function useAIAskStream() {
   const [isStreaming, setIsStreaming] = useState(false)
@@ -42,6 +46,7 @@ export function useAIAskStream() {
 
       let text = ''
       let tools: ToolProgressItem[] = []
+      let drafts: GoalDraftCard[] = []
       let flushTimer: ReturnType<typeof setTimeout> | null = null
 
       const flush = () => {
@@ -49,13 +54,19 @@ export function useAIAskStream() {
           clearTimeout(flushTimer)
           flushTimer = null
         }
-        if (!controller.signal.aborted) onUpdate({ text, tools })
+        if (!controller.signal.aborted) onUpdate({ text, tools, drafts })
+      }
+
+      // 每次使用者送出產生一次；串流與 fallback 一次性請求沿用同一個 id
+      const submission: AIAskRequest = {
+        ...request,
+        client_request_id: request.client_request_id ?? generateShortId(24),
       }
 
       setIsStreaming(true)
       try {
         const result = await askAI(
-          request,
+          submission,
           {
             onToken: (token) => {
               text += token
@@ -69,13 +80,17 @@ export function useAIAskStream() {
               tools = upsertToolProgress(tools, event)
               flush()
             },
+            onDraft: (draft) => {
+              drafts = upsertGoalDraft(drafts, draft)
+              flush()
+            },
           },
           controller.signal
         )
         return { status: 'done', result }
       } catch (error) {
-        if (controller.signal.aborted) return { status: 'stopped', partialText: text }
-        return { status: 'error', error, partialText: text }
+        if (controller.signal.aborted) return { status: 'stopped', partialText: text, drafts }
+        return { status: 'error', error, partialText: text, drafts }
       } finally {
         if (flushTimer) clearTimeout(flushTimer)
         if (controllerRef.current === controller) {

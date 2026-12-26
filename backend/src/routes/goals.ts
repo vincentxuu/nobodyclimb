@@ -3,8 +3,12 @@ import { describeRoute } from 'hono-openapi'
 import { authMiddleware } from '../middleware/auth'
 import { GoalService } from '../services/domain/goals'
 import type { Env } from '../types'
+import { goalDraftRoutes } from './goal-drafts'
 
 export const goalsRoutes = new Hono<{ Bindings: Env }>()
+
+// 目標草稿的確認、捨棄、復原由目標模組負責（PRD §5.1，不走通用 AI 草稿端點）
+goalsRoutes.route('/drafts', goalDraftRoutes)
 
 goalsRoutes.get(
   '/',
@@ -99,13 +103,19 @@ goalsRoutes.post(
     responses: {
       200: { description: '成功標記達成' },
       401: { description: '未授權' },
+      404: { description: '找不到本人的目標' },
     },
   }),
   authMiddleware,
   async (c) => {
     const goalId = c.req.param('id')
+    const userId = c.get('userId')
     const service = new GoalService(c.env.DB)
-    await service.achieveGoal(goalId)
+    // 只能標記本人的目標（先前未檢查擁有者，任何登入者都能改別人的目標）
+    const updated = await service.achieveGoal(userId, goalId)
+    if (!updated) {
+      return c.json({ success: false, error: 'Not Found', message: 'Goal not found' }, 404)
+    }
     return c.json({ success: true, message: 'Goal achieved' })
   }
 )

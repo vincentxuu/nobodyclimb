@@ -1,4 +1,7 @@
+import type { GoalDraft, GoalDraftCard, GoalDraftConfirmation } from '@nobodyclimb/schemas'
+import { goalDraftCardSchema } from '@nobodyclimb/schemas'
 import type { AISource, AiLocale, AiQuota, PaginationInfo } from '@nobodyclimb/types'
+import { generateShortId } from '@nobodyclimb/utils'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from './client'
 
@@ -25,11 +28,14 @@ export interface AIAskRequest {
   locale?: AiLocale
   /** 帶了就由後端寫入 user / assistant 訊息並更新 session 標題（前端不可再呼叫 saveMessage） */
   session_id?: string
+  /** 每次送出產生；同一次送出重試時沿用，後端據此避免同一操作產生多張草稿 */
+  client_request_id?: string
   /** 搭配 session_id：不新增 user 訊息，以新回答取代該 session 最後一則 assistant 訊息 */
   regenerate?: boolean
 }
 
 export interface AIAskResponse {
+  drafts?: GoalDraftCard[]
   answer: string
   sources: AISource[]
   query_id: string
@@ -216,7 +222,9 @@ export async function askAIStream(
   signal?: AbortSignal,
   onProgress?: (_event: AIStreamProgressEvent) => void,
   // 後端作廢先前推送的 token（agent 該輪改為呼叫工具、或 LLM 呼叫重試）：呼叫端要清空已累積的文字
-  onReset?: () => void
+  onReset?: () => void,
+  // 後端推送目標變更草稿卡（同一回答可能有多張）；票證只在使用者端與 API 間傳遞，不記錄、不進聊天歷史
+  onDraft?: (_draft: GoalDraftCard) => void
 ): Promise<void> {
   const { API_BASE_URL } = await import('../constants')
   const { getAccessToken } = await import('@nobodyclimb/api-client/web')
@@ -230,7 +238,10 @@ export async function askAIStream(
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify(request),
+      body: JSON.stringify({
+        ...request,
+        client_request_id: request.client_request_id ?? generateShortId(24),
+      }),
       signal,
     })
   } catch (err) {
@@ -280,7 +291,7 @@ export async function askAIStream(
             output?: string
             is_error?: boolean
             duration_ms?: number
-          } & Partial<AIStreamDoneEvent> & { code?: string }
+          } & Partial<AIStreamDoneEvent> & { code?: string; draft?: unknown }
           if (event.type === 'token' && event.token !== undefined) {
             onToken(event.token)
           } else if (event.type === 'done') {
@@ -299,6 +310,10 @@ export async function askAIStream(
             })
           } else if (event.type === 'token_reset') {
             onReset?.()
+          } else if (event.type === 'draft' && onDraft) {
+            // 草稿卡以 Zod schema 驗證，壞資料靜默略過；票證不 log
+            const parsed = goalDraftCardSchema.safeParse(event.draft)
+            if (parsed.success) onDraft(parsed.data)
           } else if (event.type === 'error') {
             settled = true
             onError({ code: normalizeAIErrorCode(event.code) })
@@ -321,10 +336,16 @@ export async function askAI(request: AIAskRequest, signal?: AbortSignal): Promis
   // AI 推理包含 embedding + 向量搜尋 + 多次 LLM，最多需要 60 秒
   const response = await apiClient.post<{ success: boolean; data: AIAskResponse }>(
     '/ai/ask',
-    request,
+    { ...request, client_request_id: request.client_request_id ?? generateShortId(24) },
     { timeout: 60000, signal }
   )
-  return response.data.data
+  const data = response.data.data
+  if (!Array.isArray(data.drafts)) return { ...data, drafts: undefined }
+  const drafts = data.drafts.flatMap((item) => {
+    const parsed = goalDraftCardSchema.safeParse(item)
+    return parsed.success ? [parsed.data] : []
+  })
+  return { ...data, drafts }
 }
 
 export async function searchAI(request: AISearchRequest): Promise<AISearchResponse> {
@@ -556,6 +577,46 @@ export async function achieveGoal(goalId: string): Promise<void> {
 
 export async function deleteGoal(goalId: string): Promise<void> {
   await apiClient.delete(`/ai/goals/${goalId}`)
+}
+
+// =============================================
+// Goal Draft API 函式（目標變更草稿卡）
+// 票證（approval_token / undo_token）只在使用者端與 API 間傳遞，不 log、不寫入聊天歷史
+// =============================================
+
+export interface ConfirmGoalDraftRequest {
+  approval_token: string
+  payload: GoalDraft
+}
+
+/** 確認草稿（套用目標變更），成功回 goal_id 與 undo_token */
+export async function confirmGoalDraft(
+  draftId: string,
+  request: ConfirmGoalDraftRequest
+): Promise<GoalDraftConfirmation> {
+  const response = await apiClient.post<{ success: boolean; data: GoalDraftConfirmation }>(
+    `/goals/drafts/${encodeURIComponent(draftId)}/confirm`,
+    request
+  )
+  return response.data.data
+}
+
+export async function discardGoalDraft(draftId: string, approvalToken: string): Promise<void> {
+  await apiClient.post(`/goals/drafts/${encodeURIComponent(draftId)}/discard`, {
+    approval_token: approvalToken,
+  })
+}
+
+export async function undoGoalDraft(draftId: string, undoToken: string): Promise<void> {
+  await apiClient.post(`/goals/drafts/${encodeURIComponent(draftId)}/undo`, {
+    undo_token: undoToken,
+  })
+}
+
+// 草稿操作失敗時取 HTTP 狀態碼，由呼叫端對應成在地化文案（後端 message 不直接顯示給使用者）
+export function getApiErrorStatus(error: unknown): number | null {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status
+  return typeof status === 'number' ? status : null
 }
 
 // =============================================

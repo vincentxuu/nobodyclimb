@@ -5,11 +5,14 @@
  * React Native 內建 fetch 讀不到 response body stream，串流改用 `expo/fetch`
  * （支援 `response.body.getReader()` 與 AbortSignal）。
  */
+import type { GoalDraftCard } from '@nobodyclimb/schemas'
 import type { AiQuota, ApiResponse } from '@nobodyclimb/types'
+import { generateShortId } from '@nobodyclimb/utils'
 import { apiClient } from '@/lib/api'
 import { tokenStorage } from '@/lib/tokenStorage'
 import { AIChatError, createErrorFromResponse } from './errors'
 import { loadExpoFetch } from './expoFetch'
+import { parseGoalDrafts, upsertGoalDraft } from './goalDrafts'
 import {
   type AIStreamDoneEvent,
   type AIStreamProgressEvent,
@@ -30,6 +33,8 @@ export interface AIAskRequest {
   no_cache?: boolean
   /** 帶了就由後端寫入 user / assistant 訊息，前端不可再另外儲存 */
   session_id?: string
+  /** 每次送出產生；同一次送出重試時沿用，後端據此避免同一操作產生多張草稿 */
+  client_request_id?: string
   /** 搭配 session_id：以新回答取代最後一則 assistant 訊息，不新增 user 訊息 */
   regenerate?: boolean
 }
@@ -43,6 +48,8 @@ export interface AIAskResult {
   quotaRemaining?: number
   /** 一次性請求回完整配額 */
   quota?: AiQuota
+  /** 本輪產生的目標變更草稿（同一回答可能有多張） */
+  drafts: GoalDraftCard[]
 }
 
 export interface AIAskStreamHandlers {
@@ -50,6 +57,8 @@ export interface AIAskStreamHandlers {
   /** 已推送的文字作廢，需清空畫面上累積的內容 */
   onTokenReset: () => void
   onProgress: (event: AIStreamProgressEvent) => void
+  /** 收到目標變更草稿卡片（選用，舊呼叫端不需實作） */
+  onDraft?: (draft: GoalDraftCard) => void
 }
 
 interface AIAskResponse {
@@ -58,6 +67,8 @@ interface AIAskResponse {
   query_id?: string
   suggested_questions?: string[]
   quota?: AiQuota
+  /** 一次性請求目前不回草稿，僅作防禦性解析 */
+  drafts?: unknown
 }
 
 /**
@@ -71,7 +82,11 @@ export class AIStreamUnavailableError extends Error {
   }
 }
 
-function toResult(event: AIStreamDoneEvent, streamedText: string): AIAskResult {
+function toResult(
+  event: AIStreamDoneEvent,
+  streamedText: string,
+  drafts: GoalDraftCard[]
+): AIAskResult {
   return {
     // done.answer 是後處理過的最終版，覆蓋串流累積的文字
     answer: event.answer ?? streamedText,
@@ -79,6 +94,7 @@ function toResult(event: AIStreamDoneEvent, streamedText: string): AIAskResult {
     queryId: event.query_id,
     suggestedQuestions: event.suggested_questions,
     quotaRemaining: event.quota_remaining,
+    drafts,
   }
 }
 
@@ -110,7 +126,10 @@ export async function askAIStream(
       Accept: 'text/event-stream',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify(request),
+    body: JSON.stringify({
+      ...request,
+      client_request_id: request.client_request_id ?? generateShortId(24),
+    }),
     signal,
   }).catch((error: unknown) => {
     if (signal.aborted) throw error
@@ -135,6 +154,7 @@ export async function askAIStream(
   const parser = createSSEParser()
   let streamedText = ''
   let doneEvent: AIStreamDoneEvent | null = null
+  let drafts: GoalDraftCard[] = []
 
   try {
     while (!doneEvent) {
@@ -149,6 +169,9 @@ export async function askAIStream(
           handlers.onTokenReset()
         } else if (event.type === 'progress') {
           handlers.onProgress(event)
+        } else if (event.type === 'draft') {
+          drafts = upsertGoalDraft(drafts, event.draft)
+          handlers.onDraft?.(event.draft)
         } else if (event.type === 'error') {
           throw new AIChatError(event.code, { serverMessage: event.message })
         } else {
@@ -167,16 +190,18 @@ export async function askAIStream(
 
   // 沒收到 done 就結束：連線中途被切斷
   if (!doneEvent) throw new AIChatError('interrupted')
-  return toResult(doneEvent, streamedText)
+  return toResult(doneEvent, streamedText, drafts)
 }
 
 /** 一次性問答（串流不可用時的 fallback） */
 export async function askAIOnce(request: AIAskRequest, signal: AbortSignal): Promise<AIAskResult> {
   try {
-    const response = await apiClient.post<ApiResponse<AIAskResponse>>('/ai/ask', request, {
-      timeout: 60000,
-      signal,
-    })
+    const response = await apiClient.post<ApiResponse<AIAskResponse>>(
+      '/ai/ask',
+      // 呼叫端（askAI / useAIAskStream）應已帶入本次送出的 id；這裡只是保底
+      { ...request, client_request_id: request.client_request_id ?? generateShortId(24) },
+      { timeout: 60000, signal }
+    )
     const data = response.data.data
     if (!response.data.success || !data) {
       throw createErrorFromResponse(response.status, response.data)
@@ -187,6 +212,7 @@ export async function askAIOnce(request: AIAskRequest, signal: AbortSignal): Pro
       queryId: data.query_id,
       suggestedQuestions: data.suggested_questions ?? [],
       quota: data.quota,
+      drafts: parseGoalDrafts(data.drafts),
     }
   } catch (error) {
     if (error instanceof AIChatError) throw error
@@ -209,12 +235,18 @@ export async function askAI(
   handlers: AIAskStreamHandlers,
   signal: AbortSignal
 ): Promise<AIAskResult> {
+  // 同一次送出只產生一個 client_request_id，串流與 fallback 一次性請求共用，
+  // 後端據此避免同一操作產生多張草稿
+  const submission: AIAskRequest = {
+    ...request,
+    client_request_id: request.client_request_id ?? generateShortId(24),
+  }
   try {
-    return await askAIStream(request, handlers, signal)
+    return await askAIStream(submission, handlers, signal)
   } catch (error) {
     if (signal.aborted) throw error
-    if (error instanceof AIStreamUnavailableError) return askAIOnce(request, signal)
-    if (error instanceof AIChatError && error.status === 401) return askAIOnce(request, signal)
+    if (error instanceof AIStreamUnavailableError) return askAIOnce(submission, signal)
+    if (error instanceof AIChatError && error.status === 401) return askAIOnce(submission, signal)
     throw error
   }
 }

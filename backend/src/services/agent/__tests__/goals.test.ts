@@ -1,14 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../../../types'
+import { createGoalDraft } from '../../domain/goal-drafts'
 import type { UserGoal } from '../../domain/goals'
 import { GoalService } from '../../domain/goals'
 import type { AgentCache } from '../cache'
-import { goalsTool } from '../tools/goals'
+import { draftGoalChangeTool, listGoalsTool } from '../tools/goals'
 import { DefaultTokenTracker } from '../tracker'
 import type { ToolContext } from '../types'
 
 // ---------------------------------------------------------------------------
-// Helpers
+// 測試草稿工具時隔離資料庫與票證簽發
+vi.mock('../../domain/goal-drafts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../domain/goal-drafts')>()),
+  createGoalDraft: vi.fn(),
+}))
 // ---------------------------------------------------------------------------
 
 const MODELS = {
@@ -148,18 +153,20 @@ describe('GoalService', () => {
       const db = stubDb(makePrepareChain({ firstResult: updated }))
       const service = new GoalService(db)
 
-      const result = await service.updateProgress('goal-1', '5.11b')
+      const result = await service.updateProgress('user-1', 'goal-1', '5.11b')
       expect(result).not.toBeNull()
       expect(result!.current_value).toBe('5.11b')
     })
   })
 
   describe('achieveGoal', () => {
-    it('does not throw', async () => {
+    it('只更新本人的目標，並回報是否有更新', async () => {
       const db = stubDb()
+      const prepare = vi.spyOn(db, 'prepare')
       const service = new GoalService(db)
 
-      await expect(service.achieveGoal('goal-1')).resolves.toBeUndefined()
+      await expect(service.achieveGoal('user-1', 'goal-1')).resolves.toEqual(expect.any(Boolean))
+      expect(String(prepare.mock.calls.at(-1)?.[0])).toContain('AND user_id = ?')
     })
   })
 
@@ -285,26 +292,26 @@ describe('GoalService', () => {
 })
 
 // ---------------------------------------------------------------------------
-// goalsTool (manage_goals)
+// listGoalsTool (list_goals)
 // ---------------------------------------------------------------------------
 
-describe('goalsTool (manage_goals)', () => {
+describe('listGoalsTool (list_goals)', () => {
   describe('prompt', () => {
     it('shows login required when not authenticated', () => {
       const ctx = makeCtx({ userId: null })
-      expect(goalsTool.prompt(ctx)).toContain('未登入')
+      expect(listGoalsTool.prompt(ctx)).toContain('未登入')
     })
 
     it('shows full description when authenticated', () => {
       const ctx = makeCtx({ userId: 'user-1' })
-      expect(goalsTool.prompt(ctx)).toContain('攀岩目標')
+      expect(listGoalsTool.prompt(ctx)).toContain('攀岩目標')
     })
   })
 
   describe('execute', () => {
     it('returns error when not authenticated', async () => {
       const ctx = makeCtx({ userId: null })
-      const result = await goalsTool.execute({ action: 'list' }, ctx)
+      const result = await listGoalsTool.execute({ action: 'list' }, ctx)
       expect(result).toEqual({ error: '用戶未登入，無法管理目標' })
     })
 
@@ -313,7 +320,7 @@ describe('goalsTool (manage_goals)', () => {
       const db = stubDb(makePrepareChain({ allResults: goals }))
       const ctx = makeCtx({ userId: 'user-1', env: stubEnv(db) })
 
-      const result = (await goalsTool.execute({ action: 'list' }, ctx)) as {
+      const result = (await listGoalsTool.execute({ action: 'list' }, ctx)) as {
         goals: UserGoal[]
         count: number
       }
@@ -321,87 +328,62 @@ describe('goalsTool (manage_goals)', () => {
       expect(result.goals[0].title).toBe('挑戰 5.12a')
     })
 
-    it('action: create returns error when missing fields', async () => {
-      const ctx = makeCtx({ userId: 'user-1' })
-      const result = await goalsTool.execute({ action: 'create' }, ctx)
-      expect(result).toEqual({ error: '建立目標需要 goal_type、title 和 target' })
+    it('僅查詢進度摘要', async () => {
+      const result = await listGoalsTool.execute(
+        { action: 'progress' },
+        makeCtx({ userId: 'user-1' })
+      )
+      expect(result).toMatchObject({ activeGoals: [], recentlyAchieved: [] })
     })
-
-    it('action: create returns created goal', async () => {
-      const db = stubDb()
-      const ctx = makeCtx({ userId: 'user-1', env: stubEnv(db) })
-
-      const result = (await goalsTool.execute(
-        { action: 'create', goal_type: 'grade', title: '挑戰 5.12', target: '5.12a' },
-        ctx
-      )) as { created: UserGoal }
-
-      expect(result.created).toBeDefined()
-      expect(result.created.title).toBe('挑戰 5.12')
-      expect(result.created.status).toBe('active')
-    })
-
-    it('action: achieve returns error when missing goal_id', async () => {
-      const ctx = makeCtx({ userId: 'user-1' })
-      const result = await goalsTool.execute({ action: 'achieve' }, ctx)
-      expect(result).toEqual({ error: '標記達成需要 goal_id' })
-    })
-
-    it('action: achieve returns success', async () => {
-      const db = stubDb()
-      const ctx = makeCtx({ userId: 'user-1', env: stubEnv(db) })
-
-      const result = (await goalsTool.execute({ action: 'achieve', goal_id: 'goal-1' }, ctx)) as {
-        achieved: boolean
-        goal_id: string
-      }
-
-      expect(result.achieved).toBe(true)
-      expect(result.goal_id).toBe('goal-1')
+    it.each(['create', 'achieve'])('拒絕由唯讀工具執行 %s', async (action) => {
+      const result = await listGoalsTool.execute({ action }, makeCtx({ userId: 'user-1' }))
+      expect(result).toHaveProperty('error')
     })
   })
 
   describe('formatResult', () => {
     it('formats error', () => {
-      const result = goalsTool.formatResult({ error: '用戶未登入' })
+      const result = listGoalsTool.formatResult({ error: '用戶未登入' })
       expect(result.content).toBe('用戶未登入')
     })
 
-    it('formats created goal', () => {
-      const result = goalsTool.formatResult({
-        created: { title: '挑戰 5.12', target: '5.12a', goal_type: 'grade' },
-      })
-      expect(result.content).toContain('挑戰 5.12')
-      expect(result.content).toContain('5.12a')
-    })
-
-    it('formats achieved', () => {
-      const result = goalsTool.formatResult({ achieved: true, goal_id: 'goal-1' })
-      expect(result.content).toContain('達成')
-    })
-
     it('formats empty goal list', () => {
-      const result = goalsTool.formatResult({ goals: [], count: 0 })
+      const result = listGoalsTool.formatResult({ goals: [], count: 0 })
       expect(result.content).toContain('沒有進行中的目標')
     })
 
     it('formats goal list with items', () => {
-      const result = goalsTool.formatResult({
+      const result = listGoalsTool.formatResult({
         goals: [
-          { title: '挑戰 5.12', target: '5.12a', goal_type: 'grade', current_value: '5.11c' },
-          { title: '完攀飛簷', target: '飛簷', goal_type: 'route', current_value: null },
+          {
+            id: 'goal-1',
+            title: '挑戰 5.12',
+            target: '5.12a',
+            goal_type: 'grade',
+            current_value: '5.11c',
+          },
+          {
+            id: 'goal-2',
+            title: '完攀飛簷',
+            target: '飛簷',
+            goal_type: 'route',
+            current_value: null,
+          },
         ],
         count: 2,
       })
       expect(result.content).toContain('2 個')
+      expect(result.content).toContain('goal_id=goal-1')
       expect(result.content).toContain('挑戰 5.12')
       expect(result.content).toContain('5.11c')
       expect(result.content).toContain('完攀飛簷')
     })
 
     it('formats progress summary with suggestions', () => {
-      const result = goalsTool.formatResult({
-        activeGoals: [{ title: '挑戰 5.12', target: '5.12a', progressNote: '差 2 個子級' }],
+      const result = listGoalsTool.formatResult({
+        activeGoals: [
+          { id: 'goal-1', title: '挑戰 5.12', target: '5.12a', progressNote: '差 2 個子級' },
+        ],
         recentlyAchieved: [{ title: '完攀飛簷' }],
         suggestions: ['你離 5.12a 只差 2 個子級了！'],
       })
@@ -410,5 +392,104 @@ describe('goalsTool (manage_goals)', () => {
       expect(result.content).toContain('完攀飛簷')
       expect(result.content).toContain('只差 2 個子級')
     })
+  })
+})
+
+describe('draft_goal_change', () => {
+  const create = {
+    action: 'create',
+    goal_type: 'grade',
+    title: '挑戰 5.12',
+    target: '5.12a',
+  } as const
+  const draft = vi.mocked(createGoalDraft)
+  it('operation_id 依變更內容產生，重送時呼叫順序改變仍對到同一張', async () => {
+    const progress = { action: 'progress', goal_id: 'goal-9', current_value: '3' } as const
+    const run = async (order: ReadonlyArray<typeof create | typeof progress>) => {
+      const ctx = makeCtx({ userId: 'user-1', onDraft: vi.fn() })
+      ctx.draftOperations = { prefix: 'req-abc12345', seen: {} }
+      draft.mockResolvedValue({
+        id: 'd',
+        module: 'goals',
+        operation_id: 'x',
+        payload: create,
+        approval_token: 'PRIVATE',
+        expires_at: '2027-01-01T00:00:00.000Z',
+      })
+      const ids: Record<string, unknown> = {}
+      for (const payload of order) {
+        await draftGoalChangeTool.execute(payload, ctx)
+        ids[payload.action] = draft.mock.calls.at(-1)?.[3]
+      }
+      return ids
+    }
+    const first = await run([create, progress])
+    const retry = await run([progress, create])
+    expect(retry).toEqual(first)
+    expect(first.progress).toBe('req-abc12345:progress.goal-9:0')
+    expect(String(first.create)).toMatch(/^req-abc12345:create\.[0-9a-f]{8}:0$/)
+    draft.mockReset()
+  })
+  it.each([
+    create,
+    { action: 'progress', goal_id: 'goal-1', current_value: '5.11a' } as const,
+    { action: 'achieve', goal_id: 'goal-1' } as const,
+  ])('只送出 $action 草稿，模型與追蹤看不到票證', async (payload) => {
+    const onDraft = vi.fn()
+    const ctx = makeCtx({ userId: 'user-1', onDraft })
+    const card = {
+      id: 'draft-1',
+      module: 'goals' as const,
+      operation_id: 'draft-1',
+      payload,
+      approval_token: 'PRIVATE',
+      expires_at: '2027-01-01T00:00:00.000Z',
+    }
+    draft.mockResolvedValueOnce(card)
+    const prepare = vi.spyOn(ctx.env.DB, 'prepare')
+    const raw = await draftGoalChangeTool.execute(payload, ctx)
+    expect(prepare).not.toHaveBeenCalled()
+    expect(draft).toHaveBeenLastCalledWith(ctx.env.DB, 'user-1', payload, undefined)
+    expect(onDraft).toHaveBeenCalledWith(card)
+    expect(raw).toEqual({ drafted: true })
+    const result = draftGoalChangeTool.formatResult(raw)
+    expect(result.content).toContain('尚未變更')
+    expect(JSON.stringify(result)).not.toContain('PRIVATE')
+  })
+  it.each([
+    [create, null, vi.fn()],
+    [create, 'user-1', undefined],
+    [{ action: 'create' }, 'user-1', vi.fn()],
+    [{ action: 'achieve' }, 'user-1', vi.fn()],
+    [{ action: 'progress', goal_id: 'goal-1' }, 'user-1', vi.fn()],
+    [{ ...create, user_id: 'other' }, 'user-1', vi.fn()],
+  ] as const)('拒絕不完整、越權或無法交付的草稿 %j', async (payload, userId, onDraft) => {
+    draft.mockClear()
+    const result = await draftGoalChangeTool.execute(payload, makeCtx({ userId, onDraft }))
+    expect(result).toHaveProperty('error')
+    expect(draft).not.toHaveBeenCalled()
+  })
+  it('串流錯誤不可洩漏票證', async () => {
+    draft.mockResolvedValueOnce({
+      id: 'draft-1',
+      payload: create,
+      approval_token: 'PRIVATE',
+      expires_at: '2027-01-01T00:00:00.000Z',
+    })
+    const result = await draftGoalChangeTool.execute(
+      create,
+      makeCtx({ userId: 'user-1', onDraft: vi.fn().mockRejectedValue(new Error('PRIVATE')) })
+    )
+    expect(result).toHaveProperty('error')
+    expect(JSON.stringify(result)).not.toContain('PRIVATE')
+  })
+  it('已處理過的操作回覆模型不要說失敗', async () => {
+    const { GoalDraftError } = await import('../../domain/goal-drafts')
+    draft.mockRejectedValueOnce(new GoalDraftError(409, 'Conflict', 'x'))
+    const result = await draftGoalChangeTool.execute(
+      create,
+      makeCtx({ userId: 'user-1', onDraft: vi.fn() })
+    )
+    expect(String((result as { error: string }).error)).toContain('已經處理過')
   })
 })

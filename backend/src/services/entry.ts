@@ -106,6 +106,7 @@ import { routeAlternatives } from './orchestrators/route-alternatives'
 
 /** ask() 的串流控制選項 */
 export interface AskStreamOptions {
+  onDraft?: import('./agent/types').ToolContext['onDraft']
   /** client 中斷訊號（SSE 連線關閉） */
   signal?: AbortSignal
   /** 作廢已推送的 token（agent 該輪改為呼叫工具、或 LLM 呼叫重試時） */
@@ -233,7 +234,7 @@ export class QueryService {
     // 快取鍵
     const personalizedContext = [memorySummary, ascentContext].filter(Boolean).join('|')
     const personalizedHash = personalizedContext ? `:p${this.hashQuery(personalizedContext)}` : ''
-    const userPrefix = userId ? `${userId}:` : ''
+    const userPrefix = userId ? `${userId}:${streamOpts?.onDraft ? 'cards:' : ''}` : ''
     // 非中文介面的回答語言不同，快取鍵加 locale 後綴避免互相汙染
     const localeSuffix = request.locale && request.locale !== 'zh' ? `:l${request.locale}` : ''
     const cacheKey = `${ANSWER_CACHE_PREFIX}${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
@@ -551,6 +552,8 @@ export class QueryService {
       if (pipelineCfg.ai_mode === 'agent') {
         try {
           const { runAgent } = await import('./agent')
+          let sentDraft = false
+          const sendDraft = streamOpts?.onDraft
           const reactResult = await withTimeout(
             runAgent({
               query: request.query,
@@ -574,6 +577,13 @@ export class QueryService {
               waitUntilCtx: trackedCtx,
               stream: streamingMode,
               onToken,
+              draftOperationPrefix: request.client_request_id,
+              onDraft: sendDraft
+                ? async (draft) => {
+                    sentDraft = true
+                    await sendDraft(draft)
+                  }
+                : undefined,
               onTokenReset: streamOpts?.onTokenReset,
               onProgress,
               signal: controller.signal,
@@ -642,7 +652,11 @@ export class QueryService {
             request.locale
           )
 
-          if (!request.no_cache && ctx) {
+          // 草稿票證屬於本次操作，不能重播只剩文字的回答；起草失敗的回答也不快取，避免一小時內重複同樣的錯誤
+          const triedDraft = (reactResult.turnTraces ?? []).some((t) =>
+            t.tools.some((tool) => tool.name === 'draft_goal_change')
+          )
+          if (!sentDraft && !triedDraft && !request.no_cache && ctx) {
             ctx.waitUntil(
               this.env.CACHE.put(cacheKey, JSON.stringify(response), { expirationTtl: 3600 })
             )
@@ -734,6 +748,10 @@ export class QueryService {
       return await this.ask(request, userId, ctx, onToken, extraTrace, onProgress, {
         signal,
         onTokenReset,
+        onDraft: async (draft) => {
+          if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError')
+          await write(JSON.stringify({ type: 'draft', draft }))
+        },
       })
     } catch (error) {
       // client 中斷時連線已關，不需要（也無法）再寫 error 事件

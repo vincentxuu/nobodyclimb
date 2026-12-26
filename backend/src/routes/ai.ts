@@ -66,6 +66,14 @@ const askSchema = z.object({
   session_id: z.string().min(1).max(64).optional(),
   // 重新生成：不新增 user 訊息，新回答取代該 session 最後一則 assistant 訊息
   regenerate: z.boolean().optional().default(false),
+  // 前端每次送出產生；同一次送出重試時沿用，草稿依此判斷是否為同一操作
+  client_request_id: z
+    .string()
+    .trim()
+    .min(8)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
 })
 
 const sessionsQuerySchema = z.object({
@@ -120,7 +128,7 @@ aiRoutes.post(
     tags: ['AI'],
     summary: 'RAG 問答',
     description:
-      '使用自然語言詢問攀岩相關問題，系統根據平台資料生成回答（需登入，受等級配額限制）。加上 `?stream=true` 可啟用 SSE 串流回應（Content-Type: text/event-stream），逐詞推送 `{"type":"token","token":"..."}` 事件，工具執行時推送 `{"type":"progress","id":"...","tool":"...","status":"executing"|"done","input"?:...,"output"?:"...","is_error"?:boolean,"duration_ms"?:number}` 事件（executing 帶 input，done 帶截斷後的 output），結束時推送 `{"type":"done",...}` 事件。`{"type":"token_reset"}` 表示先前推送的 token 作廢（agent 該輪改為呼叫工具或 LLM 重試），client 應清空已累積的文字；失敗時推送 `{"type":"error","code":"timeout"|"circuit_open"|"internal","message":"..."}`；以 `:` 開頭的行為 heartbeat。client 中斷連線時後端會停止生成：尚未輸出正文則退還配額，已輸出則把部分內容以 `status: "stopped"` 存入 session。帶 `session_id` 時由後端寫入 user / assistant 訊息（`regenerate: true` 則以新回答取代最後一則 assistant 訊息）。',
+      '使用自然語言詢問攀岩相關問題，系統根據平台資料生成回答（需登入，受等級配額限制）。加上 `?stream=true` 可啟用 SSE 串流回應（Content-Type: text/event-stream），逐詞推送 `{"type":"token","token":"..."}` 事件，工具執行時推送 `{"type":"progress","id":"...","tool":"...","status":"executing"|"done","input"?:...,"output"?:"...","is_error"?:boolean,"duration_ms"?:number}` 事件（executing 帶 input，done 帶截斷後的 output），目標變更草稿另以 {"type":"draft","draft":{...}} 傳送，須由本人確認後生效。結束時推送 `{"type":"done",...}` 事件。`{"type":"token_reset"}` 表示先前推送的 token 作廢（agent 該輪改為呼叫工具或 LLM 重試），client 應清空已累積的文字；失敗時推送 `{"type":"error","code":"timeout"|"circuit_open"|"internal","message":"..."}`；以 `:` 開頭的行為 heartbeat。client 中斷連線時後端會停止生成：尚未輸出正文則退還配額，已輸出則把部分內容以 `status: "stopped"` 存入 session。帶 `session_id` 時由後端寫入 user / assistant 訊息（`regenerate: true` 則以新回答取代最後一則 assistant 訊息）。',
     responses: {
       200: {
         description: '問答成功，回傳 AI 回答與來源及剩餘配額（非串流）；或 SSE 串流（stream=true）',
@@ -477,7 +485,21 @@ aiRoutes.post(
     // 非串流模式
     try {
       const queryService = new QueryService(c.env)
-      const aiResult = await queryService.ask(body, userId, c.executionCtx, undefined, extraTrace)
+      // 非串流同樣能操作草稿，票證只在這次 HTTP 回應中傳送。
+      const drafts: import('@nobodyclimb/schemas').GoalDraftCard[] = []
+      const aiResult = await queryService.ask(
+        body,
+        userId,
+        c.executionCtx,
+        undefined,
+        extraTrace,
+        undefined,
+        {
+          onDraft: async (draft) => {
+            drafts.push(draft)
+          },
+        }
+      )
 
       // Task 4.4: 更新實際 token 消耗（修正預估與實際差額）
       if (!isAdmin) {
@@ -518,7 +540,11 @@ aiRoutes.post(
       const traceId = queryService.getLastTraceId()
       if (traceId) c.header('X-Trace-Id', traceId)
 
-      return c.json({ success: true, data: { ...aiResult, answer: filteredAnswer, quota } })
+      if (drafts.length) c.header('Cache-Control', 'private, no-store')
+      return c.json({
+        success: true,
+        data: { ...aiResult, answer: filteredAnswer, quota, ...(drafts.length ? { drafts } : {}) },
+      })
     } catch (error) {
       // 所有錯誤都退還配額（408 超時、503 熔斷、500 內部錯誤）
       if (!isAdmin) await refundQuota(db, userId, estimatedTokens)

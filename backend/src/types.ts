@@ -176,6 +176,8 @@ export type { AiLocale }
 
 export interface AIAskRequest {
   session_id?: string
+  /** 前端每次送出產生的識別碼；同一次送出重試時沿用，用來辨識草稿操作是否重複 */
+  client_request_id?: string
   regenerate?: boolean
   query: string
   limit?: number // 搜尋結果數量，預設 5
