@@ -1,10 +1,11 @@
 import { MetadataRoute } from 'next'
+import { routing } from '@/i18n/routing'
 import { fetchCrags, fetchGyms } from '@/lib/api/server-fetch'
 import { SITE_URL } from '@/lib/constants'
 
-const locales = ['zh', 'en', 'ja'] as const
+const locales = routing.locales
 
-// 將單一路徑展開成三語言 URL 陣列
+// 將單一路徑展開成各語系 URL 陣列
 function expandToLocaleUrls(
   pathname: string,
   options: {
@@ -22,7 +23,7 @@ function expandToLocaleUrls(
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  // 靜態頁面（每個路徑展開為三語言）
+  // 靜態頁面（每個路徑展開為各語系）
   const staticPages: MetadataRoute.Sitemap = [
     ...expandToLocaleUrls('/', { changeFrequency: 'daily', priority: 1 }),
     ...expandToLocaleUrls('/blog', { changeFrequency: 'daily', priority: 0.9 }),

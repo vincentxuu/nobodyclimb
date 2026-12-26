@@ -59,6 +59,7 @@ export async function selfReflectionNode(state: GraphState): Promise<Partial<Gra
     try {
       const retryResult = await state.llmProvider!.chat(llmMessages, {
         model: effectiveLlmModel,
+        thinking: false,
         maxTokens: pipelineConfig.max_tokens_generation,
         gatewayOptions: state.gatewayOptions,
       })
@@ -101,6 +102,7 @@ export async function selfReflectionNode(state: GraphState): Promise<Partial<Gra
           contextTruncate:
             pipelineConfig.judge_context_truncate + (state.carryOverContext?.length ?? 0),
           promptTemplate: prompts['JUDGE_PROMPT'],
+          scoreNamePrefix: 'judge.regen',
         }
       )
       if (regenJudge.usage) {

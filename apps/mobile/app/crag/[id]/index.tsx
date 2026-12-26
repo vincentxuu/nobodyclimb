@@ -41,6 +41,8 @@ import {
   InfoRow,
   RouteDrawer,
   type RouteDrawerRef,
+  SunTimesCard,
+  TideCard,
   TrafficCamerasCard,
   WeatherDisplay,
   YouTubeLiveCard,
@@ -504,6 +506,16 @@ export default function CragDetailScreen() {
                 latitude={crag.geoCoordinates?.latitude}
                 longitude={crag.geoCoordinates?.longitude}
               />
+              {/* 日出日落（有座標的岩場）與潮汐（有潮汐預報點的海岸岩場） */}
+              {crag.geoCoordinates && (
+                <View style={{ gap: SPACING[4], marginTop: SPACING[4] }}>
+                  <SunTimesCard
+                    latitude={crag.geoCoordinates.latitude}
+                    longitude={crag.geoCoordinates.longitude}
+                  />
+                  <TideCard cragId={crag.id} />
+                </View>
+              )}
             </View>
           )}
 

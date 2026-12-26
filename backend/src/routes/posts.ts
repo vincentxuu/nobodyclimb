@@ -29,7 +29,7 @@ postsRoutes.get(
     tags: ['Posts'],
     summary: '取得文章列表',
     description:
-      '取得所有文章列表，支援分頁、狀態過濾、標籤過濾、分類過濾、精選文章過濾。lang 可為 zh/en/ja/all，未帶時為 zh；未標語系的文章不分語系都會回傳',
+      '取得所有文章列表，支援分頁、狀態過濾、標籤過濾、分類過濾、精選文章過濾。lang 可為 zh/en/ja/all（zh-CN 對應 zh，ko 對應 en），未帶時為 zh；未標語系的文章不分語系都會回傳',
     responses: {
       200: { description: '成功取得文章列表' },
     },

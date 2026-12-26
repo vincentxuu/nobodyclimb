@@ -118,4 +118,5 @@ export type ProviderName =
   | 'openai'
   | 'anthropic'
   | 'google'
-  | 'github'
+  | 'openrouter'
+  | 'opencode'

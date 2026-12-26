@@ -11,7 +11,7 @@ description: 觀察到以下任一狀態時載入：準備引用 docs/、CLAUDE.
 
 1. **Code 與設定檔本身**（package.json、wrangler.toml、workflows、schema.sql）
 2. **`.claude/skills/project-rules/SKILL.md`**（專案憲法，明定與舊 docs 衝突時以它為準）
-3. **`openspec/specs/`**（34 個 capability spec = 已建成功能的現行真相，AI 子系統尤其完整）
+3. **`openspec/specs/`**（34 個 capability spec，AI 子系統尤其完整；OpenSpec 已停用，不再更新，與 code 衝突時以 code 為準）
 4. **`docs/techstack/`**（正確反映 Hono/Workers/Biome 現況）
 5. CLAUDE.md（大體正確但有漂移，見下）
 6. 其餘 `docs/`（設計討論、規劃、研究筆記——當歷史脈絡讀，不當事實引）
@@ -26,7 +26,7 @@ description: 觀察到以下任一狀態時載入：準備引用 docs/、CLAUDE.
 | CLAUDE.md StartMoving 節 | 說有 `.startmoving/AGENTS.md` 與 slash commands | `.startmoving/` **不存在**（2026-07-13）；別嘗試載入 |
 | CLAUDE.md 技術棧 | 說 mobile 用 Tamagui UI | Tamagui 有裝但 UI 是純 RN StyleSheet 自建元件 |
 | `docs/ai-agent/` 內的 `*-2026-rag.md`、`08-interview-prep.md` 等 | LLM 比較筆記 / 面試準備，非專案規格 | AI 現行規格看 `openspec/specs/ai-*` |
-| `.specify/`（Spec Kit） | 第二套 spec 框架，實務上未使用 | 活的流程是 `openspec/` |
+| `.specify/`（Spec Kit） | 第二套 spec 框架，實務上未使用 | 兩套 spec 框架都已停用（`openspec/` 只保留作為歷史文件） |
 | `scripts/README.md` 內 `restore-prod-to-preview.sh` | 已標 DEPRECATED | 要用 rebuild 版（且需授權） |
 | backend `package.json` 的 `db:migrate:preview`/`db:migrate:production`/`db:seed` | 指向不存在的檔案 | 見 `db-migrations-truth` skill |
 
@@ -35,8 +35,8 @@ description: 觀察到以下任一狀態時載入：準備引用 docs/、CLAUDE.
 - `docs/ai-agent/README.md`、`01-architecture.md`：AI stack 的 **Cloudflare free-tier $0/月成本模型**
   與語料規模（5 岩場、946 路線、9,582 影片；岩館數 39 出自 `apps/web/public/data/stats.json`）——
   評估任何 AI 架構變更的成本前提。
-- `openspec/changes/`（21 active）：目前**進行中/計畫中**的工作全貌（quiz 系列 10 個 + RAG 成熟化系列）。
-  找「未完成的事」看這裡，不是 grep TODO（全 repo 實際只有 ~7 個 TODO 註解，backend 為零）。
+- `openspec/changes/`：OpenSpec 停用前**進行中/計畫中**的工作（quiz 系列 + RAG 成熟化系列）。
+  已停用、不再更新，裡面的未勾選項目不代表仍在進行，要以 code 與 PR 為準。
 - `openspec/changes/archive/`：16 個已完成 change 的 proposal/design——查「為什麼當初這樣設計」的第一站。
 - `docs/plan.md`：admin 岩場匯入/匯出的現況。
 

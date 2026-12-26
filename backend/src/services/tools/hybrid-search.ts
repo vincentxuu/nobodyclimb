@@ -3,7 +3,7 @@
  *
  * 從 ai-graph/nodes/hybrid-search.ts 與 pipeline/steps/hybrid-search.ts 的
  * 共用 baseline 邏輯抽取而來。執行：並行 Vector + HyDE + BM25 + expanded vectors
- * → RRF merge → sim-route fallback → CRAG grade fallback → document fetch。
+ * → RRF merge → sim-route fallback → document fetch。
  *
  * 被三個消費者呼叫：
  * - ai-graph node（薄 wrapper：GraphState ↔ HybridSearchInput）
@@ -14,6 +14,7 @@
 import type { AIDocument, Env } from '../../types'
 import { getDocuments } from '../core/documents'
 import { mergeResults, searchBM25 } from '../core/retrieval'
+import { filterRouteDocuments } from '../core/route-filter'
 import type { SearchResult } from '../orchestrators/pipeline/types'
 
 // ---------------------------------------------------------------------------
@@ -34,7 +35,7 @@ export interface HybridSearchInput {
   /** 搜尋模式：vector = 只向量，bm25 = 只全文，hybrid = 兩者並行（預設） */
   retrievalMethod?: 'vector' | 'bm25' | 'hybrid'
 
-  /** 相似路線搜尋（放寬 crag filter 做 fallback） */
+  /** 相似路線搜尋也保留指定的岩場與難度 */
   isSimRouteSearch?: boolean
   excludeRouteIds?: string[]
 
@@ -94,7 +95,6 @@ export async function hybridSearch(
     expandedVectors = [],
     vectorFilter = {},
     retrievalMethod = 'hybrid',
-    isSimRouteSearch = false,
     excludeRouteIds = [],
     config,
   } = input
@@ -110,14 +110,7 @@ export async function hybridSearch(
   )
   const minScore = hasFilter ? config.min_rrf_score_filtered : config.min_rrf_score
 
-  // --- 為 HyDE 和 expanded vectors 建立各自的 filter ---
-  const hydeFilter: Record<string, unknown> =
-    vectorFilter['crag_id'] || vectorFilter['area_id']
-      ? { ...vectorFilter }
-      : vectorFilter['type']
-        ? { type: vectorFilter['type'] }
-        : {}
-  const expandedFilter = vectorFilter['type'] ? { type: vectorFilter['type'] } : undefined
+  const searchFilter = Object.keys(vectorFilter).length ? vectorFilter : undefined
 
   // --- 依 retrievalMethod 跳過某些路徑 ---
   const skipVector = retrievalMethod === 'bm25'
@@ -129,14 +122,14 @@ export async function hybridSearch(
       ? env.VECTOR_INDEX.query(queryVector, {
           topK: MERGE_TOP_K,
           returnMetadata: 'all',
-          filter: Object.keys(vectorFilter).length > 0 ? vectorFilter : undefined,
+          filter: searchFilter,
         })
       : Promise.resolve({ matches: [] as SearchResult[] }),
     !skipVector && hydeVector
       ? env.VECTOR_INDEX.query(hydeVector, {
           topK: MERGE_TOP_K,
           returnMetadata: 'all',
-          filter: Object.keys(hydeFilter).length > 0 ? hydeFilter : undefined,
+          filter: searchFilter,
         })
       : Promise.resolve({ matches: [] as SearchResult[] }),
     !skipBM25
@@ -147,7 +140,7 @@ export async function hybridSearch(
           env.VECTOR_INDEX.query(vec, {
             topK: MERGE_TOP_K,
             returnMetadata: 'all',
-            filter: expandedFilter,
+            filter: searchFilter,
           })
         )
       : []),
@@ -167,12 +160,12 @@ export async function hybridSearch(
       )
     : []
 
-  let queryMatches: SearchResult[] = queryVecResult.matches.map((m) => ({
+  const queryMatches: SearchResult[] = queryVecResult.matches.map((m) => ({
     id: m.id,
     score: m.score,
     metadata: m.metadata,
   }))
-  let rawHydeMatches: SearchResult[] =
+  const rawHydeMatches: SearchResult[] =
     hydeVector && !skipVector
       ? hydeVecResult.matches.map((m) => ({
           id: m.id,
@@ -180,38 +173,6 @@ export async function hybridSearch(
           metadata: m.metadata,
         }))
       : []
-
-  // --- 相似路線 fallback：放寬 crag filter ---
-  if (isSimRouteSearch && queryMatches.length === 0 && vectorFilter['crag_id']) {
-    const relaxedFilter: Record<string, unknown> = { type: { $eq: 'route' } }
-    if (vectorFilter['grade_numeric'])
-      relaxedFilter['grade_numeric'] = vectorFilter['grade_numeric']
-
-    const [fbQueryResult, fbHydeResult] = await Promise.all([
-      env.VECTOR_INDEX.query(queryVector, {
-        topK: MERGE_TOP_K,
-        returnMetadata: 'all',
-        filter: relaxedFilter,
-      }),
-      hydeVector
-        ? env.VECTOR_INDEX.query(hydeVector, {
-            topK: MERGE_TOP_K,
-            returnMetadata: 'all',
-            filter: relaxedFilter,
-          })
-        : Promise.resolve({ matches: [] as SearchResult[] }),
-    ])
-    queryMatches = fbQueryResult.matches.map((m) => ({
-      id: m.id,
-      score: m.score,
-      metadata: m.metadata,
-    }))
-    rawHydeMatches = fbHydeResult.matches.map((m) => ({
-      id: m.id,
-      score: m.score,
-      metadata: m.metadata,
-    }))
-  }
 
   // --- 地點篩選時如果主向量無結果，捨棄 HyDE（避免 HyDE 帶進無關岩場） ---
   const hasLocationFilter = !!(
@@ -281,32 +242,6 @@ export async function hybridSearch(
     crag_fallback_detail: null,
   }
 
-  // --- CRAG fallback：移除 grade filter 重試 ---
-  if (candidateMatches.length === 0 && vectorFilter['grade_numeric']) {
-    const relaxedFilter = { ...vectorFilter }
-    delete relaxedFilter['grade_numeric']
-    const retryResult = await env.VECTOR_INDEX.query(queryVector, {
-      topK: MERGE_TOP_K,
-      returnMetadata: 'all',
-      filter: Object.keys(relaxedFilter).length > 0 ? relaxedFilter : undefined,
-    })
-    const retryMatches = retryResult.matches.map((m) => ({
-      id: m.id,
-      score: m.score,
-      metadata: m.metadata,
-    }))
-    const retryMerged = mergeResults([retryMatches, bm25Matches], MERGE_TOP_K)
-    candidateMatches = retryMerged.filter((m) => m.score >= minScore)
-    if (candidateMatches.length > 0) {
-      trace.crag_fallback = true
-      trace.crag_fallback_stage = 'grade'
-      trace.crag_fallback_detail = {
-        trigger_reason: 'no_results_with_grade_filter',
-        retries: [{ removed_filter: 'grade_numeric', candidates_after: candidateMatches.length }],
-      }
-    }
-  }
-
   // --- 取得完整文件 ---
   const documents = await getDocuments(
     env.DB,
@@ -321,5 +256,13 @@ export async function hybridSearch(
     }
   }
 
-  return { candidateMatches, documents, retrievalScore, trace }
+  filterRouteDocuments(documents, vectorFilter)
+  candidateMatches = candidateMatches.filter((m) => documents.has(m.id))
+  trace.candidates_after_filter = candidateMatches.length
+  return {
+    candidateMatches,
+    documents,
+    retrievalScore: candidateMatches.length ? retrievalScore : 0,
+    trace,
+  }
 }

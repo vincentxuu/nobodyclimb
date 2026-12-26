@@ -104,6 +104,8 @@ export const LOCALE_DATE_FORMATS: Record<string, { date: string; dateTime: strin
   zh: { date: DATE_FORMAT, dateTime: DATE_TIME_FORMAT },
   en: { date: 'MMM d, yyyy', dateTime: 'MMM d, yyyy HH:mm' },
   ja: { date: 'yyyy年M月d日', dateTime: 'yyyy年M月d日 HH:mm' },
+  'zh-CN': { date: DATE_FORMAT, dateTime: DATE_TIME_FORMAT },
+  ko: { date: 'yyyy년 M월 d일', dateTime: 'yyyy년 M월 d일 HH:mm' },
 }
 
 /**

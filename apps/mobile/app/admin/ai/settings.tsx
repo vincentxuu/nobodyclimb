@@ -120,6 +120,12 @@ const configTabs: TabConfig[] = [
             placeholder: '@cf/meta/llama-3.1-8b-instruct',
             hint: '索引時生成語意摘要使用。',
           },
+          {
+            key: 'fallback_model',
+            label: '備援模型',
+            placeholder: '@cf/meta/llama-4-scout-17b-16e-instruct',
+            hint: '主模型容量不足時改用；留空用預設，填 none 關閉。',
+          },
         ],
       },
     ],

@@ -1,5 +1,6 @@
 'use client'
 
+import { generateShortId } from '@nobodyclimb/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AIAskRequest,
@@ -28,8 +29,9 @@ import {
   getRegenerateTarget,
   mapStoredMessages,
 } from '@/lib/chat/messages'
+import { normalizeSuggestions } from '@/lib/chat/suggestions'
 import { DRAIN_INTERVAL_MS, getDrainBatchSize } from '@/lib/chat/token-queue'
-import { upsertToolProgress } from '@/lib/chat/tool-progress'
+import { upsertGoalDraft, upsertToolProgress } from '@/lib/chat/tool-progress'
 import { useAuthStore } from '@/store/authStore'
 
 const ENABLE_STREAMING = process.env.NEXT_PUBLIC_ENABLE_AI_STREAMING === 'true'
@@ -43,9 +45,12 @@ interface UseChatSessionOptions {
   enabled?: boolean
   /** 指定要接續的 session（全頁的 ?session=<id>）；沒給就載入最近一個 */
   initialSessionId?: string | null
+  /** 使用者已明確開啟新對話，不自動載入最近的 session */
+  startFresh?: boolean
 }
 
 interface AnswerResult {
+  drafts?: ChatMessageData['drafts']
   answer?: string
   sources: AISource[]
   queryId: string
@@ -71,11 +76,22 @@ export function useChatSession({
   locale,
   enabled = true,
   initialSessionId = null,
+  startFresh = false,
 }: UseChatSessionOptions) {
-  const isAuthenticated = useAuthStore((s) => s.user) !== null
+  const userId = useAuthStore((s) => s.user?.id)
+  const isAuthenticated = userId != null
 
   const [messages, setMessages] = useState<ChatMessageData[]>([])
-  const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
+  // 追問與回答同生共滅；歷史切換、重整、重新生成均依最後一則訊息決定。
+  const last = messages.at(-1)
+  const suggestedQuestions =
+    last?.role === 'assistant' &&
+    !last.isStreaming &&
+    !last.status &&
+    !last.error &&
+    last.content.trim()
+      ? normalizeSuggestions(last.suggestedQuestions ?? [])
+      : []
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [hasMoreSessions, setHasMoreSessions] = useState(false)
@@ -170,7 +186,6 @@ export function useChatSession({
     cancelRun(false)
     loadSeqRef.current++
     setMessages([])
-    setSuggestedQuestions([])
     setShowLoginPrompt(false)
     updateSessionId(null)
   }, [cancelRun, updateSessionId])
@@ -207,7 +222,9 @@ export function useChatSession({
       query: string,
       history: ChatMessageData[],
       assistantId: string,
-      regenerate: boolean
+      regenerate: boolean,
+      // 每次使用者送出（或重新生成）產生一次；串流與一次性請求共用，同一次送出重試時沿用
+      clientRequestId: string
     ): Promise<void> => {
       const runId = ++runIdRef.current
       const isStale = () => runIdRef.current !== runId
@@ -236,6 +253,7 @@ export function useChatSession({
         include_sources: true,
         chat_history: chatHistory.length > 0 ? chatHistory : undefined,
         locale: localeRef.current,
+        client_request_id: clientRequestId,
         ...(sid ? { session_id: sid } : {}),
         ...(regenerate ? { no_cache: true } : {}),
         ...(replaceLastAnswer ? { regenerate: true } : {}),
@@ -254,11 +272,11 @@ export function useChatSession({
           // 用後端後處理版本（guard、已注入路線 / 影片連結、剝離 SUGGESTIONS）替換串流累積文字；
           // agent loop 內產生的答案可能不經過 token 事件，只在這裡送達
           ...(result.answer ? { content: result.answer } : {}),
+          ...(result.drafts ? { drafts: result.drafts } : {}),
           sources: result.sources,
           queryId: result.queryId,
           suggestedQuestions: result.suggestedQuestions,
         }))
-        setSuggestedQuestions(result.suggestedQuestions)
         finish()
       }
 
@@ -269,6 +287,7 @@ export function useChatSession({
           if (data.quota) setQuota(data.quota)
           finalize({
             answer: data.answer,
+            drafts: data.drafts,
             sources: data.sources,
             queryId: data.query_id,
             suggestedQuestions: data.suggested_questions ?? [],
@@ -338,6 +357,11 @@ export function useChatSession({
           // 已推送的文字作廢（例如呼叫工具前的前導句）：丟掉佇列並清空內容，工具過程與串流狀態不動
           flushTokenQueue(null)
           patchMessage(assistantId, (m) => ({ ...m, content: '' }))
+        },
+        // 目標變更草稿卡（同一回答可能有多張）；票證只在記憶體傳遞，不 log、不進聊天歷史
+        (draft) => {
+          if (isStale()) return
+          patchMessage(assistantId, (m) => ({ ...m, drafts: upsertGoalDraft(m.drafts, draft) }))
         }
       )
     },
@@ -365,9 +389,8 @@ export function useChatSession({
         content: trimmed,
       }
       const placeholder = createPlaceholder()
-      setSuggestedQuestions([]) // 清除前一輪建議
       setMessages((prev) => [...prev, userMessage, placeholder])
-      void runQuery(trimmed, history, placeholder.id, false)
+      void runQuery(trimmed, history, placeholder.id, false, generateShortId(24))
     },
     [runQuery, setBusy]
   )
@@ -381,9 +404,8 @@ export function useChatSession({
     setBusy(true)
     loadSeqRef.current++
     const placeholder = createPlaceholder()
-    setSuggestedQuestions([])
     setMessages([...target.kept, placeholder])
-    void runQuery(target.query, target.before, placeholder.id, true)
+    void runQuery(target.query, target.before, placeholder.id, true, generateShortId(24))
   }, [runQuery, setBusy])
 
   // 開新對話（保留舊對話在歷史）；session 等第一次送出時才建立，避免留下空對話
@@ -439,7 +461,6 @@ export function useChatSession({
         cancelRun(false)
         updateSessionId(targetId)
         setMessages(mapStoredMessages(stored))
-        setSuggestedQuestions([])
         return true
       } catch {
         return false
@@ -461,6 +482,7 @@ export function useChatSession({
     const load = async () => {
       let targetId = initialSessionId
       if (!targetId) {
+        if (startFresh) return
         const latest = await getChatSessionsPage(1, 1)
         targetId = latest.sessions[0]?.id ?? null
       }
@@ -474,19 +496,19 @@ export function useChatSession({
     load().catch(() => {
       // API 失敗或指定的 session 不存在：從空對話開始，送出時再建立 session
     })
-  }, [enabled, isAuthenticated, initialSessionId, updateSessionId])
+  }, [enabled, isAuthenticated, initialSessionId, startFresh, updateSessionId])
 
-  // 登出：清掉上一位使用者的對話
-  const wasAuthenticatedRef = useRef(isAuthenticated)
+  // 登出或直接切換帳號都要清掉前一個帳號的訊息與票證。
+  const previousUser = useRef(userId)
   useEffect(() => {
-    const wasAuthenticated = wasAuthenticatedRef.current
-    wasAuthenticatedRef.current = isAuthenticated
-    if (!wasAuthenticated || isAuthenticated) return
+    const previous = previousUser.current
+    previousUser.current = userId
+    if (previous == null || previous === userId) return
     resetConversation()
     userResetRef.current = false
     setSessions([])
     setQuota(null)
-  }, [isAuthenticated, resetConversation])
+  }, [userId, resetConversation])
 
   // 卸載：只停掉畫面更新，不中止請求，讓後端把這一輪跑完並寫入 session
   useEffect(() => {
@@ -502,7 +524,7 @@ export function useChatSession({
   const canRegenerate = !isBusy && getRegenerateTarget(messages) !== null
 
   return {
-    messages,
+    messages: previousUser.current === userId ? messages : [],
     suggestedQuestions,
     sessionId,
     canRegenerate,

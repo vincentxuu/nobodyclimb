@@ -60,7 +60,7 @@ function RecommendationCard({
         <div className="px-4 pb-4 space-y-3 border-t border-border">
           {answer && (
             <div className="pt-3 text-sm text-foreground leading-relaxed">
-              <MarkdownContent text={answer} />
+              <MarkdownContent text={answer} sources={sources} />
             </div>
           )}
 

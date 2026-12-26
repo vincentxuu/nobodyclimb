@@ -9,6 +9,8 @@
 
 import type { AIDocument, AIDocumentMetadata, AISource, Env } from '../../types'
 import { buildExcerpt, buildUrl, extractTitle } from '../core/documents'
+import { detectRouteClosure, ROUTE_CLOSURE_LABELS } from '../core/route-closure'
+import { VALID_YOUTUBE_ID_SQL } from '../core/route-video'
 import type { SearchResult } from '../orchestrators/pipeline/types'
 
 // ---------------------------------------------------------------------------
@@ -21,6 +23,8 @@ export interface PopularityRerankInput {
   climbedRouteIds?: string[] | null
   /** 推薦情境：參考路線資訊（會加在 context 前面） */
   referenceRouteInfo?: string | null
+  /** 推薦型問題：封閉 / 不建議攀登的路線整條拿掉（其餘情境只標示狀態） */
+  excludeClosedRoutes?: boolean
   config: {
     reranker_weight: number
     popularity_weight: number
@@ -57,6 +61,17 @@ export async function popularityRerank(
   const { documents, referenceRouteInfo, config } = input
   let { rerankedMatches } = input
 
+  // --- 封閉路線：推薦型問題直接排除（GT-085 牛仔外角）---
+  const closedRouteTitles: string[] = []
+  if (input.excludeClosedRoutes) {
+    rerankedMatches = rerankedMatches.filter((m) => {
+      const doc = documents.get(m.id)
+      if (!doc || doc.type !== 'route' || !detectRouteClosure(doc.text)) return true
+      closedRouteTitles.push(extractTitle(doc))
+      return false
+    })
+  }
+
   // --- 排除已完攀路線 ---
   let climbedExcluded = 0
   if (input.climbedRouteIds?.length) {
@@ -90,7 +105,7 @@ export async function popularityRerank(
         `SELECT rv.route_id, v.youtube_id
          FROM route_videos rv
          JOIN videos v ON rv.video_id = v.id
-         WHERE rv.route_id IN (${placeholders}) AND v.youtube_id IS NOT NULL
+         WHERE rv.route_id IN (${placeholders}) AND ${VALID_YOUTUBE_ID_SQL}
          ORDER BY rv.route_id, COALESCE(v.published_at, rv.created_at) DESC`
       )
         .bind(...routeSourceIds)
@@ -167,6 +182,10 @@ export async function popularityRerank(
             if (d.type === 'route') {
               const vc = videoCountMap.get(d.source_id) ?? 0
               let text = d.text
+              const closure = detectRouteClosure(d.text)
+              if (closure) {
+                text += `\n路線狀態：${ROUTE_CLOSURE_LABELS[closure]}（不可推薦為可攀登路線）`
+              }
               const meta = d.metadata
                 ? (JSON.parse(d.metadata) as AIDocumentMetadata)
                 : ({} as AIDocumentMetadata)
@@ -213,6 +232,7 @@ export async function popularityRerank(
         top_selected: topSelected,
         popularity_weight: config.popularity_weight,
         doc_count: finalReranked.length,
+        ...(closedRouteTitles.length > 0 ? { excluded_closed_routes: closedRouteTitles } : {}),
         ...(climbedExcluded > 0 ? { climbed_excluded: climbedExcluded } : {}),
       },
       generation: generationTrace,

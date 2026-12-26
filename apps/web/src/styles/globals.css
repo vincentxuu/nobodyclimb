@@ -10,6 +10,17 @@
   If we ever want to remove these styles, we need to add an explicit border
   color utility to any element that depends on these defaults.
 */
+/* 依語系切換字型：Noto Sans TC 沒有韓文字形，簡中、日文的漢字字形也不同 */
+html:lang(zh-CN) {
+  --font-locale: "Noto Sans SC";
+}
+html:lang(ja) {
+  --font-locale: "Noto Sans JP";
+}
+html:lang(ko) {
+  --font-locale: "Noto Sans KR";
+}
+
 @layer base {
   *,
   ::after,
@@ -89,6 +100,8 @@
 @layer base {
   :root {
     --font-noto-sans-tc: "Noto Sans TC", sans-serif;
+    /* 各語系優先使用的字型；字型檔由 [locale]/layout.tsx 依語系載入 */
+    --font-locale: "Noto Sans TC";
     --font-allerta-stencil: "Allerta Stencil", monospace;
 
     /* 導航欄高度 */
@@ -280,4 +293,28 @@ body.quiz-mode > div footer {
 body.quiz-mode main {
   padding-top: 0 !important;
   min-height: 100vh !important;
+}
+
+/*
+ * iOS（含 iPadOS）在 focus 字級小於 16px 的輸入框時會自動放大整頁，造成版面跑掉。
+ * 只在 iOS WebKit（-webkit-touch-callout）上把可輸入文字的欄位提到 16px；桌機與 Android 維持各自的 text-* 字級。
+ * 刻意不放進 @layer：Tailwind v4 的 utilities 在 cascade layer 裡，未分層規則才蓋得過 text-sm / text-xs。
+ */
+@supports (-webkit-touch-callout: none) {
+  input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="color"],
+      [type="file"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="image"],
+      [type="hidden"]
+    ),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

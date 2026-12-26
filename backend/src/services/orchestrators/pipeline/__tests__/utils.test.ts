@@ -97,3 +97,16 @@ describe('mergeCarryOverSources', () => {
     ).toEqual(['r2'])
   })
 })
+
+it('建議問題保留路線名並移除連結，正文連結不變', () => {
+  const route = '[錦蛇](/crag/guanziling/route/GZ-MYSTERIOUS-006)'
+  const plain = '關子嶺神秘谷的錦蛇路線難度如何？'
+  expect(
+    parseSuggestedQuestions(
+      `${route}\n---SUGGESTIONS---\n1. 關子嶺神秘谷的${route}路線難度如何？\n2. ${plain}`
+    )
+  ).toEqual({
+    answer: route,
+    suggested_questions: [plain],
+  })
+})

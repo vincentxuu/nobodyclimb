@@ -1,6 +1,8 @@
 // 封裝現有的 Cloudflare Workers AI binding 呼叫
 
 import { Env } from '../../../../types'
+import { normalizeAIResult } from '../../../core/llm-response'
+import { buildThinkingParams } from '../../../core/model-params'
 import { flattenToolMessages, toOpenAIMessages } from './tool-messages'
 import { isAbortError, readToolUseStream } from './tool-stream'
 import {
@@ -15,74 +17,23 @@ import {
 } from './types'
 
 /**
- * Workers AI 回傳格式解析
- * 舊模型（Llama）回 { response, tool_calls, usage }
- * 新模型（GLM/Qwen/DeepSeek/Kimi）回 OpenAI 相容 { choices: [{ message: { content, tool_calls } }], usage }
+ * Workers AI 回傳格式解析：交給 core/llm-response 的 normalizeAIResult 統一處理
+ * （舊模型 { response, tool_calls, usage }、新模型 OpenAI 相容 { choices: [{ message }] }）。
+ * 推理內容（reasoning_content / reasoning / <think>）只進 reasoning 欄位供 trace，絕不 fallback 成 content：
+ * 一旦 thinking 吃光 max_tokens，content 為空，若 fallback 就會把整段推理當成回答送給使用者。
  */
 function parseWorkersAIResponse(response: unknown) {
-  const raw = response as Record<string, unknown>
-
-  // content: 舊格式 response → 新格式 choices[0].message.content
-  // 推理模型（GLM 4.7 / GLM 5.3 / Qwen3 / DeepSeek R1）會另外回 reasoning_content 或 reasoning。
-  // 思考內容只能進 reasoning 欄位供 trace，絕不可 fallback 成 content：
-  // 一旦 thinking 吃光 max_tokens，content 為空，若 fallback 就會把整段推理當成回答送給使用者。
-  const choice = (raw.choices as Array<{ message?: Record<string, unknown> }>)?.[0]
-  const content = (raw.response as string) || (choice?.message?.content as string) || ''
-  const reasoning =
-    (choice?.message?.reasoning_content as string) || (choice?.message?.reasoning as string) || ''
-
-  // usage: 頂層 usage 或 choices 旁邊的 usage
-  const usage = (raw.usage as { prompt_tokens?: number; completion_tokens?: number }) ?? {}
-
-  // tool_calls: 頂層 tool_calls / toolCalls 或 choices[0].message.tool_calls
-  // 用 length 判斷：空陣列也要 fallback
-  const topToolCalls =
-    (raw.tool_calls as Array<Record<string, unknown>>) ??
-    (raw.toolCalls as Array<Record<string, unknown>>)
-  const choiceToolCalls = choice?.message?.tool_calls as Array<Record<string, unknown>>
-  const rawToolCalls =
-    (topToolCalls?.length ? topToolCalls : null) ??
-    (choiceToolCalls?.length ? choiceToolCalls : null) ??
-    []
-
-  return { content, reasoning, usage, rawToolCalls }
+  const n = normalizeAIResult(response)
+  return {
+    content: n.text,
+    reasoning: n.reasoning ?? '',
+    usage: n.usage,
+    toolCalls: n.toolCalls,
+  }
 }
 
-/**
- * Workers AI 官方 input schema（<model>/sync-input.json）宣告 `chat_template_kwargs.enable_thinking`
- * 的模型家族，2026-09-19 逐一查證 admin 頁可選的模型：
- * GLM 4.7 / 5.2 / 5.3(-flash)、DeepSeek v4、Kimi k2.x、Qwen3.8、Nemotron 3、Gemma 4 都有；
- * gpt-oss / Llama / Mistral / qwen3-30b-a3b 沒有（舊版 schema，只有 max_tokens 等基本參數）。
- * 這些模型 enable_thinking 預設 true，1024 max_tokens 會被推理吃光讓正文為空。
- */
-const ENABLE_THINKING_MODEL_FAMILIES = [
-  'glm-',
-  'deepseek-v4',
-  'kimi-',
-  'qwen3.8',
-  'nemotron-3',
-  'gemma-4',
-]
-
-/**
- * 依模型家族產生「關閉 thinking」的 Workers AI 參數。
- * - 上述家族：chat_template_kwargs.enable_thinking=false
- * - 其他 Qwen3（qwen3-4b / qwen3-30b）：沿用 pipeline（llm-generation.ts）的 budget_tokens: 0 慣例
- * thinking 為 undefined / true 時不加任何參數，沿用模型預設。
- * 注意：只比對 'glm-4' 曾漏掉 glm-5.3-flash（admin 預設 orchestrator），thinking 沒關導致
- * 收尾回答為空、output_guard 退回 fallback 訊息。
- */
-export function buildThinkingParams(model: string, thinking?: boolean): Record<string, unknown> {
-  if (thinking !== false) return {}
-  const m = model.toLowerCase()
-  if (ENABLE_THINKING_MODEL_FAMILIES.some((family) => m.includes(family))) {
-    return { chat_template_kwargs: { enable_thinking: false } }
-  }
-  if (m.includes('qwen3')) {
-    return { budget_tokens: 0 }
-  }
-  return {}
-}
+// buildThinkingParams 移至 core/model-params（core 與 provider 共用），此處 re-export 維持既有 import 路徑
+export { buildThinkingParams }
 
 /** content 空但 reasoning 有值 = thinking 吃光了 max_tokens，記錄以便從 log 追查 */
 function warnIfThinkingConsumedBudget(model: string, content: string, reasoning: string) {
@@ -185,7 +136,13 @@ export class CloudflareProvider implements AIProvider {
     return {
       content: parsed.content,
       ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
-      usage: parsed.usage as LLMResponse['usage'],
+      usage: parsed.usage
+        ? {
+            prompt_tokens: parsed.usage.prompt_tokens,
+            completion_tokens: parsed.usage.completion_tokens,
+            total_tokens: parsed.usage.total_tokens,
+          }
+        : undefined,
     }
   }
 
@@ -346,34 +303,17 @@ export class CloudflareProvider implements AIProvider {
       return streamed
     }
 
-    const { content, reasoning, usage, rawToolCalls } = parseWorkersAIResponse(response)
+    const { content, reasoning, usage, toolCalls: parsedCalls } = parseWorkersAIResponse(response)
     // 有 tool calls 的輪次 content 本來就常是空的，只在「沒有 tool calls 也沒有正文」時才算預算被吃光
-    if (rawToolCalls.length === 0) warnIfThinkingConsumedBudget(model, content, reasoning)
+    if (parsedCalls.length === 0) warnIfThinkingConsumedBudget(model, content, reasoning)
 
-    const toolCalls = rawToolCalls
-      .map((tc, idx) => {
-        try {
-          const name = ((tc.name as string) ?? (tc.function as Record<string, unknown>)?.name ?? '')
-            .trim()
-            .replace(/\s+/g, '_')
-          let input: unknown =
-            tc.arguments ?? tc.input ?? (tc.function as Record<string, unknown>)?.arguments
-          if (typeof input === 'string') {
-            // 嘗試解析 markdown 包裹的 JSON 或純 JSON string
-            const cleaned = input.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
-            try {
-              input = JSON.parse(cleaned)
-            } catch {
-              input = {}
-            }
-          }
-          if (!name) return null
-          return { id: tc.id ? String(tc.id) : `wai-tc-${idx}`, name, input: input ?? {} }
-        } catch {
-          return null
-        }
-      })
-      .filter((tc): tc is NonNullable<typeof tc> => tc !== null)
+    const toolCalls = parsedCalls
+      .map((tc, idx) => ({
+        id: tc.id || `wai-tc-${idx}`,
+        name: tc.name.replace(/\s+/g, '_'),
+        input: tc.arguments,
+      }))
+      .filter((tc) => tc.name)
 
     return {
       content: content || undefined,
@@ -381,8 +321,8 @@ export class CloudflareProvider implements AIProvider {
       toolCalls,
       stopReason: toolCalls.length > 0 ? 'tool_use' : 'end_turn',
       usage: {
-        input: usage.prompt_tokens ?? 0,
-        output: usage.completion_tokens ?? 0,
+        input: usage?.prompt_tokens ?? 0,
+        output: usage?.completion_tokens ?? 0,
       },
     }
   }

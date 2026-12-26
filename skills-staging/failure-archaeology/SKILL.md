@@ -16,7 +16,7 @@ description: 觀察到以下任一狀態時載入：你正要做的事似曾相�
 | **Django/DRF/PostgreSQL backend** | `docs/backend/` 整目錄（10 檔）是完整 Django 教學，dated 2025-01-15；實際 backend 是 Hono + D1 | `docs/backend/` 全部視為「被放棄的架構」；backend 事實以 `docs/techstack/backend.md` 與 code 為準 |
 | **`scripts/restore-prod-to-preview.sh`（不重建版）** | `scripts/README.md` 標記「已棄用」；不 drop tables 的就地還原造成資料衝突與 schema 不相容 | 要還原用 `restore-prod-to-preview-rebuild.sh`（且需明確授權，動線上 DB） |
 | **quiz 單體 change** | openspec archive 有 `add-climbing-personality-quiz-monolith`，之後被重新拆成 10 個 `add-quiz-*` 細粒度 active changes | 大 feature 一開始就拆；單體 proposal 走不完 |
-| **Spec Kit（`.specify/`）** | 目錄存在但實際流程走 openspec/ | 兩套 spec 框架並存，OpenSpec 才是活的 |
+| **Spec Kit（`.specify/`）** | 目錄存在但實際流程走 openspec/ | 兩套 spec 框架並存；之後 OpenSpec 也停用了，目前不使用 spec 框架 |
 | **CLAUDE.md 的部分描述** | 寫著 ESLint、StartMoving（`.startmoving/` 不存在）、Tamagui UI | CLAUDE.md 有漂移；工具事實以 project-rules skill 與 `docs-truth-map` skill 為準 |
 | **backend 死/壞 npm scripts** | `db:migrate:preview`/`db:migrate:production` 指向不存在的 `src/db/migrations/001_...`；`db:seed` 指向不存在的 `seed.sql`；連 `db:migrate` 本身也壞（DB 名不符 + `--batch` 在 wrangler 4.64 失效，2026-07-13 實測） | 別跑、別模仿；可用指令見 `db-migrations-truth` skill |
 

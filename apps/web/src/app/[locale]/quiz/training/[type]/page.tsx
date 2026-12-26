@@ -4,13 +4,13 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
 import { TrainingPageClient } from '@/components/quiz/training/TrainingPageClient'
+import { routing } from '@/i18n/routing'
 import { SITE_NAME } from '@/lib/constants'
 
 const VALID_CODES = PERSONALITY_TYPES.map((t) => t.code.toLowerCase())
 
 export function generateStaticParams() {
-  const locales = ['zh', 'en', 'ja']
-  return locales.flatMap((locale) => VALID_CODES.map((type) => ({ locale, type })))
+  return routing.locales.flatMap((locale) => VALID_CODES.map((type) => ({ locale, type })))
 }
 
 type Props = {

@@ -110,6 +110,43 @@ describe('askAI fallback 範圍', () => {
     expect(mockPost).toHaveBeenCalledTimes(1)
   })
 
+  it('HTTP 401 退回一次性請求時沿用串流送出的 client_request_id', async () => {
+    const expoFetch = useExpoFetch(
+      jest.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ success: false, error: 'unauthorized' }),
+      })
+    )
+    mockPost.mockResolvedValue({
+      status: 200,
+      data: { success: true, data: { answer: '刷新後的回答', sources: [] } },
+    })
+
+    await askAI(REQUEST, handlers(), new AbortController().signal)
+
+    const streamBody = JSON.parse(expoFetch.mock.calls[0][1].body)
+    expect(typeof streamBody.client_request_id).toBe('string')
+    expect(streamBody.client_request_id).toHaveLength(24)
+    expect(mockPost.mock.calls[0][1].client_request_id).toBe(streamBody.client_request_id)
+  })
+
+  it('呼叫端已帶 client_request_id 時串流與 fallback 都沿用', async () => {
+    mockLoadExpoFetch.mockRejectedValue(new Error('native module NetworkFetchModule missing'))
+    mockPost.mockResolvedValue({
+      status: 200,
+      data: { success: true, data: { answer: '一次性回答', sources: [] } },
+    })
+
+    await askAI(
+      { ...REQUEST, client_request_id: 'submission-1' },
+      handlers(),
+      new AbortController().signal
+    )
+
+    expect(mockPost.mock.calls[0][1].client_request_id).toBe('submission-1')
+  })
+
   it('HTTP 5xx → 不退回，原樣丟出 AIChatError', async () => {
     useExpoFetch(
       jest.fn().mockResolvedValue({
@@ -200,4 +237,38 @@ describe('askAI fallback 範圍', () => {
     expect(h.onToken).toHaveBeenCalledTimes(2)
     expect(mockPost).not.toHaveBeenCalled()
   })
+})
+
+it('串流草稿依 ID 去重，忽略無效資料，且票證不進入答案', async () => {
+  const draft = {
+    id: 'd',
+    module: 'goals',
+    operation_id: 'd',
+    expires_at: '2030-03-04T00:00:00.000Z',
+    approval_token: 'private',
+    payload: { action: 'achieve', goal_id: 'g' },
+  }
+  const events = [
+    draft,
+    draft,
+    { ...draft, id: 'd2' },
+    { ...draft, id: 'd3', approval_token: null },
+  ]
+  useExpoFetch(
+    jest
+      .fn()
+      .mockResolvedValue(
+        createStreamResponse([
+          ...events.map(
+            (item) => 'data: ' + JSON.stringify({ type: 'draft', draft: item }) + '\n\n'
+          ),
+          'data: {"type":"done","answer":"待確認"}\n\n',
+        ])
+      )
+  )
+  const onDraft = jest.fn()
+  const result = await askAI(REQUEST, { ...handlers(), onDraft }, new AbortController().signal)
+  expect(result.answer).toBe('待確認')
+  expect(result.drafts).toEqual([draft, { ...draft, id: 'd2' }])
+  expect(onDraft).toHaveBeenCalledTimes(3)
 })

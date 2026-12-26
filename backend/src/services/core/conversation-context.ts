@@ -25,8 +25,16 @@ import { logGeneration } from '../../utils/langfuse'
 import { toTraditionalChinese } from '../../utils/opencc'
 import { withTimeout } from '../../utils/timeout'
 import type { TokenUsageInfo } from '../orchestrators/pipeline/types'
+import {
+  normalizeAIResult,
+  toLangfuseUsage,
+  toTokenUsageInfo,
+  warnIfOutputStarved,
+} from './llm-response'
+import { callWithModelFallback, type ModelCallMeta } from './model-fallback'
+import { buildThinkingParams } from './model-params'
 import { isContextDependentQuery } from './nlp'
-import { estimateTokens, extractResponseText, type LLMResponse } from './types'
+import type { LLMResponse } from './types'
 
 // 追問常見的指代詞：這些 / 那條 / 其中 / 哪一條 / 上面 / 剛剛 / 它們 / 第二條 ...
 // 指代詞要帶對象才算：「哪個岩場適合新手」「這個週末」「5.11 以上」都是獨立問題，不收 bare 的 哪個／這個／以上
@@ -39,6 +47,9 @@ const MAX_CARRY_OVER_SOURCES = 10
 const RESPONSE_MATCH_LENGTH = 30
 /** 改寫 LLM 的超時（毫秒）；這段在 pipeline 開始前串行執行，不能太長 */
 const REWRITE_TIMEOUT_MS = 2500
+/** 改寫遇到暫時性錯誤時的重試等待與最少剩餘時間（毫秒） */
+const REWRITE_RETRY_BACKOFF_MS = 200
+const REWRITE_RETRY_MIN_REMAINING_MS = 1200
 /** 改寫結果長度上限；超過視為模型失控，退回原 query */
 const REWRITE_MAX_LENGTH = 160
 
@@ -50,7 +61,12 @@ export function isFollowUpQuery(query: string, recentHistory: AIChatMessage[]): 
 
 /** 只留 CJK 字元，讓「有無 markdown 連結」「簡繁差異」都不影響比對 */
 export function normalizeForMatch(text: string): string {
-  return toTraditionalChinese(text).replace(/[^一-鿿]/g, '')
+  // 回傳時可能比查詢紀錄多出系統影片，保留路線名和其他具名連結。
+  const body = text.replace(
+    /\[(?:觀看影片|观看影片|Watch video|動画を見る|동영상 보기)\]\(https:\/\/(?:(?:www\.|m\.)?youtube\.com\/watch\?v=|youtu\.be\/)[^)\n]+\)/gi,
+    ''
+  )
+  return toTraditionalChinese(body).replace(/[^一-鿿]/g, '')
 }
 
 /**
@@ -198,6 +214,8 @@ export interface RewriteFollowUpParams {
   recentHistory: AIChatMessage[]
   previousSources: AISource[]
   model: string
+  /** ai_config fallback_model（已正規化）：主模型容量不足時的備援 */
+  fallbackModel?: string
   gatewayOptions?: { gateway: { id: string } }
   langfuseParent?: LangfuseParent | null
   /** assistant 訊息帶入 prompt 的截斷長度 */
@@ -215,6 +233,8 @@ const REWRITE_LANGUAGE: Record<AiLocale, string> = {
 export interface RewriteFollowUpResult {
   rewritten: string
   usage: TokenUsageInfo
+  /** 實際改寫的模型與是否改用備援 */
+  modelMeta: ModelCallMeta
 }
 
 /** 從模型輸出取出一行乾淨的問題；不合格回傳 null */
@@ -260,42 +280,65 @@ export async function rewriteFollowUpQuery(
     .replace('{query}', () => query)
 
   try {
-    // 與 llm-generation 相同：model 為執行期字串，繞過 Workers AI 的 model 字面型別
-    const run = env.AI.run as unknown as (
-      model: string,
-      inputs: Record<string, unknown>,
-      options?: { gateway: { id: string } }
-    ) => Promise<LLMResponse>
-    const result = await withTimeout(
-      run(
-        model,
-        { messages: [{ role: 'user', content: prompt }], max_tokens: 120 },
-        gatewayOptions
+    // model 為執行期字串，繞過 Workers AI 的 model 字面型別。
+    // 必須以 env.AI.run(...) 呼叫：把 run 取成獨立變數再呼叫會遺失 this，
+    // Workers AI binding 會立刻丟 TypeError（Cannot set properties of undefined (setting '#options')），
+    // 被下方 catch 吞掉後改寫永遠是 null，追問就失去上下文。
+    const ai = env.AI as unknown as {
+      run: (
+        model: string,
+        inputs: Record<string, unknown>,
+        options?: Record<string, unknown>
+      ) => Promise<LLMResponse>
+    }
+    const rewriteStartedAt = new Date()
+    // 容量不足（3040）等暫時性錯誤：主模型帶 rejectIfBusy 會立刻回來，時間還夠就再打一次，
+    // 仍失敗改用備援模型；改寫失敗追問會失去上下文
+    const rewriteDeadline = Date.now() + REWRITE_TIMEOUT_MS
+    const { result, meta } = await withTimeout(
+      callWithModelFallback(
+        (m, runOptions) =>
+          ai.run(
+            m,
+            {
+              messages: [{ role: 'user', content: prompt }],
+              max_tokens: 120,
+              ...buildThinkingParams(m, false),
+            },
+            runOptions
+          ),
+        {
+          primaryModel: model,
+          fallbackModel: params.fallbackModel,
+          runOptions: gatewayOptions,
+          deadlineAt: rewriteDeadline,
+          backoffMs: REWRITE_RETRY_BACKOFF_MS,
+          minRemainingMs: REWRITE_RETRY_MIN_REMAINING_MS,
+          fallbackMinRemainingMs: REWRITE_RETRY_MIN_REMAINING_MS,
+        }
       ),
       REWRITE_TIMEOUT_MS,
       'followup-rewrite'
     )
-    const raw = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'followup-rewrite', meta.model_used)
+    const raw = resultNorm.text
     const rewritten = sanitizeRewrittenQuery(raw, query)
     logGeneration(params.langfuseParent ?? null, {
       name: 'followup-rewrite',
-      model,
+      startTime: rewriteStartedAt,
+      model: meta.model_used,
+      metadata: { ...meta },
       input: [{ role: 'user', content: prompt }],
       output: raw,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
     if (!rewritten) return null
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, raw), estimated: true }
-    return { rewritten, usage }
-  } catch {
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
+    return { rewritten, usage, modelMeta: meta }
+  } catch (err) {
+    // 失敗時沿用原 query，但要留下紀錄：之前靜默吞錯讓改寫壞掉近三個月都沒被發現
+    console.warn(`[followup-rewrite] failed model=${model}: ${String(err)}`)
     return null
   }
 }

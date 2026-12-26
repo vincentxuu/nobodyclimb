@@ -29,7 +29,7 @@ GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 
 # ===== 選填：AI Provider =====
 
-# LLM provider：cloudflare | openai | anthropic | google | github，預設 cloudflare
+# LLM provider：cloudflare | openai | anthropic | google | openrouter | opencode，預設 cloudflare
 # LLM_PROVIDER=cloudflare
 # Embedding provider：cloudflare | openai | google，預設同 LLM_PROVIDER
 # 注意：更換 EMBEDDING_PROVIDER 需重新索引 Vectorize 內所有文件
@@ -37,7 +37,10 @@ GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 # OPENAI_API_KEY=
 # ANTHROPIC_API_KEY=
 # GOOGLE_AI_API_KEY=
-# GITHUB_TOKEN=
+# OPENROUTER_API_KEY=
+# OPENCODE_API_KEY=
+# OPENCODE_ZEN_API_KEY=  # 相容既有 Zen secret
+# OPENCODE_GO_API_KEY=  # Go Decision API（Agent Judge）
 
 # ===== 選填：Langfuse Observability =====
 

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { getTranslations } from 'next-intl/server'
 import { SITE_NAME, SITE_URL } from '@/lib/constants'
-import { buildHreflangAlternates, buildOgLocale } from '@/lib/i18n-metadata'
+import { buildLocalizedAlternates, buildLocalizedUrl, buildOgLocale } from '@/lib/i18n-metadata'
 import ProfileClient from './ProfileClient'
 
 // 強制動態渲染，避免快取問題
@@ -110,7 +110,7 @@ export async function generateMetadata({
       title: `${title} | ${SITE_NAME}`,
       description,
       type: 'profile',
-      url: `${SITE_URL}/biography/profile/${slug}`,
+      url: buildLocalizedUrl(locale, `/biography/profile/${slug}`),
       images: [
         {
           url: image,
@@ -128,10 +128,7 @@ export async function generateMetadata({
       description,
       images: [image],
     },
-    alternates: {
-      canonical: `${SITE_URL}/biography/profile/${slug}`,
-      languages: buildHreflangAlternates(`/biography/profile/${slug}`),
-    },
+    alternates: buildLocalizedAlternates(locale, `/biography/profile/${slug}`),
   }
 }
 

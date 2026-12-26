@@ -4,6 +4,7 @@
  * 對應 apps/web/src/hooks/api/useCrags.ts
  * 使用 API 取得真實資料，取代靜態 mock data
  */
+import type { TideForecast } from '@nobodyclimb/types'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 import type {
@@ -160,6 +161,24 @@ export function useCragDetail(id: string) {
     enabled: !!id,
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
+  })
+}
+
+/**
+ * 獲取岩場潮汐預報（對應 web 的 useCragTides）
+ * 沒有設定潮汐預報點的岩場回傳 null；失敗時由呼叫端隱藏區塊
+ */
+export function useCragTides(cragId: string) {
+  return useQuery({
+    queryKey: ['crag', cragId, 'tides'],
+    queryFn: async (): Promise<TideForecast | null> => {
+      const response = await apiClient.get(`/crags/${cragId}/tides`)
+      return extractData<TideForecast | null>(response) ?? null
+    },
+    enabled: !!cragId,
+    staleTime: 30 * 60 * 1000,
+    gcTime: GC_TIME,
+    retry: 1,
   })
 }
 

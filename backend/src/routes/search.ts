@@ -28,7 +28,7 @@ searchRoutes.get(
     tags: ['Search'],
     summary: '全域搜尋',
     description:
-      '搜尋文章、岩場、岩館、相簿、影片等內容。可透過 type 參數指定搜尋類型，若未指定則搜尋所有類型。文章依 lang 篩選語系（zh/en/ja/all，未帶時為 zh）。',
+      '搜尋文章、岩場、岩館、相簿、影片等內容。可透過 type 參數指定搜尋類型，若未指定則搜尋所有類型。文章依 lang 篩選語系（zh/en/ja/all（zh-CN 對應 zh，ko 對應 en），未帶時為 zh）。',
     responses: {
       200: { description: '搜尋成功，回傳符合條件的結果' },
       400: { description: '搜尋關鍵字不符合要求（至少需要 2 個字元）' },
@@ -86,7 +86,8 @@ searchRoutes.get(
       const gyms = await c.env.DB.prepare(
         `SELECT id, name, slug, description, cover_image, city, 'gym' as type
          FROM gyms
-         WHERE name LIKE ? OR description LIKE ? OR address LIKE ? OR city LIKE ?
+         WHERE (name LIKE ? OR description LIKE ? OR address LIKE ? OR city LIKE ?)
+           AND deleted_at IS NULL AND status <> 'closed'
          ORDER BY is_featured DESC, rating_avg DESC
          LIMIT ?`
       )
@@ -192,7 +193,9 @@ searchRoutes.get(
     suggestions.push(...crags.results.map((cr) => cr.name))
 
     // Get gym names
-    const gyms = await c.env.DB.prepare(`SELECT name FROM gyms WHERE name LIKE ? LIMIT 3`)
+    const gyms = await c.env.DB.prepare(
+      `SELECT name FROM gyms WHERE name LIKE ? AND deleted_at IS NULL AND status <> 'closed' LIMIT 3`
+    )
       .bind(searchPattern)
       .all<{ name: string }>()
     suggestions.push(...gyms.results.map((g) => g.name))

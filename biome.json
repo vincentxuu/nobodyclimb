@@ -67,6 +67,10 @@
       "!**/backend/scripts",
       "!**/*.min.js",
       "!**/public/data",
+      "!**/client-namespaces.ts",
+      "!**/messages/zh-CN",
+      "!**/data/i18n/zh-CN",
+      "!**/training-plan.zh-CN.json",
       "!**/.claude/settings.local.json"
     ]
   }

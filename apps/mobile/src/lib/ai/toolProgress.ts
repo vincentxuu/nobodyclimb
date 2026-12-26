@@ -40,6 +40,8 @@ const TOOL_LABELS: Record<string, string> = {
   recall_memory: '回想記憶',
   user_profile: '讀取攀登紀錄',
   manage_goals: '查詢目標',
+  list_goals: '查詢目標清單',
+  draft_goal_change: '建立目標變更草稿',
   recommend: '產生推薦',
   suggest_training: '分析訓練建議',
   coaching_agent: '教練分析',

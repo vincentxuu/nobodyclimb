@@ -2,6 +2,7 @@ import type { Env } from '../../types'
 import type { LangfuseParent } from '../../utils/langfuse'
 import { endSpan, startSpan } from '../../utils/langfuse'
 import { runJudge } from '../core/llm'
+import { runOpenCodeGoJudge } from './opencode-go-judge'
 import type { ModelMap } from './types'
 
 // ---------------------------------------------------------------------------
@@ -21,17 +22,17 @@ export async function runAsyncJudge(
 }> {
   const judgeSpan = startSpan(langfuseParent ?? null, 'judge')
   try {
-    const result = await runJudge(
-      env,
-      query,
-      context,
-      answer,
-      {
-        model: models.judge.model,
-        timeoutMs: 10000,
-      },
-      judgeSpan
-    )
+    const result =
+      models.judge.provider === 'opencode-go'
+        ? await runOpenCodeGoJudge(env, query, context, answer, models.judge.model, judgeSpan)
+        : await runJudge(
+            env,
+            query,
+            context,
+            answer,
+            { model: models.judge.model, timeoutMs: 10000 },
+            judgeSpan
+          )
     endSpan(judgeSpan, {
       output: { groundedness: result.groundedness, quality: result.quality },
       metadata: { provider: models.judge.provider, model: models.judge.model },

@@ -6,12 +6,25 @@ import {
   TOOL_SELECTION_PROMPT,
 } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
-import { logGeneration } from '../../utils/langfuse'
-import { buildThinkingParams } from '../orchestrators/ai-graph/providers/cloudflare'
+import { logGeneration, logJudgeScores } from '../../utils/langfuse'
 import type { TokenUsageInfo } from '../orchestrators/pipeline/types'
 import toolRegistry from '../orchestrators/tool-registry'
 import { DEFAULT_LIGHTWEIGHT_MODEL } from './config'
-import { estimateTokens, extractResponseText, type LLMResponse } from './types'
+import {
+  normalizeAIResult,
+  streamChunkText,
+  toLangfuseUsage,
+  toTokenUsageInfo,
+  warnIfOutputStarved,
+} from './llm-response'
+import { callWithModelFallback, type ModelCallMeta, modelCallMetaOf } from './model-fallback'
+import { buildThinkingParams } from './model-params'
+import type { LLMResponse } from './types'
+
+const TOOL_SELECTION_MAX_TOKENS = 512
+
+/** tool selection 遇到暫時性錯誤時的重試等待（毫秒） */
+const TOOL_SELECTION_RETRY_BACKOFF_MS = 300
 
 // LLM A：解析查詢意圖，選擇搜尋工具與參數
 // 失敗時回傳 null，由呼叫方 fallback 到 regex 方法
@@ -24,8 +37,14 @@ export async function parseQueryWithLLM(
   regions: string[],
   gatewayOptions?: { gateway: { id: string } },
   promptTemplate?: string,
-  langfuseParent?: LangfuseParent | null
-): Promise<{ result: ParsedQuery | null; usage?: TokenUsageInfo }> {
+  langfuseParent?: LangfuseParent | null,
+  fallbackModel?: string
+): Promise<{
+  result: ParsedQuery | null
+  usage?: TokenUsageInfo
+  /** 實際選工具的模型（主模型容量不足改用備援模型時不同） */
+  modelMeta?: ModelCallMeta
+}> {
   const prompt = (promptTemplate ?? TOOL_SELECTION_PROMPT)
     .replace('{crags}', crags.join('、') || '無')
     .replace('{areas}', areas.join('、') || '無')
@@ -33,33 +52,50 @@ export async function parseQueryWithLLM(
     .replace('{query}', query)
 
   let rawResult: LLMResponse | undefined
+  let modelMeta: ModelCallMeta
+  const toolSelectionStartedAt = new Date()
   try {
-    rawResult = (await env.AI.run(
-      llmModel,
-      { messages: [{ role: 'user', content: prompt }] },
-      gatewayOptions
-    )) as LLMResponse
-  } catch {
-    return { result: null }
+    // 主模型帶 rejectIfBusy，容量不足（3040）等暫時性錯誤重試一次，仍失敗改用備援模型；都失敗才退回 regex
+    const out = await callWithModelFallback(
+      (model, runOptions) =>
+        (env.AI.run as Function)(
+          model,
+          {
+            messages: [{ role: 'user', content: prompt }],
+            // 明確設定：不設會套 Workers AI 預設 256，multi_tool 的 steps JSON 會被截斷、
+            // gpt-oss 無法關閉的推理也會把正文擠掉
+            max_tokens: TOOL_SELECTION_MAX_TOKENS,
+            ...buildThinkingParams(model, false),
+          },
+          runOptions
+        ) as Promise<LLMResponse>,
+      {
+        primaryModel: llmModel,
+        fallbackModel,
+        runOptions: gatewayOptions,
+        backoffMs: TOOL_SELECTION_RETRY_BACKOFF_MS,
+      }
+    )
+    rawResult = out.result
+    modelMeta = out.meta
+  } catch (err) {
+    const meta = modelCallMetaOf(err)
+    return meta ? { result: null, modelMeta: meta } : { result: null }
   }
 
-  const text = extractResponseText(rawResult)
+  const rawResultNorm = normalizeAIResult(rawResult)
+  warnIfOutputStarved(rawResultNorm, 'tool-selection', modelMeta.model_used)
+  const text = rawResultNorm.text
   logGeneration(langfuseParent ?? null, {
     name: 'tool-selection',
-    model: llmModel,
+    startTime: toolSelectionStartedAt,
+    model: modelMeta.model_used,
     input: [{ role: 'user', content: prompt }],
     output: text,
-    usage: rawResult.usage
-      ? {
-          promptTokens: rawResult.usage.prompt_tokens,
-          completionTokens: rawResult.usage.completion_tokens,
-          totalTokens: rawResult.usage.total_tokens,
-        }
-      : undefined,
+    usage: toLangfuseUsage(rawResultNorm.usage),
+    metadata: { ...modelMeta },
   })
-  const usage: TokenUsageInfo = rawResult.usage
-    ? { ...rawResult.usage, estimated: false }
-    : { ...estimateTokens(prompt, text), estimated: true }
+  const usage: TokenUsageInfo = toTokenUsageInfo(rawResultNorm, prompt)
 
   try {
     const jsonText = text
@@ -69,7 +105,7 @@ export async function parseQueryWithLLM(
     const parsed = JSON.parse(jsonText) as ParsedQuery
 
     if (!parsed.tool || !toolRegistry.getValidToolNames().includes(parsed.tool)) {
-      return { result: null, usage }
+      return { result: null, usage, modelMeta }
     }
     if (
       !parsed.query_type ||
@@ -112,9 +148,9 @@ export async function parseQueryWithLLM(
     if (parsed.alternative && !toolRegistry.getValidToolNames().includes(parsed.alternative)) {
       parsed.alternative = undefined
     }
-    return { result: parsed, usage }
+    return { result: parsed, usage, modelMeta }
   } catch {
-    return { result: null, usage }
+    return { result: null, usage, modelMeta }
   }
 }
 
@@ -129,29 +165,25 @@ export async function generateHyDE(
 ): Promise<{ doc: string; usage?: TokenUsageInfo }> {
   const prompt = (promptTemplate ?? HYDE_PROMPT).replace('{query}', query)
   try {
-    const result = (await env.AI.run(
+    const hydeStartedAt = new Date()
+    const result = (await (env.AI.run as Function)(
       llmModel,
-      { messages: [{ role: 'user', content: prompt }] },
+      { messages: [{ role: 'user', content: prompt }], ...buildThinkingParams(llmModel, false) },
       gatewayOptions
     )) as LLMResponse
 
-    const doc = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'hyde', llmModel)
+    const doc = resultNorm.text
     logGeneration(langfuseParent ?? null, {
       name: 'hyde',
+      startTime: hydeStartedAt,
       model: llmModel,
       input: [{ role: 'user', content: prompt }],
       output: doc,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, doc), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
     return { doc, usage }
   } catch {
     return { doc: '' }
@@ -172,33 +204,33 @@ export async function generateMultipleQueries(
     .replace(/\{count\}/g, String(count))
     .replace('{query}', query)
   try {
+    const multiQueryStartedAt = new Date()
     const result = (await (env.AI.run as Function)(
       model,
-      { messages: [{ role: 'user', content: prompt }], max_tokens: 200 },
+      {
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 200,
+        ...buildThinkingParams(model, false),
+      },
       gatewayOptions
     )) as LLMResponse
-    const text = extractResponseText(result)
+    const resultNorm = normalizeAIResult(result)
+    warnIfOutputStarved(resultNorm, 'multi-query', model)
+    const text = resultNorm.text
     logGeneration(langfuseParent ?? null, {
       name: 'multi-query',
+      startTime: multiQueryStartedAt,
       model,
       input: [{ role: 'user', content: prompt }],
       output: text,
-      usage: result.usage
-        ? {
-            promptTokens: result.usage.prompt_tokens,
-            completionTokens: result.usage.completion_tokens,
-            totalTokens: result.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(resultNorm.usage),
     })
     const queries = text
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l.length > 0)
       .slice(0, count)
-    const usage: TokenUsageInfo = result.usage
-      ? { ...result.usage, estimated: false }
-      : { ...estimateTokens(prompt, text), estimated: true }
+    const usage: TokenUsageInfo = toTokenUsageInfo(resultNorm, prompt)
     return { queries, usage }
   } catch {
     return { queries: [] }
@@ -217,6 +249,7 @@ export async function streamLLMGeneration(
   langfuseParent?: LangfuseParent | null
 ): Promise<string> {
   // 生成一律關 thinking，參數依模型家族由 buildThinkingParams 統一決定（與非串流路徑一致）
+  const streamStartedAt = new Date()
   const stream = (await (env.AI.run as Function)(
     model,
     { messages, max_tokens: maxTokens, stream: true, ...buildThinkingParams(model, false) },
@@ -245,13 +278,13 @@ export async function streamLLMGeneration(
         const payload = line.slice(6).trim()
         if (payload === '[DONE]') break
         try {
-          const parsed = JSON.parse(payload) as { response?: string }
-          if (!parsed.response) continue
+          const token = streamChunkText(JSON.parse(payload))
+          if (!token) continue
 
-          fullText += parsed.response
+          fullText += token
           if (suggestionsStarted) continue
 
-          slideBuffer += parsed.response
+          slideBuffer += token
           const markerIdx = slideBuffer.indexOf(MARKER)
           if (markerIdx !== -1) {
             const beforeMarker = slideBuffer.slice(0, markerIdx)
@@ -276,6 +309,7 @@ export async function streamLLMGeneration(
 
   logGeneration(langfuseParent ?? null, {
     name: 'llm-generation-stream',
+    startTime: streamStartedAt,
     model,
     input: messages,
     output: fullText,
@@ -345,6 +379,8 @@ export async function runJudge(
     timeoutMs?: number
     contextTruncate?: number
     promptTemplate?: string
+    /** Langfuse score 名稱前綴；self-reflection 的第二次 judge 用 judge.regen 與首次區隔 */
+    scoreNamePrefix?: string
   } = {},
   langfuseParent?: LangfuseParent | null
 ): Promise<{
@@ -356,7 +392,13 @@ export async function runJudge(
   contextTruncated: boolean
   usage?: TokenUsageInfo
 }> {
-  const { model: judgeModel, timeoutMs = 8000, contextTruncate = 2000, promptTemplate } = opts
+  const {
+    model: judgeModel,
+    timeoutMs = 8000,
+    contextTruncate = 2000,
+    promptTemplate,
+    scoreNamePrefix,
+  } = opts
   const truncatedContext = context.slice(0, contextTruncate)
   const judgePrompt = (promptTemplate ?? JUDGE_PROMPT)
     .replace('{context}', truncatedContext)
@@ -369,6 +411,7 @@ export async function runJudge(
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('judge timeout')), timeoutMs)
     )
+    const judgeStartedAt = new Date()
     const judgePromise = (env.AI.run as Function)(model, {
       messages: [
         {
@@ -379,30 +422,32 @@ export async function runJudge(
         { role: 'user', content: judgePrompt },
       ],
       max_tokens: 60,
+      ...buildThinkingParams(model, false),
     }) as Promise<LLMResponse>
 
     const judgeResult = await Promise.race([judgePromise, timeoutPromise])
-    const rawResponse = extractResponseText(judgeResult)
+    const judgeResultNorm = normalizeAIResult(judgeResult)
+    warnIfOutputStarved(judgeResultNorm, 'judge', model)
+    const rawResponse = judgeResultNorm.text
     const scores = parseJudgeResponse(rawResponse)
     logGeneration(langfuseParent ?? null, {
       name: 'judge',
+      startTime: judgeStartedAt,
       model,
       input: [
         { role: 'system', content: '只回傳 JSON，不含任何說明文字。' },
         { role: 'user', content: judgePrompt },
       ],
       output: rawResponse,
-      usage: judgeResult.usage
-        ? {
-            promptTokens: judgeResult.usage.prompt_tokens,
-            completionTokens: judgeResult.usage.completion_tokens,
-            totalTokens: judgeResult.usage.total_tokens,
-          }
-        : undefined,
+      usage: toLangfuseUsage(judgeResultNorm.usage),
     })
-    const usage: TokenUsageInfo = judgeResult.usage
-      ? { ...judgeResult.usage, estimated: false }
-      : { ...estimateTokens(judgePrompt, rawResponse), estimated: true }
+    // 只有 judge 成功回應才送 score；timeout / 錯誤走下面的 catch，不送
+    logJudgeScores(
+      langfuseParent ?? null,
+      { ...scores, rawResponse },
+      { model, namePrefix: scoreNamePrefix }
+    )
+    const usage: TokenUsageInfo = toTokenUsageInfo(judgeResultNorm, judgePrompt)
     return {
       ...scores,
       rawResponse,

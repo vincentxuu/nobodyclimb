@@ -214,6 +214,36 @@ EOF
 
   done <<< "$TABLES"
 
+  # 匯出索引與觸發器（放在資料之後：還原時先寫資料再建索引較快，觸發器也不會在還原資料時被觸發）
+  # 以前只匯出 CREATE TABLE，用備份還原的資料庫會少掉所有索引（見 backend/migrations/0085）
+  echo ""
+  echo "   ⏳ 導出索引與觸發器..."
+  set +e
+  OBJECTS_JSON=$(npx wrangler d1 execute "$DB_NAME" \
+    --remote \
+    --command="SELECT type, name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type, name" \
+    --json 2>/dev/null)
+  OBJECTS_EXIT=$?
+  set -e
+
+  if [ "$OBJECTS_EXIT" -ne 0 ] || [ -z "$OBJECTS_JSON" ]; then
+    echo "❌ 錯誤: 無法取得索引與觸發器，備份不完整"
+    exit 1
+  fi
+
+  # 每個語句輸出成單行（先去掉 -- 註解）：restore-d1-sql.sh 大檔會每 1000 行切檔執行，
+  # 多行的觸發器若剛好被切開就會失敗
+  {
+    echo ""
+    echo "-- Indexes & Triggers"
+    echo "$OBJECTS_JSON" | jq -r '.[0].results[]
+      | "DROP \(.type | ascii_upcase) IF EXISTS \(.name);",
+        "\(.sql | gsub("--[^\n]*"; "") | gsub("\\s+"; " ") | rtrimstr(" ") | rtrimstr(";"));"'
+  } >> "$DUMP_FILE"
+
+  OBJECT_COUNT=$(echo "$OBJECTS_JSON" | jq '.[0].results | length')
+  echo "   ✓ $OBJECT_COUNT 個索引與觸發器"
+
   # 寫入 SQL footer
   cat >> "$DUMP_FILE" <<'EOF'
 

@@ -120,6 +120,24 @@ beforeEach(() => {
 })
 
 describe('POST /ai/ask?stream=true', () => {
+  it('草稿獨立傳送，確認票證不會存進聊天紀錄', async () => {
+    state.askStreamImpl = async (write: (data: string) => Promise<void>) => {
+      await write(
+        JSON.stringify({
+          type: 'draft',
+          draft: { id: 'draft1', approval_token: 'private-approval' },
+        })
+      )
+      return { query_id: 'q1', answer: '待確認', sources: [], suggested_questions: [] }
+    }
+    const { env } = fakeEnv()
+    const body = await readAll(await request(env))
+    expect(body).toContain('"type":"draft"')
+    expect(body).toContain('private-approval')
+    expect(chatRepo.saveTurn).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(chatRepo.saveTurn.mock.calls)).not.toContain('private-approval')
+  })
+
   it('正常完成：記實際 token、存一問一答、送 done，不退款', async () => {
     state.askStreamImpl = async (write) => {
       await write(JSON.stringify({ type: 'token', token: '龍洞' }))

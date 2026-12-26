@@ -13,12 +13,23 @@ export function gradeRange(center: number, spread: number): { $gte: number; $lte
   return { $gte: center - spread, $lte: center + spread }
 }
 
-/** 解析使用者輸入的路線類型文字為標準 DB 值 */
-export function parseRouteType(input: string): 'sport' | 'trad' | 'boulder' | 'mixed' | null {
-  const lower = input.toLowerCase()
-  if (lower.includes('運攀') || lower.includes('sport')) return 'sport'
-  if (lower.includes('傳攀') || lower.includes('trad')) return 'trad'
-  if (lower.includes('抱石') || lower.includes('boulder')) return 'boulder'
-  if (lower.includes('混合') || lower.includes('mixed')) return 'mixed'
-  return null
+// 「抱石難關」描述的是動作風格，運攀與傳攀路線也可能出現。
+export const BOULDER_STYLE =
+  /抱石\s*(?:型|式|風格|般)?(?:的)?\s*(?:難關|難點|動作|段落|段|起攀)|\bboulder(?:ing)?\s+(?:crux|move|sequence)\b/gi
+
+const ROUTE_TYPES = [
+  ['sport', /運動?攀|\bsport\b/i],
+  ['trad', /傳統?攀|\btrad(?:itional)?\b/i],
+  ['boulder', /抱石|\bboulder(?:ing)?\b/i],
+  ['toprope', /上方架繩|上方確保|\btop[ -]?rope\b/i],
+  ['mixed', /混合攀登|^混合$|\bmixed\b/i],
+] as const
+
+/** 解析明確的單一路線類型，多個類型並列時不限制成第一個。 */
+export function parseRouteType(
+  input: string
+): 'sport' | 'trad' | 'boulder' | 'mixed' | 'toprope' | null {
+  const text = input.replace(BOULDER_STYLE, ' ')
+  const matches = ROUTE_TYPES.filter(([, pattern]) => pattern.test(text))
+  return matches.length === 1 ? matches[0][0] : null
 }

@@ -52,6 +52,7 @@ export async function planningNode(state: GraphState): Promise<Partial<GraphStat
     try {
       const planPromise = llmProvider.chat([{ role: 'user', content: prompt }], {
         model: cfg.llm_model,
+        thinking: false,
         gatewayOptions: state.gatewayOptions,
       })
 

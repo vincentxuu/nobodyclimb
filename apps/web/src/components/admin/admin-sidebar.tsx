@@ -10,6 +10,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   FileText,
+  Globe,
   LayoutDashboard,
   type LucideIcon,
   Megaphone,
@@ -51,6 +52,7 @@ const MAIN_ITEMS: NavItem[] = [
   { href: '/admin/gyms', label: '岩館管理', icon: Building2 },
   { href: '/admin/broadcast', label: '廣播通知', icon: Megaphone },
   { href: '/admin/analytics', label: '數據分析', icon: BarChart3 },
+  { href: '/admin/site-analytics', label: '網站流量', icon: Globe },
   { href: '/admin/logs', label: '訪問日誌', icon: FileText },
   { href: '/admin/notifications', label: '通知監控', icon: Bell },
 ]

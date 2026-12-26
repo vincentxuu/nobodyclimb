@@ -1,7 +1,37 @@
-import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
+import { OMIT_MISSING_FIELDS_RULE, SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
+import { TimeoutError, withTimeout } from '../../../../utils/timeout'
+import {
+  buildSqlResultHeader,
+  formatSqlFallback,
+  formatSqlRowForLLM,
+} from '../../../core/documents'
+import {
+  type NormalizedLLMResult,
+  normalizeAIResult,
+  toLangfuseUsage,
+  warnIfOutputStarved,
+} from '../../../core/llm-response'
+import {
+  callWithModelFallback,
+  type ModelCallMeta,
+  modelCallMetaOf,
+} from '../../../core/model-fallback'
+import { buildThinkingParams } from '../../../core/model-params'
+import { recommendationLimit } from '../../../core/recommendation-count'
+import { isRecommendationQuery } from '../../../core/route-closure'
+import { isTransientAIError } from '../../../core/transient-retry'
+import {
+  buildClaimedAscentsBlock,
+  CLAIM_AWARE_TEMPLATES,
+  findClaimedAscentMessages,
+} from '../../../domain/claimed-ascents'
+import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
-import { LLMResponse, PipelineContext, PipelineStep } from '../types'
+import { recommendationCandidates } from '../../recommendation-candidates'
+import { compareGrades, noMatchingGrade, videoAnswer } from '../sql-facts'
+import { PipelineContext, PipelineStep } from '../types'
+import { prepareSqlAnswer } from '../utils'
 
 export const textToSqlStep: PipelineStep = {
   id: 'text-to-sql',
@@ -56,18 +86,43 @@ async function handleSqlPath(
 ): Promise<PipelineContext> {
   const { env, request, pipelineConfig, gatewayOptions, trace, queryService } = ctx
   const { query } = request
-  const template = ctx.sqlTemplate
 
-  if (!template || !TextToSqlService.isSupported(template)) {
+  if (!ctx.sqlTemplate || !TextToSqlService.isSupported(ctx.sqlTemplate)) {
     return fallbackToRag(ctx, 'no_template')
   }
 
+  // 「最難 / 最簡單的路線」：清單依數值難度排序，必要時從分佈模板改成清單（GT-078）
+  const sorted = applyGradeSortIntent(
+    ctx.sqlTemplate,
+    { ...(ctx.sqlParams || {}) } as Record<string, unknown>,
+    query
+  )
+  const template = sorted.template
+
   try {
-    const params = { ...(ctx.sqlParams || {}) } as Record<string, unknown>
+    const params = sorted.params
 
     // 個人完攀模板注入 user_id
     if (TextToSqlService.isPersonalTemplate(template)) {
       params.user_id = ctx.userId
+    }
+
+    const crags = (ctx.preloadedCrags ?? []).filter((c) => query.includes(c.name))
+    if (
+      crags.length > 1 &&
+      (template === 'GRADE_DISTRIBUTION' ||
+        (template === 'RANK_CRAGS_BY_ROUTES' && /難度分[布佈]/.test(query)))
+    ) {
+      const grades = await sqlService.gradeDistributions(crags.map((c) => c.id))
+      const answer = compareGrades(crags, grades)
+      return await finishSql(
+        ctx,
+        'GRADE_DISTRIBUTION',
+        params,
+        { rows: grades },
+        prepareSqlAnswer(answer, 'GRADE_DISTRIBUTION', []),
+        'sql'
+      )
     }
 
     // 需要岩場 ID 的模板：解析 crag_name → crag_id
@@ -106,114 +161,223 @@ async function handleSqlPath(
       params.limit = pipelineConfig.list_response_limit
     }
 
+    if (template === 'ROUTES_WITH_VIDEOS' && isRecommendationQuery(query)) {
+      params.limit = recommendationLimit(query)
+      params.excluded_ids = ctx.climbed_route_ids
+      params.preferred_ids = ctx.recommendationIntent?.preferred
+    }
+
     // 執行 SQL 模板
     const result = await sqlService.execute(template, params)
+    if (
+      template === 'RANK_CRAGS_BY_ROUTES' &&
+      params.grade &&
+      result.rows.length &&
+      (trace.query_parsing as { catalog_lookup?: boolean } | undefined)?.catalog_lookup
+    ) {
+      const counts = result.rows.map((r) => `${r.name} ${r.route_count} 條`).join('、')
+      const answer = `各岩場 ${params.grade} 路線數為${counts}。`
+      return await finishSql(
+        ctx,
+        template,
+        params,
+        result,
+        prepareSqlAnswer(answer, template, result.rows),
+        'sql'
+      )
+    }
+    if (template === 'ROUTES_WITH_VIDEOS') {
+      const rows = result.rows
+        .filter((r) => !r.route_status)
+        .map((r) => ({ ...r, latestVideoUrl: `https://youtube.com/watch?v=${r.youtube_id}` }))
+      const answer = (ctx.recommendationIntent?.notice ?? '') + videoAnswer(result, query)
+      const prepared = prepareSqlAnswer(answer, template, rows)
+      return await finishSql(ctx, template, params, result, prepared, 'sql')
+    }
+    // 指定難度查無路線時，必須保留篩選條件，不能誤答整座岩場共 0 條。
+    if (
+      template === 'COUNT_ROUTES_AT_CRAG' &&
+      result.rows[0]?.count === 0 &&
+      typeof params.crag_id === 'string' &&
+      (params.grade || params.grade_min || params.grade_max)
+    ) {
+      const grades = await sqlService.gradeDistributions([params.crag_id])
+      const answer = noMatchingGrade(result.rows[0], params, grades)
+      return await finishSql(
+        ctx,
+        template,
+        params,
+        result,
+        prepareSqlAnswer(answer, template, result.rows),
+        'sql'
+      )
+    }
+
+    // 使用者在對話中說過的完攀（資料庫可能還沒記錄），組答案時一併列出
+    const claimedAscents = CLAIM_AWARE_TEMPLATES.has(template)
+      ? findClaimedAscentMessages(ctx.recentHistory)
+      : []
+    if (claimedAscents.length > 0) {
+      trace.claimed_ascent_messages = claimedAscents.length
+    }
 
     if (result.rows.length === 0) {
-      // 個人模板空結果：直接回傳友善訊息，不 fallback 到 RAG（避免幻覺）
+      // 個人模板空結果：對話中沒提過完攀就直接回傳友善訊息，不 fallback 到 RAG（避免幻覺）；
+      // 對話中提過完攀時仍交給 LLM，才能列出對話裡的路線，而不是回「你還沒有完攀紀錄」
       if (TextToSqlService.isPersonalTemplate(template)) {
-        return await emptyPersonalResponse(ctx, template)
+        if (claimedAscents.length === 0) {
+          return await emptyPersonalResponse(ctx, template)
+        }
+      } else {
+        return fallbackToRag(ctx, 'empty_result')
       }
-      return fallbackToRag(ctx, 'empty_result')
     }
 
     // 用輕量 LLM 組裝自然語言回答
     // 清單模板：去除 description 避免 payload 過大，並動態調整 max_tokens
+    // 每筆資料先用 formatSqlRowForLLM 統一成與 pipeline/agent 共用的一段式格式，
+    // 避免 SQL 路徑與其他 RAG 模式的回覆格式不一致。
     const assemblyRows = isListTemplate
       ? result.rows.map(({ description, ...rest }) => rest)
       : result.rows
-    const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
+    const assemblyMaxTokens = Math.min(
+      200 + (result.rows.length + claimedAscents.length) * 30,
+      2000
+    )
 
-    const assemblyPrompt = SQL_RESULT_ASSEMBLY_PROMPT.replace('{query}', query)
-      .replace('{count}', String(result.rows.length))
-      .replace('{results}', JSON.stringify(assemblyRows, null, 2))
+    const resultMeta = { total: result.total, sort: result.sort }
+    // 第一行是查詢摘要（真實總數 / 數量已套用的條件 / 封閉路線提醒），D1 覆寫的 prompt 也會拿到
+    const resultHeader = buildSqlResultHeader({
+      template,
+      rows: assemblyRows,
+      params,
+      meta: resultMeta,
+    })
+    const formattedRows =
+      assemblyRows.length > 0
+        ? [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+            .filter(Boolean)
+            .join('\n')
+        : '（個人紀錄中沒有符合的完攀紀錄）'
 
-    const llmResult = (await env.AI.run(
-      pipelineConfig.lightweight_model,
-      { messages: [{ role: 'user', content: assemblyPrompt }], max_tokens: assemblyMaxTokens },
-      gatewayOptions
-    )) as LLMResponse
+    const assemblyPromptTemplate =
+      ctx.prompts['SQL_RESULT_ASSEMBLY_PROMPT'] ?? SQL_RESULT_ASSEMBLY_PROMPT
+    const assemblyPrompt =
+      assemblyPromptTemplate
+        .replace('{query}', query)
+        .replace('{count}', String(result.rows.length))
+        .replace('{total}', String(result.total ?? result.rows.length))
+        .replace('{results}', formattedRows) +
+      (assemblyRows.length > 0 || claimedAscents.length > 0
+        ? `\n\n補充格式規則：${OMIT_MISSING_FIELDS_RULE}`
+        : '') +
+      buildClaimedAscentsBlock(claimedAscents)
 
-    const answer = llmResult.response || formatFallback(query, result.rows, template)
+    const assemblyStartedAt = new Date()
+    // 組答案的模型呼叫沒有自己的 timeout 時，卡住會一路拖到 pipeline_timeout_ms 回 408；
+    // 這裡以 generation_timeout_ms 為上限，逾時改用程式化格式化結果，使用者仍拿得到答案。
+    // Workers AI 容量不足（3040）等暫時性錯誤：時間夠就重試一次，仍失敗則跟逾時一樣改用格式化結果
+    // 主模型帶 rejectIfBusy 重試一次仍失敗時改用備援模型（fallback_model），備援也失敗才用格式化結果
+    let llmNorm: NormalizedLLMResult
+    let assemblyTimedOut = false
+    let assemblyMeta: ModelCallMeta | undefined
+    try {
+      const assemblyDeadline = Date.now() + pipelineConfig.generation_timeout_ms
+      const { result: llmResult, meta } = await withTimeout(
+        callWithModelFallback(
+          (model, runOptions) =>
+            (env.AI.run as Function)(
+              model,
+              {
+                messages: [{ role: 'user', content: assemblyPrompt }],
+                max_tokens: assemblyMaxTokens,
+                ...buildThinkingParams(model, false),
+              },
+              runOptions
+            ) as Promise<unknown>,
+          {
+            primaryModel: pipelineConfig.lightweight_model,
+            fallbackModel: pipelineConfig.fallback_model,
+            runOptions: gatewayOptions,
+            deadlineAt: assemblyDeadline,
+            onRetry: () => {
+              trace.sql_assembly_retry = true
+            },
+          }
+        ),
+        pipelineConfig.generation_timeout_ms,
+        'text-to-sql-assembly'
+      )
+      assemblyMeta = meta
+      llmNorm = normalizeAIResult(llmResult)
+      warnIfOutputStarved(llmNorm, 'text-to-sql', meta.model_used)
+    } catch (err) {
+      assemblyMeta = modelCallMetaOf(err)
+      if (err instanceof TimeoutError) {
+        trace.sql_assembly_timeout = true
+      } else if (isTransientAIError(err)) {
+        trace.sql_assembly_unavailable = true
+      } else {
+        throw err
+      }
+      assemblyTimedOut = true
+      llmNorm = normalizeAIResult(undefined)
+    }
+    if (assemblyMeta) trace.sql_assembly_model = assemblyMeta
+    const assemblyModel =
+      assemblyMeta && !assemblyTimedOut ? assemblyMeta.model_used : pipelineConfig.lightweight_model
+
+    const answer =
+      llmNorm.text ||
+      (result.rows.length > 0
+        ? formatSqlFallback(result.rows, template, resultMeta)
+        : emptyPersonalMessage(template))
+    const prepared = prepareSqlAnswer(answer, template, result.rows)
     logGeneration(ctx.currentLfSpan ?? ctx.langfuseTrace ?? null, {
       name: 'text-to-sql',
-      model: pipelineConfig.lightweight_model,
+      startTime: assemblyStartedAt,
+      model: assemblyModel,
       input: [{ role: 'user', content: assemblyPrompt }],
-      output: answer,
-      usage: llmResult.usage
+      output: prepared.answer,
+      usage: toLangfuseUsage(llmNorm.usage),
+      ...(assemblyTimedOut
         ? {
-            promptTokens: llmResult.usage.prompt_tokens,
-            completionTokens: llmResult.usage.completion_tokens,
-            totalTokens: llmResult.usage.total_tokens,
+            level: 'WARNING' as const,
+            metadata: {
+              timeout: trace.sql_assembly_unavailable !== true,
+              ...(trace.sql_assembly_unavailable === true ? { unavailable: true } : {}),
+              timeout_ms: pipelineConfig.generation_timeout_ms,
+              fallback: 'format',
+              ...(assemblyMeta ?? {}),
+            },
           }
-        : undefined,
+        : assemblyMeta
+          ? { metadata: { ...assemblyMeta } }
+          : {}),
     })
 
     // 追蹤 token 使用
-    if (llmResult.usage) {
+    if (llmNorm.usage) {
       ctx.tokenBreakdown.text_to_sql = {
-        ...llmResult.usage,
-        model: pipelineConfig.lightweight_model,
+        prompt_tokens: llmNorm.usage.prompt_tokens,
+        completion_tokens: llmNorm.usage.completion_tokens,
+        total_tokens: llmNorm.usage.total_tokens,
+        model: assemblyModel,
         estimated: false,
       }
     } else {
       const estP = Math.ceil(assemblyPrompt.length / 2)
-      const estC = Math.ceil(answer.length / 2)
+      const estC = assemblyTimedOut ? 0 : Math.ceil(answer.length / 2)
       ctx.tokenBreakdown.text_to_sql = {
         prompt_tokens: estP,
         completion_tokens: estC,
         total_tokens: estP + estC,
-        model: pipelineConfig.lightweight_model,
+        model: assemblyModel,
         estimated: true,
       }
     }
 
-    trace.text_to_sql = {
-      template,
-      row_count: result.rows.length,
-      path: 'sql',
-    }
-
-    // 將 tokenBreakdown 寫入 trace（earlyReturn 不經過 engine 的 postPipelineProcessing）
-    if (Object.keys(ctx.tokenBreakdown).length > 0) {
-      trace.token_breakdown = ctx.tokenBreakdown
-    }
-
-    // logQuery（使用所有 stage 的 token 總和）
-    const totalTokens = Object.values(ctx.tokenBreakdown).reduce((sum, v) => {
-      if (v && typeof v === 'object' && 'total_tokens' in v)
-        return sum + ((v as { total_tokens: number }).total_tokens ?? 0)
-      return sum
-    }, 0)
-    const queryId = await queryService.logQuery({
-      userId: ctx.userId ?? null,
-      query,
-      response: answer,
-      sources: [],
-      latencyMs: Date.now() - ctx.startTime,
-      tokenCount: totalTokens > 0 ? totalTokens : (llmResult.usage?.total_tokens ?? null),
-      queryType: 'sql',
-      modelUsed: pipelineConfig.lightweight_model,
-      retrievalScore: 0,
-      selfReflectionTriggered: 0,
-      pipelineTrace: Object.keys(trace).length > 0 ? JSON.stringify(trace) : undefined,
-    })
-
-    // KV 快取
-    const response = {
-      answer,
-      sources: [] as import('../../../../types').AISource[],
-      query_id: queryId,
-      suggested_questions: [] as string[],
-      query_route: 'sql' as const,
-    }
-    // 個人模板不快取（資料因使用者不同）
-    if (!TextToSqlService.isPersonalTemplate(template)) {
-      await env.CACHE.put(ctx.cacheKey, JSON.stringify(response), { expirationTtl: ctx.cacheTtl })
-    }
-
-    ctx.earlyReturn = response
-    return ctx
+    return await finishSql(ctx, template, params, result, prepared, assemblyModel, assemblyTimedOut)
   } catch (err) {
     if (err instanceof Error && err.message === 'LOGIN_REQUIRED') {
       return await loginRequiredResponse(ctx)
@@ -221,6 +385,77 @@ async function handleSqlPath(
     ctx.trace.sql_error = err instanceof Error ? err.message : String(err)
     return fallbackToRag(ctx, err instanceof SqlExecutionError ? 'sql_error' : 'unknown_error')
   }
+}
+
+// SQL 直接回答與 LLM 組裝都必須保留同一套紀錄、來源和快取行為。
+async function finishSql(
+  ctx: PipelineContext,
+  template: string,
+  params: Record<string, unknown>,
+  result: { rows: Record<string, unknown>[]; total?: number },
+  prepared: ReturnType<typeof prepareSqlAnswer>,
+  assemblyModel: string,
+  assemblyTimedOut = false
+) {
+  const {
+    env,
+    queryService,
+    trace,
+    request: { query },
+  } = ctx
+  trace.text_to_sql = {
+    template,
+    row_count: result.rows.length,
+    ...(result.total !== undefined ? { total_count: result.total } : {}),
+    ...(params.sort ? { sort: params.sort } : {}),
+    ...(template !== ctx.sqlTemplate ? { template_rerouted_from: ctx.sqlTemplate } : {}),
+    path: 'sql',
+    ...(assemblyTimedOut ? { assembly_timeout: true } : {}),
+  }
+
+  // 將 tokenBreakdown 寫入 trace（earlyReturn 不經過 engine 的 postPipelineProcessing）
+  if (Object.keys(ctx.tokenBreakdown).length > 0) {
+    trace.token_breakdown = ctx.tokenBreakdown
+  }
+
+  // logQuery（使用所有 stage 的 token 總和）
+  const totalTokens = Object.values(ctx.tokenBreakdown).reduce((sum, v) => {
+    if (v && typeof v === 'object' && 'total_tokens' in v)
+      return sum + ((v as { total_tokens: number }).total_tokens ?? 0)
+    return sum
+  }, 0)
+  const queryId = await queryService.logQuery({
+    userId: ctx.userId ?? null,
+    query,
+    response: prepared.answer,
+    // 與回應的 sources 相同；下一輪追問（findPreviousTurnSources）靠這欄找回上一輪列出的路線
+    sources: prepared.sources,
+    latencyMs: Date.now() - ctx.startTime,
+    tokenCount: totalTokens > 0 ? totalTokens : null,
+    queryType: 'sql',
+    modelUsed: assemblyModel,
+    retrievalScore: 0,
+    selfReflectionTriggered: 0,
+    pipelineTrace: Object.keys(trace).length > 0 ? JSON.stringify(trace) : undefined,
+  })
+
+  // KV 快取
+  const response = {
+    ...prepared,
+    query_id: queryId,
+    query_route: 'sql' as const,
+  }
+  // 個人模板不快取（資料因使用者不同）；組答案逾時的降級結果也不快取，下次再試 LLM
+  if (
+    !ctx.request.no_cache &&
+    !TextToSqlService.isPersonalTemplate(template) &&
+    !assemblyTimedOut
+  ) {
+    await env.CACHE.put(ctx.cacheKey, JSON.stringify(response), { expirationTtl: ctx.cacheTtl })
+  }
+
+  ctx.earlyReturn = response
+  return ctx
 }
 
 // Hybrid 路徑：撈取候選集（不支援 MY_* 個人模板）
@@ -232,86 +467,15 @@ async function handleHybridPath(
     return fallbackToRag(ctx, 'personal_template_not_supported_in_hybrid')
   }
 
-  const { trace, queryService } = ctx
-  const params = { ...(ctx.sqlParams || {}) } as Record<string, unknown>
-
-  try {
-    // 解析 crag_name → crag_id
-    if (params.crag_name && !params.crag_id) {
-      const crags = ctx.preloadedCrags ?? []
-      const areas = ctx.preloadedAreas ?? []
-      const locationFilter = queryService.extractLocationFilter(ctx.request.query, crags, areas)
-      if (locationFilter?.cragIds?.length) {
-        params.crag_id = locationFilter.cragIds[0]
-      } else {
-        const crag = crags.find(
-          (c) => c.name === params.crag_name || c.name.includes(params.crag_name as string)
-        )
-        if (crag) params.crag_id = crag.id
-      }
-    }
-
-    const excludedIds =
-      ctx.climbed_route_ids && ctx.climbed_route_ids.length > 0 ? ctx.climbed_route_ids : undefined
-    const candidates = await sqlService.queryCandidates(params, excludedIds)
-
-    if (candidates.length === 0) {
-      return fallbackToRag(ctx, 'empty_candidates')
-    }
-
-    // 格式化為 context 文字
-    const sqlContext = candidates
-      .map((r) => {
-        const routeType =
-          r.route_type === 'sport'
-            ? '運攀'
-            : r.route_type === 'trad'
-              ? '傳攀'
-              : r.route_type === 'boulder'
-                ? '抱石'
-                : r.route_type === 'mixed'
-                  ? '混合攀登'
-                  : (r.route_type ?? '')
-        const parts = [`路線名稱：${r.name}`, `難度：${r.grade ?? '未知'}`]
-        if (routeType) parts.push(`類型：${routeType}`)
-        if (r.crag_name) parts.push(`岩場：${r.crag_name}`)
-        if (r.bolt_count) parts.push(`bolt 數：${r.bolt_count}`)
-        if (r.height) parts.push(`高度：${r.height}m`)
-        if (r.description) parts.push(`描述：${(r.description as string).slice(0, 100)}`)
-        return parts.join('，')
-      })
-      .join('\n')
-
-    ctx.sqlCandidates = candidates
-    ctx.sqlContext = sqlContext
-
-    const candidateDetails = candidates.map((r) => ({
-      name: r.name,
-      grade: r.grade ?? null,
-      route_type: r.route_type ?? null,
-      crag_name: r.crag_name ?? null,
-      bolt_count: typeof r.bolt_count === 'number' ? r.bolt_count : null,
-      height: typeof r.height === 'number' ? r.height : null,
-      description:
-        typeof r.description === 'string' && r.description.trim().length > 0
-          ? r.description.trim().slice(0, 200)
-          : null,
-    }))
-    const contextPreview = sqlContext.length > 1200 ? `${sqlContext.slice(0, 1200)}…` : sqlContext
-
-    trace.text_to_sql = {
-      path: 'hybrid',
-      candidate_count: candidates.length,
-      context_preview: contextPreview,
-      candidates: candidateDetails,
-    }
-
-    return ctx
-  } catch (err) {
-    ctx.trace.hybrid_error = err instanceof Error ? err.message : String(err)
-    return fallbackToRag(ctx, 'hybrid_error')
-  }
+  const { trace, ...result } = await recommendationCandidates(ctx, sqlService)
+  Object.assign(ctx.trace, trace)
+  return Object.assign(ctx, result)
 }
+
+export {
+  buildHybridContextHeader,
+  HYBRID_MAX_RECOMMENDATIONS,
+} from '../../recommendation-candidates'
 
 // Clarification 路徑：組裝回問
 async function handleClarificationPath(ctx: PipelineContext): Promise<PipelineContext> {
@@ -385,6 +549,20 @@ async function loginRequiredResponse(ctx: PipelineContext): Promise<PipelineCont
   return ctx
 }
 
+const EMPTY_PERSONAL_MESSAGES: Record<string, string> = {
+  MY_ASCENT_LIST: '你目前還沒有完攀紀錄喔！去紀錄你的第一條路線吧 🧗',
+  MY_ASCENT_COUNT: '你目前還沒有完攀紀錄。',
+  MY_ASCENT_BY_TYPE: '你目前還沒有完攀紀錄。',
+  MY_ASCENT_AT_CRAG: '你在這個岩場還沒有完攀紀錄。',
+  MY_ASCENT_BY_DATE: '你目前還沒有完攀紀錄。',
+  MY_HIGHEST_GRADE: '你目前還沒有完攀紀錄，無法查詢最高難度。',
+  MY_RATED_ROUTES: '你目前還沒有評分過任何路線。',
+}
+
+function emptyPersonalMessage(template: string): string {
+  return EMPTY_PERSONAL_MESSAGES[template] ?? '你目前還沒有相關紀錄。'
+}
+
 // 個人模板空結果：直接回傳友善訊息，不走 RAG
 async function emptyPersonalResponse(
   ctx: PipelineContext,
@@ -392,16 +570,7 @@ async function emptyPersonalResponse(
 ): Promise<PipelineContext> {
   const { request, trace, queryService } = ctx
 
-  const messageMap: Record<string, string> = {
-    MY_ASCENT_LIST: '你目前還沒有完攀紀錄喔！去紀錄你的第一條路線吧 🧗',
-    MY_ASCENT_COUNT: '你目前還沒有完攀紀錄。',
-    MY_ASCENT_BY_TYPE: '你目前還沒有完攀紀錄。',
-    MY_ASCENT_AT_CRAG: '你在這個岩場還沒有完攀紀錄。',
-    MY_ASCENT_BY_DATE: '你目前還沒有完攀紀錄。',
-    MY_HIGHEST_GRADE: '你目前還沒有完攀紀錄，無法查詢最高難度。',
-    MY_RATED_ROUTES: '你目前還沒有評分過任何路線。',
-  }
-  const answer = messageMap[template] ?? '你目前還沒有相關紀錄。'
+  const answer = emptyPersonalMessage(template)
 
   trace.text_to_sql = { template, row_count: 0, path: 'sql', empty_personal: true }
 
@@ -425,36 +594,6 @@ async function emptyPersonalResponse(
     query_route: 'sql' as const,
   }
   return ctx
-}
-
-// 程式化格式化 fallback（LLM 組裝失敗時使用）
-const ROUTE_TYPE_ZH: Record<string, string> = {
-  sport: '運攀',
-  trad: '傳攀',
-  boulder: '抱石',
-  mixed: '混合攀登',
-}
-function formatFallback(query: string, rows: Record<string, unknown>[], template: string): string {
-  if (rows.length === 0) return '找不到符合條件的資料。'
-
-  // 計數模板
-  if (template === 'COUNT_ROUTES_AT_CRAG') {
-    const count = (rows[0] as { count?: number })?.count ?? rows.length
-    return `共有 ${count} 條路線。`
-  }
-
-  // 清單模板：格式化為 markdown 列表
-  const lines = rows.map((r) => {
-    const name = r.name as string
-    const grade = r.grade as string | null
-    const type = ROUTE_TYPE_ZH[(r.route_type as string) ?? ''] ?? ''
-    const parts = [name]
-    if (grade) parts.push(`(${grade})`)
-    if (type) parts.push(`(${type})`)
-    return `- ${parts.join(' ')}`
-  })
-
-  return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
 }
 
 // Fallback：回復為 complex，讓 pipeline 繼續走 RAG

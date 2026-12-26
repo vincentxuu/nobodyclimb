@@ -1,5 +1,7 @@
+import { OMIT_MISSING_FIELDS_RULE } from '../../utils/ai-prompts'
 import { DEFAULT_SYSTEM_PROMPT_LEAKAGE_PATTERNS } from '../../utils/guardrails'
 import type { PipelineConfig } from '../orchestrators/pipeline/types'
+import { normalizeFallbackModel } from './model-fallback'
 
 export const DEFAULT_TOP_K = 5
 export const MIN_VECTOR_SCORE = 0.5
@@ -42,6 +44,8 @@ export async function loadPipelineConfig(db: D1Database): Promise<PipelineConfig
     llm_model: cfg['llm_model'] ?? DEFAULT_LLM_MODEL,
     simple_model: cfg['simple_model'] ?? DEFAULT_LIGHTWEIGHT_MODEL,
     lightweight_model: cfg['lightweight_model'] ?? DEFAULT_LIGHTWEIGHT_MODEL,
+    // 主模型容量不足時的備援：不設定 = llama-4-scout；空字串或 none = 關閉
+    fallback_model: normalizeFallbackModel(cfg['fallback_model']),
     // 搜尋與檢索
     max_results: num(cfg['max_results'], 5, 1, 20),
     list_response_limit: num(cfg['list_response_limit'], 10, 3, 50),
@@ -147,6 +151,21 @@ export async function loadPipelineConfig(db: D1Database): Promise<PipelineConfig
     reranker_min_keep: num(cfg['reranker_min_keep'], 2, 1, 20),
     // Tool Selection 信心
     tool_confidence_threshold: num(cfg['tool_confidence_threshold'], 0.7, 0, 1),
+    // Tool selection 由誰做：llm（預設，TOOL_SELECTION_PROMPT）| clef | clef-flash（Clef 決策模型，見 core/clef-router.ts）
+    router_model: (() => {
+      const v = cfg['router_model']
+      return v === 'clef' || v === 'clef-flash' ? v : ('llm' as const)
+    })(),
+    // Shadow judge：空字串（預設）= 關；clef | clef-flash = 原 judge 跑完後在 waitUntil 另跑 Clef judge，只送 Langfuse score
+    judge_shadow_model: (() => {
+      const v = cfg['judge_shadow_model']
+      return v === 'clef' || v === 'clef-flash' ? v : ('' as const)
+    })(),
+    // 追問偵測由誰做：regex（預設，指代詞規則）| clef | clef-flash（見 core/clef-followup.ts）
+    followup_model: (() => {
+      const v = cfg['followup_model']
+      return v === 'clef' || v === 'clef-flash' ? v : ('regex' as const)
+    })(),
     // LangGraph 引擎
     use_langgraph_engine: cfg['use_langgraph_engine'] === '1',
     // RAG 工具預設開關（custom 模式用）
@@ -186,7 +205,17 @@ export async function loadPrompts(db: D1Database): Promise<Record<string, string
     const rows = await db
       .prepare(`SELECT name, content FROM ai_prompts WHERE status = 'active'`)
       .all<{ name: string; content: string }>()
-    return Object.fromEntries(rows.results.map((r) => [r.name, r.content]))
+    const prompts = Object.fromEntries(rows.results.map((r) => [r.name, r.content]))
+    // 0082、0083 已寫入 D1，僅修正舊版範例與禁令，不覆寫管理者的其他設定。
+    for (const name of ['format_rules', 'sql_result_assembly_prompt']) {
+      const content = prompts[name]
+      if (!content) continue
+      const cleaned = content
+        .replace(/。(?:路線描述或比較說明|描述)。」/g, '。」')
+        .replaceAll('，也不可照抄範例裡的「描述」「路線描述或比較說明」字樣', '')
+      if (cleaned !== content) prompts[name] = cleaned + '\n\n' + OMIT_MISSING_FIELDS_RULE
+    }
+    return prompts
   } catch {
     return {}
   }

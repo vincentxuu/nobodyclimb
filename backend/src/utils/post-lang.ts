@@ -8,16 +8,21 @@ import { z } from 'zod'
  */
 export type PostLang = 'zh' | 'en' | 'ja'
 
-/** query 參數：zh/en/ja 篩選該語系，all 不篩選；未帶時視為 zh。 */
+/** query 參數：zh/en/ja 篩選該語系，zh-CN 對應 zh，ko 對應 en，all 不篩選；未帶時視為 zh。 */
 export const postLangQuerySchema = z.object({
-  lang: z.enum(['zh', 'en', 'ja', 'all']).optional(),
+  lang: z.enum(['zh', 'en', 'ja', 'zh-CN', 'ko', 'all']).optional(),
 })
 
 /**
  * 未帶 lang 時視為 zh，讓尚未傳語系的舊版 client 不會看到其他語言的文章。
  * 回傳 undefined 表示不篩選。
  */
-export function resolvePostLang(lang: PostLang | 'all' | undefined): PostLang | undefined {
+export function resolvePostLang(
+  lang: z.infer<typeof postLangQuerySchema>['lang']
+): PostLang | undefined {
+  // 文章只有三語，沿用站內資料的語系回退順序。
+  if (lang === 'zh-CN') return 'zh'
+  if (lang === 'ko') return 'en'
   return lang === 'all' ? undefined : (lang ?? 'zh')
 }
 

@@ -351,8 +351,9 @@ tsx evaluate-rag.ts --api-url <url> --token <jwt>
 # 指定策略
 tsx evaluate-rag.ts --api-url <url> --token <jwt> --strategy fast --output report-fast.json
 
-# 加 LLM-as-Judge（較慢，每題多 3 次 LLM 呼叫）
-tsx evaluate-rag.ts --api-url <url> --token <jwt> --strategy thorough --llm-judge --output report-thorough.json
+# 加讀 server-side judge 分數（需 gatelane 憑證；app 的 judge 寫在每個 trace 上，跑完後最多等 180 秒）
+LANGFUSE_PUBLIC_KEY=pk LANGFUSE_SECRET_KEY=sk LANGFUSE_BASEURL=https://gatelane.example \
+  tsx evaluate-rag.ts --api-url <url> --token <jwt> --strategy thorough --judge-wait 180 --output report-thorough.json
 
 # 多策略比較
 tsx compare-strategies.ts report-fast.json report-thorough.json report-corrective.json
@@ -367,7 +368,7 @@ tsx compare-strategies.ts report-fast.json report-thorough.json report-correctiv
 | `sub_groups` | 按 category（simple/complex/GK/edge-case）分別報每個指標 |
 | `retrieval` | avg candidates, paths, bm25_only/crag_fallback/reranker_used 計數 |
 | `error_distribution` | retrieval_miss / ranking_miss / generation_miss / tool_miss 分類 |
-| `llm_judge`（--llm-judge） | faithfulness/relevance/correctness 的獨立 LLM 評分 |
+| `judge`（有 gatelane 憑證時） | app 的 server-side judge 分數（`judge.groundedness`／`judge.quality`／`judge.constraint_ok`，有 shadow judge 時另含 `judge_shadow.*`）平均、coverage（有 judge 分數的 trace 比例），依 category 與實際路徑分組；general_knowledge／search_sql 不跑 judge，沒分數不當 0 分 |
 
 ### Golden Test Set（v1.1.0）
 

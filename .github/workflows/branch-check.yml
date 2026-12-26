@@ -15,21 +15,25 @@ jobs:
           fetch-depth: 0
 
       - name: Check branch naming convention
+        env:
+          BRANCH: ${{ github.head_ref }}
         run: |
-          BRANCH="${{ github.head_ref }}"
           PATTERN="^(feature|fix|bugfix|hotfix|chore|refactor|test|docs|perf|ci)/"
 
-          if [[ ! "$BRANCH" =~ $PATTERN ]]; then
+          # develop → main（發布 PR）與 main → develop（回合併）不受命名規則限制
+          if [[ ! "$BRANCH" =~ $PATTERN && "$BRANCH" != "develop" && "$BRANCH" != "main" ]]; then
             echo "::warning::Branch name '$BRANCH' does not follow convention: feature/, fix/, chore/, refactor/, test/, docs/, perf/, ci/"
           fi
 
       - name: Check PR base branch (GitFlow)
+        env:
+          BASE: ${{ github.base_ref }}
+          BRANCH: ${{ github.head_ref }}
         run: |
-          BASE="${{ github.base_ref }}"
-          BRANCH="${{ github.head_ref }}"
 
-          if [[ "$BASE" == "main" && ! "$BRANCH" =~ ^(hotfix/|release/) ]]; then
-            echo "::warning::PR to main should be from hotfix/ or release/ branch (GitFlow). Current: $BRANCH"
+          # 發布流程：develop → main 為發布 PR，hotfix/ 為緊急修正（見 docs/release-process.md）
+          if [[ "$BASE" == "main" && ! "$BRANCH" =~ ^(hotfix/|release/|develop$) ]]; then
+            echo "::warning::PR to main should come from develop (release PR) or hotfix/. Current: $BRANCH"
           fi
 
       - name: Check PR size

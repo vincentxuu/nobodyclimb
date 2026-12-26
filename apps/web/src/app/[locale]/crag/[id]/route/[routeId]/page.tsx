@@ -4,7 +4,14 @@ import { assembleRouteDetailData } from '@/lib/adapters/crag-adapter'
 import { fetchCragAreas, fetchCragById, fetchCragRouteById } from '@/lib/api/server-fetch'
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/constants'
 import type { RouteDetailData } from '@/lib/crag-data'
-import { loadCragOverlays, localizeRouteDetail } from '@/lib/data-i18n'
+import {
+  loadCragNameOverlays,
+  loadCragOverlays,
+  localizeCragName,
+  localizeNamePair,
+  localizeRouteDetail,
+} from '@/lib/data-i18n'
+import { buildLocalizedAlternates, buildLocalizedUrl } from '@/lib/i18n-metadata'
 import RouteDetailClient from './RouteDetailClient'
 import RouteDetailFallback from './RouteDetailFallback'
 
@@ -21,18 +28,35 @@ async function getRouteData(
   routeId: string,
   locale: string
 ): Promise<RouteDetailData | null> {
-  const [apiCrag, apiRoute, apiAreas, overlays] = await Promise.all([
+  const [apiCrag, apiRoute, apiAreas, overlays, names] = await Promise.all([
     fetchCragById(cragId),
     fetchCragRouteById(cragId, routeId),
     fetchCragAreas(cragId),
     loadCragOverlays(locale, cragId),
+    loadCragNameOverlays(locale),
   ])
 
   if (!apiCrag || !apiRoute) return null
 
   const data = assembleRouteDetailData(apiCrag, [apiRoute], apiAreas, routeId)
-  // 路線說明、保護裝備、攻略依語系取值（日文 → 英文 → 中文）
-  return data ? { ...data, route: localizeRouteDetail(data.route, overlays) } : null
+  if (!data) return null
+  // 路線名、岩區名、岩場名依語系決定主副名；說明、保護裝備、攻略依語系取值（日文 → 英文 → 中文）
+  const cragName = localizeCragName(names, apiCrag.id, locale, apiCrag.name, data.crag.location)
+  const areaNames = data.area ? localizeNamePair(locale, data.area.name, data.area.nameEn) : null
+  return {
+    ...data,
+    route: localizeRouteDetail(data.route, overlays, locale),
+    crag: {
+      ...data.crag,
+      name: cragName.name,
+      nameEn: cragName.secondaryName,
+      location: cragName.location,
+    },
+    area:
+      data.area && areaNames
+        ? { ...data.area, name: areaNames.primary, nameEn: areaNames.secondary }
+        : data.area,
+  }
 }
 
 // 生成 TouristAttraction JSON-LD 結構化數據
@@ -204,7 +228,7 @@ export async function generateMetadata({
       title: `${title} | ${SITE_NAME}`,
       description,
       type: 'website',
-      url: `${SITE_URL}/crag/${id}/route/${routeId}`,
+      url: buildLocalizedUrl(locale, `/crag/${id}/route/${routeId}`),
       images: [
         {
           url: imageUrl,
@@ -220,9 +244,7 @@ export async function generateMetadata({
       description,
       images: [imageUrl],
     },
-    alternates: {
-      canonical: `${SITE_URL}/crag/${id}/route/${routeId}`,
-    },
+    alternates: buildLocalizedAlternates(locale, `/crag/${id}/route/${routeId}`),
   }
 }
 

@@ -1,5 +1,6 @@
 import type { AISearchRequest, ParsedQuery } from '../../types'
-import { extractGradeFilter } from './nlp'
+import { parseRouteType } from './climbing-schema'
+import { parseYdsFilter, ydsNumericRange } from './yds-filter'
 
 // 建立 Vectorize metadata 過濾條件（search API 用）
 export function buildFilter(request: AISearchRequest): Record<string, unknown> {
@@ -44,26 +45,22 @@ export async function buildFiltersFromParsed(
     filter['type'] = { $eq: 'crag' }
   }
 
-  // 解析 area_name → area_id
-  if (params.area_name) {
-    const area = await db
-      .prepare('SELECT id FROM areas WHERE name = ? LIMIT 1')
-      .bind(params.area_name)
-      .first<{ id: string }>()
-    if (area) {
-      filter['area_id'] = { $eq: area.id }
-    }
-  }
-
-  // 解析 crag_name → crag_id（area_id 優先，有 area_id 就不需要 crag_id）
-  if (params.crag_name && !filter['area_id']) {
+  // 指定岩場時，岩區也必須屬於該岩場。查無 ID 不能讓查詢退化成全站搜尋。
+  let cragId: string | undefined
+  if (params.crag_name) {
     const crag = await db
       .prepare('SELECT id FROM crags WHERE name = ? LIMIT 1')
       .bind(params.crag_name)
       .first<{ id: string }>()
-    if (crag) {
-      filter['crag_id'] = { $eq: crag.id }
-    }
+    cragId = crag?.id
+    if (cragId || tool === 'search_routes') filter.crag_id = { $eq: cragId ?? '__unresolved__' }
+  }
+  if (params.area_name) {
+    const area = await db
+      .prepare('SELECT id FROM areas WHERE name = ? AND (? IS NULL OR crag_id = ?) LIMIT 1')
+      .bind(params.area_name, cragId ?? null, cragId ?? null)
+      .first<{ id: string }>()
+    if (area || tool === 'search_routes') filter.area_id = { $eq: area?.id ?? '__unresolved__' }
   }
 
   // 解析地區
@@ -71,24 +68,19 @@ export async function buildFiltersFromParsed(
     filter['region'] = { $eq: params.region }
   }
 
-  // 解析 grade（支援 "5.11b" 或 "5.10-5.12" 格式）
-  if (params.grade) {
-    const rangeMatch = params.grade.match(/5\.(\d+)([a-d])?[-~]5\.(\d+)([a-d])?/i)
-    if (rangeMatch) {
-      const minNumeric =
-        parseInt(rangeMatch[1], 10) * 10 +
-        (rangeMatch[2] ? 'abcd'.indexOf(rangeMatch[2].toLowerCase()) : 0)
-      const maxNumeric =
-        parseInt(rangeMatch[3], 10) * 10 +
-        (rangeMatch[4] ? 'abcd'.indexOf(rangeMatch[4].toLowerCase()) : 3)
-      filter['grade_numeric'] = { $gte: minNumeric, $lte: maxNumeric }
-    } else {
-      const gradeFilter = extractGradeFilter(params.grade)
-      if (gradeFilter) {
-        filter['grade_numeric'] = gradeFilter
-      }
-    }
+  if (tool !== 'search_crags' && typeof params.route_type === 'string') {
+    const type = parseRouteType(params.route_type)
+    if (type) filter['route_type'] = { $eq: type }
   }
+
+  // Clef 以 grade_min / grade_max 表示區間，LLM 也可能直接傳 grade 字串。
+  const grade = typeof params.grade === 'string' ? parseYdsFilter(params.grade) : {}
+  if ('grade_min' in params && typeof params.grade_min === 'string')
+    grade.grade_min = parseYdsFilter(params.grade_min).grade
+  if ('grade_max' in params && typeof params.grade_max === 'string')
+    grade.grade_max = parseYdsFilter(params.grade_max).grade
+  const range = ydsNumericRange(grade)
+  if (range) filter['grade_numeric'] = range
 
   return filter
 }

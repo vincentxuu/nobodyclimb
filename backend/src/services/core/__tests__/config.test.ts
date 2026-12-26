@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { loadPipelineConfig, RAG_STRATEGIES } from '../config'
+import {
+  buildAgentBasePrompt,
+  OMIT_MISSING_FIELDS_RULE,
+  SQL_RESULT_ASSEMBLY_PROMPT,
+} from '../../../utils/ai-prompts'
+import { loadPipelineConfig, loadPrompts, RAG_STRATEGIES } from '../config'
 
 // 以最小 D1 stub 模擬 ai_config 表
 function fakeDb(rows: Record<string, string>): D1Database {
@@ -27,4 +32,66 @@ describe('loadPipelineConfig rag_strategy 白名單', () => {
     const cfg = await loadPipelineConfig(fakeDb({}))
     expect(cfg.rag_strategy).toBe('baseline')
   })
+})
+
+describe('loadPipelineConfig router_model / judge_shadow_model', () => {
+  it('未設定時：router_model=llm、judge_shadow_model 關閉（空字串）', async () => {
+    const cfg = await loadPipelineConfig(fakeDb({}))
+    expect(cfg.router_model).toBe('llm')
+    expect(cfg.judge_shadow_model).toBe('')
+  })
+
+  it.each(['clef', 'clef-flash'])('router_model / judge_shadow_model 接受 %s', async (m) => {
+    const cfg = await loadPipelineConfig(fakeDb({ router_model: m, judge_shadow_model: m }))
+    expect(cfg.router_model).toBe(m)
+    expect(cfg.judge_shadow_model).toBe(m)
+  })
+
+  it('未知值降回預設', async () => {
+    const cfg = await loadPipelineConfig(
+      fakeDb({ router_model: 'gpt', judge_shadow_model: 'llama' })
+    )
+    expect(cfg.router_model).toBe('llm')
+    expect(cfg.judge_shadow_model).toBe('')
+  })
+})
+
+describe('loadPipelineConfig followup_model', () => {
+  it('未設定時為 regex', async () => {
+    expect((await loadPipelineConfig(fakeDb({}))).followup_model).toBe('regex')
+  })
+  it.each(['clef', 'clef-flash'])('接受 %s', async (m) => {
+    expect((await loadPipelineConfig(fakeDb({ followup_model: m }))).followup_model).toBe(m)
+  })
+  it('未知值降回 regex', async () => {
+    expect((await loadPipelineConfig(fakeDb({ followup_model: 'llama' }))).followup_model).toBe(
+      'regex'
+    )
+  })
+})
+
+it('組裝舊版 D1 格式和 SQL 提示時移除描述占位句，保留自訂規則', async () => {
+  const results = [
+    {
+      name: 'format_rules',
+      content:
+        '自訂規則「⛰ 路線名稱，路線長度：22m。路線描述或比較說明。」\n不可寫「無」，也不可照抄範例裡的「描述」「路線描述或比較說明」字樣',
+    },
+    {
+      name: 'sql_result_assembly_prompt',
+      content: '「⛰ 路線名稱，路線長度：22m。描述。」{results}',
+    },
+    { name: 'other', content: '保留。描述。」' },
+  ]
+  const db = { prepare: () => ({ all: async () => ({ results }) }) } as unknown as D1Database
+  const prompts = await loadPrompts(db)
+  const agent = buildAgentBasePrompt('search_routes', undefined, prompts.format_rules)
+  expect(agent).toContain('自訂規則')
+  expect(agent).toContain('首選 1 條後最多再列 2 條')
+  expect(prompts.sql_result_assembly_prompt).toContain('{results}')
+  expect(prompts.other).toBe(results[2].content)
+  for (const content of [agent, prompts.sql_result_assembly_prompt, SQL_RESULT_ASSEMBLY_PROMPT]) {
+    expect(content).toContain(OMIT_MISSING_FIELDS_RULE)
+    expect(content).not.toMatch(/路線描述或比較說明|。描述。/)
+  }
 })

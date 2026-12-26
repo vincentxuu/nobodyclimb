@@ -1,7 +1,14 @@
-import type { AISource } from '../../../../types'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
+import {
+  buildSqlResultHeader,
+  formatSqlFallback,
+  formatSqlRowForLLM,
+} from '../../../core/documents'
+import { applyGradeSortIntent } from '../../../domain/grade-order'
 import { SqlExecutionError, TextToSqlService } from '../../../domain/text-to-sql'
+import { prepareSqlAnswer } from '../../pipeline/utils'
+import { recommendationCandidates } from '../../recommendation-candidates'
 import { GraphState } from '../state'
 
 export async function textToSqlNode(state: GraphState): Promise<Partial<GraphState>> {
@@ -68,15 +75,22 @@ async function handleSqlPath(
 ): Promise<Partial<GraphState>> {
   const { request, pipelineConfig, queryService } = state
   const { query } = request
-  const template = state.sqlTemplate
 
-  if (!template || !TextToSqlService.isSupported(template)) {
+  if (!state.sqlTemplate || !TextToSqlService.isSupported(state.sqlTemplate)) {
     endSpan(span, { output: { path: 'sql', fallback: 'no_template' } })
     return fallbackToRag('no_template')
   }
 
+  // 「最難 / 最簡單的路線」：清單依數值難度排序，必要時從分佈模板改成清單（GT-078）
+  const sorted = applyGradeSortIntent(
+    state.sqlTemplate,
+    { ...(state.sqlParams || {}) } as Record<string, unknown>,
+    query
+  )
+  const template = sorted.template
+
   try {
-    const params = { ...(state.sqlParams || {}) } as Record<string, unknown>
+    const params = sorted.params
 
     // 個人完攀模板注入 user_id
     if (TextToSqlService.isPersonalTemplate(template)) {
@@ -138,9 +152,20 @@ async function handleSqlPath(
       : result.rows
     const assemblyMaxTokens = Math.min(200 + result.rows.length * 30, 2000)
 
+    const resultMeta = { total: result.total, sort: result.sort }
+    const resultHeader = buildSqlResultHeader({
+      template,
+      rows: assemblyRows,
+      params,
+      meta: resultMeta,
+    })
+    const formattedRows = [resultHeader, ...assemblyRows.map((r) => formatSqlRowForLLM(r))]
+      .filter(Boolean)
+      .join('\n')
     const assemblyPrompt = SQL_RESULT_ASSEMBLY_PROMPT.replace('{query}', query)
       .replace('{count}', String(result.rows.length))
-      .replace('{results}', JSON.stringify(assemblyRows, null, 2))
+      .replace('{total}', String(result.total ?? result.rows.length))
+      .replace('{results}', formattedRows)
 
     let answer: string
     let tokenBreakdownUpdate: GraphState['tokenBreakdown'] = {}
@@ -148,9 +173,10 @@ async function handleSqlPath(
     if (state.llmProvider) {
       const llmResult = await state.llmProvider.chat([{ role: 'user', content: assemblyPrompt }], {
         model: pipelineConfig.lightweight_model,
+        thinking: false,
         maxTokens: assemblyMaxTokens,
       })
-      answer = llmResult.content || formatFallback(query, result.rows, template)
+      answer = llmResult.content || formatSqlFallback(result.rows, template, resultMeta)
       if (llmResult.usage) {
         tokenBreakdownUpdate = {
           text_to_sql: {
@@ -173,7 +199,7 @@ async function handleSqlPath(
         }
       }
     } else {
-      answer = formatFallback(query, result.rows, template)
+      answer = formatSqlFallback(result.rows, template, resultMeta)
       const estP = Math.ceil(assemblyPrompt.length / 2)
       const estC = Math.ceil(answer.length / 2)
       tokenBreakdownUpdate = {
@@ -191,6 +217,8 @@ async function handleSqlPath(
       text_to_sql: {
         template,
         row_count: result.rows.length,
+        ...(result.total !== undefined ? { total_count: result.total } : {}),
+        ...(params.sort ? { sort: params.sort } : {}),
         path: 'sql',
       },
     }
@@ -212,11 +240,12 @@ async function handleSqlPath(
       return sum
     }, 0)
 
+    const prepared = prepareSqlAnswer(answer, template, result.rows)
     const queryId = await queryService.logQuery({
       userId: state.userId ?? null,
       query,
-      response: answer,
-      sources: [],
+      response: prepared.answer,
+      sources: prepared.sources,
       latencyMs: Date.now() - state.startTime,
       tokenCount:
         totalTokens > 0 ? totalTokens : (tokenBreakdownUpdate.text_to_sql?.total_tokens ?? null),
@@ -228,10 +257,8 @@ async function handleSqlPath(
     })
 
     const response = {
-      answer,
-      sources: [] as AISource[],
+      ...prepared,
       query_id: queryId,
-      suggested_questions: [] as string[],
       query_route: 'sql' as const,
     }
 
@@ -286,104 +313,9 @@ async function handleHybridPath(
     return fallbackToRag('personal_template_not_supported_in_hybrid')
   }
 
-  const { queryService } = state
-  const params = { ...(state.sqlParams || {}) } as Record<string, unknown>
-
-  try {
-    // 解析 crag_name → crag_id
-    if (params.crag_name && !params.crag_id) {
-      const crags = state.preloadedCrags ?? []
-      const areas = state.preloadedAreas ?? []
-      const locationFilter = queryService.extractLocationFilter(state.request.query, crags, areas)
-      if (locationFilter?.cragIds?.length) {
-        params.crag_id = locationFilter.cragIds[0]
-      } else {
-        const crag = crags.find(
-          (c) => c.name === params.crag_name || c.name.includes(params.crag_name as string)
-        )
-        if (crag) params.crag_id = crag.id
-      }
-    }
-
-    const excludedIds: string[] | undefined =
-      state.climbed_route_ids && state.climbed_route_ids.length > 0
-        ? state.climbed_route_ids
-        : undefined
-    const candidates = await sqlService.queryCandidates(params, excludedIds)
-
-    if (candidates.length === 0) {
-      endSpan(span, {
-        output: { path: 'hybrid', fallback: 'empty_candidates' },
-      })
-      return fallbackToRag('empty_candidates')
-    }
-
-    // 格式化為 context 文字
-    const sqlContext = candidates
-      .map((r) => {
-        const routeType =
-          r.route_type === 'sport'
-            ? '運攀'
-            : r.route_type === 'trad'
-              ? '傳攀'
-              : r.route_type === 'boulder'
-                ? '抱石'
-                : r.route_type === 'mixed'
-                  ? '混合攀登'
-                  : (r.route_type ?? '')
-        const parts = [`路線名稱：${r.name}`, `難度：${r.grade ?? '未知'}`]
-        if (routeType) parts.push(`類型：${routeType}`)
-        if (r.crag_name) parts.push(`岩場：${r.crag_name}`)
-        if (r.bolt_count) parts.push(`bolt 數：${r.bolt_count}`)
-        if (r.height) parts.push(`高度：${r.height}m`)
-        if (r.description) parts.push(`描述：${(r.description as string).slice(0, 100)}`)
-        return parts.join('，')
-      })
-      .join('\n')
-
-    const candidateDetails = candidates.map((r) => ({
-      name: r.name,
-      grade: r.grade ?? null,
-      route_type: r.route_type ?? null,
-      crag_name: r.crag_name ?? null,
-      bolt_count: typeof r.bolt_count === 'number' ? r.bolt_count : null,
-      height: typeof r.height === 'number' ? r.height : null,
-      description:
-        typeof r.description === 'string' && r.description.trim().length > 0
-          ? r.description.trim().slice(0, 200)
-          : null,
-    }))
-    const contextPreview = sqlContext.length > 1200 ? `${sqlContext.slice(0, 1200)}…` : sqlContext
-
-    const traceUpdate = {
-      text_to_sql: {
-        path: 'hybrid',
-        candidate_count: candidates.length,
-        context_preview: contextPreview,
-        candidates: candidateDetails,
-      },
-    }
-
-    endSpan(span, {
-      output: { path: 'hybrid', candidateCount: candidates.length },
-    })
-
-    return {
-      sqlCandidates: candidates,
-      sqlContext,
-      trace: traceUpdate,
-    }
-  } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err)
-    endSpan(span, {
-      level: 'ERROR',
-      metadata: { error: errorMessage, path: 'hybrid' },
-    })
-    return {
-      ...fallbackToRag('hybrid_error'),
-      trace: { hybrid_error: errorMessage },
-    }
-  }
+  const result = await recommendationCandidates(state, sqlService)
+  endSpan(span, { output: result.trace.text_to_sql })
+  return result
 }
 
 // Clarification 路徑：組裝回問
@@ -518,36 +450,6 @@ async function handleEmptyPersonalResponse(
     },
     trace: traceUpdate,
   }
-}
-
-// 程式化格式化 fallback（LLM 組裝失敗時使用）
-const ROUTE_TYPE_ZH: Record<string, string> = {
-  sport: '運攀',
-  trad: '傳攀',
-  boulder: '抱石',
-  mixed: '混合攀登',
-}
-function formatFallback(query: string, rows: Record<string, unknown>[], template: string): string {
-  if (rows.length === 0) return '找不到符合條件的資料。'
-
-  // 計數模板
-  if (template === 'COUNT_ROUTES_AT_CRAG') {
-    const count = (rows[0] as { count?: number })?.count ?? rows.length
-    return `共有 ${count} 條路線。`
-  }
-
-  // 清單模板：格式化為 markdown 列表
-  const lines = rows.map((r) => {
-    const name = r.name as string
-    const grade = r.grade as string | null
-    const type = ROUTE_TYPE_ZH[(r.route_type as string) ?? ''] ?? ''
-    const parts = [name]
-    if (grade) parts.push(`(${grade})`)
-    if (type) parts.push(`(${type})`)
-    return `- ${parts.join(' ')}`
-  })
-
-  return `共有 ${rows.length} 條路線：\n\n${lines.join('\n')}`
 }
 
 // Fallback：回復為 complex，讓 pipeline 繼續走 RAG

@@ -15,7 +15,6 @@ interface PriceEntry {
 const PRICING: Record<string, PriceEntry> = {
   // 免費 / 低成本 provider
   'workers-ai/*': { input: 0, output: 0 },
-  'github/*': { input: 0, output: 0 },
   // Anthropic
   'anthropic/claude-sonnet': { input: 3, output: 15 },
   'anthropic/claude-haiku': { input: 0.25, output: 1.25 },

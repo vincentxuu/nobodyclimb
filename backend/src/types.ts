@@ -1,4 +1,4 @@
-import type { AiLocale } from '@nobodyclimb/types'
+import type { AISource, AiLocale } from '@nobodyclimb/types'
 
 // ============================================
 // Cloudflare AI Bindings
@@ -161,15 +161,7 @@ export interface AIQueryLog {
 // AI API Source Types
 // ============================================
 
-export interface AISource {
-  id: string
-  type: 'route' | 'crag' | 'video'
-  title: string
-  excerpt: string
-  url?: string
-  score: number
-  latestVideoUrl?: string // 路線最新影片 YouTube URL（僅 route 類型）
-}
+export type { AISource }
 
 // ============================================
 // AI API Request / Response Types
@@ -183,6 +175,10 @@ export interface AIChatMessage {
 export type { AiLocale }
 
 export interface AIAskRequest {
+  session_id?: string
+  /** 前端每次送出產生的識別碼；同一次送出重試時沿用，用來辨識草稿操作是否重複 */
+  client_request_id?: string
+  regenerate?: boolean
   query: string
   limit?: number // 搜尋結果數量，預設 5
   include_sources?: boolean // 是否回傳來源，預設 true
@@ -260,6 +256,15 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID?: string
   CLOUDFLARE_API_TOKEN?: string
   ANALYTICS_DATASET?: string
+  // 後台網站流量報表（docs/backend/site-analytics.md）；Cloudflare 另沿用上面的帳號 ID 與 token
+  CF_WEB_ANALYTICS_SITE_TAG?: string
+  GA_PROPERTY_ID?: string
+  GA_SERVICE_ACCOUNT_JSON?: string
+  POSTHOG_PROJECT_ID?: string
+  POSTHOG_API_HOST?: string
+  POSTHOG_PERSONAL_API_KEY?: string
+  CLARITY_PROJECT_ID?: string
+  CLARITY_API_TOKEN?: string
   // AI 相關 bindings
   AI: AI
   VECTOR_INDEX: VectorizeIndex
@@ -268,11 +273,17 @@ export interface Env {
   LANGFUSE_PUBLIC_KEY?: string
   LANGFUSE_SECRET_KEY?: string
   LANGFUSE_BASEURL?: string
+  LANGFUSE_TRACING_ENVIRONMENT?: string
+  PREVIEW_GOLDEN_ENABLED?: string
+  PREVIEW_EVAL_USER_ID?: string
   OPENAI_API_KEY?: string
   ANTHROPIC_API_KEY?: string
   GOOGLE_AI_API_KEY?: string
-  GITHUB_TOKEN?: string
-  // AI Provider 選擇（cloudflare | openai | anthropic | google | github），預設 cloudflare
+  OPENROUTER_API_KEY?: string
+  OPENCODE_API_KEY?: string
+  OPENCODE_ZEN_API_KEY?: string
+  OPENCODE_GO_API_KEY?: string
+  // AI Provider 選擇（cloudflare | openai | anthropic | google | openrouter | opencode），預設 cloudflare
   LLM_PROVIDER?: string
   EMBEDDING_PROVIDER?: string
 }
@@ -283,6 +294,34 @@ export type Bindings = Env
 // Analytics Engine Dataset Type
 export interface AnalyticsEngineDataset {
   writeDataPoint(event: { blobs?: string[]; doubles?: number[]; indexes?: string[] }): void
+}
+
+// Tide API Types（CWA F-A0021-001）
+export interface TideEvent {
+  /** ISO 8601，台灣時間（+08:00） */
+  time: string
+  type: 'high' | 'low'
+  /** 潮高（公分），相對當地平均海平面 */
+  heightCm: number | null
+}
+
+export interface TideDay {
+  /** yyyy-MM-dd（台灣時間） */
+  date: string
+  /** 潮差：大潮、中潮、小潮 */
+  tideRange: 'large' | 'medium' | 'small' | null
+  events: TideEvent[]
+}
+
+export interface TideForecast {
+  locationId: string
+  /** CWA 預報點名稱（中文） */
+  locationName: string
+  latitude: number | null
+  longitude: number | null
+  /** 預報點與岩場的距離（公尺），任一方沒有座標時為 null */
+  distanceMeters: number | null
+  days: TideDay[]
 }
 
 // Weather API Types
@@ -310,6 +349,8 @@ export interface WeatherData {
   minTemp: number | null
   maxTemp: number | null
   condition: string | null
+  /** CWA 天氣代碼（01–42），前端依此翻譯天氣狀況；沒有代碼時為 null */
+  conditionCode?: number | null
   precipitation: number | null // 降雨機率 %
   humidity?: number | null
   comfort?: string | null
@@ -319,6 +360,7 @@ export interface WeatherData {
     minTemp: number | null
     maxTemp: number | null
     condition: string | null
+    conditionCode?: number | null
     precipitation: number | null
   }>
 }
@@ -400,9 +442,18 @@ export interface Gym {
   price_info: string | null
   rating_avg: number
   review_count: number
+  district: string | null
+  status: GymStatus
+  closed_at: string | null
+  status_note: string | null
+  status_checked_at: string | null
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
+
+/** 岩館營業狀態；closed 不在前台顯示 */
+export type GymStatus = 'active' | 'closed' | 'suspended' | 'unverified'
 
 export interface Crag {
   id: string

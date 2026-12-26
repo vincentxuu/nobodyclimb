@@ -12,7 +12,9 @@ import {
   saveTurn,
 } from '../repositories/chat'
 import { deleteMemory, getUserMemories } from '../repositories/memory'
+import { type ClefGuardrailTrace, runClefInputGuardrail } from '../services/core/clef-guardrail'
 import { EmbeddingService } from '../services/core/embedding'
+import { enrichStoredRoutes } from '../services/core/route-details'
 import { RecommendationService } from '../services/domain/recommendation'
 import { QueryService } from '../services/entry'
 import { IndexingService } from '../services/indexing'
@@ -64,6 +66,14 @@ const askSchema = z.object({
   session_id: z.string().min(1).max(64).optional(),
   // 重新生成：不新增 user 訊息，新回答取代該 session 最後一則 assistant 訊息
   regenerate: z.boolean().optional().default(false),
+  // 前端每次送出產生；同一次送出重試時沿用，草稿依此判斷是否為同一操作
+  client_request_id: z
+    .string()
+    .trim()
+    .min(8)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
 })
 
 const sessionsQuerySchema = z.object({
@@ -118,7 +128,7 @@ aiRoutes.post(
     tags: ['AI'],
     summary: 'RAG 問答',
     description:
-      '使用自然語言詢問攀岩相關問題，系統根據平台資料生成回答（需登入，受等級配額限制）。加上 `?stream=true` 可啟用 SSE 串流回應（Content-Type: text/event-stream），逐詞推送 `{"type":"token","token":"..."}` 事件，工具執行時推送 `{"type":"progress","id":"...","tool":"...","status":"executing"|"done","input"?:...,"output"?:"...","is_error"?:boolean,"duration_ms"?:number}` 事件（executing 帶 input，done 帶截斷後的 output），結束時推送 `{"type":"done",...}` 事件。`{"type":"token_reset"}` 表示先前推送的 token 作廢（agent 該輪改為呼叫工具或 LLM 重試），client 應清空已累積的文字；失敗時推送 `{"type":"error","code":"timeout"|"circuit_open"|"internal","message":"..."}`；以 `:` 開頭的行為 heartbeat。client 中斷連線時後端會停止生成：尚未輸出正文則退還配額，已輸出則把部分內容以 `status: "stopped"` 存入 session。帶 `session_id` 時由後端寫入 user / assistant 訊息（`regenerate: true` 則以新回答取代最後一則 assistant 訊息）。',
+      '使用自然語言詢問攀岩相關問題，系統根據平台資料生成回答（需登入，受等級配額限制）。加上 `?stream=true` 可啟用 SSE 串流回應（Content-Type: text/event-stream），逐詞推送 `{"type":"token","token":"..."}` 事件，工具執行時推送 `{"type":"progress","id":"...","tool":"...","status":"executing"|"done","input"?:...,"output"?:"...","is_error"?:boolean,"duration_ms"?:number}` 事件（executing 帶 input，done 帶截斷後的 output），目標變更草稿另以 {"type":"draft","draft":{...}} 傳送，須由本人確認後生效。結束時推送 `{"type":"done",...}` 事件。`{"type":"token_reset"}` 表示先前推送的 token 作廢（agent 該輪改為呼叫工具或 LLM 重試），client 應清空已累積的文字；失敗時推送 `{"type":"error","code":"timeout"|"circuit_open"|"internal","message":"..."}`；以 `:` 開頭的行為 heartbeat。client 中斷連線時後端會停止生成：尚未輸出正文則退還配額，已輸出則把部分內容以 `status: "stopped"` 存入 session。帶 `session_id` 時由後端寫入 user / assistant 訊息（`regenerate: true` 則以新回答取代最後一則 assistant 訊息）。',
     responses: {
       200: {
         description: '問答成功，回傳 AI 回答與來源及剩餘配額（非串流）；或 SSE 串流（stream=true）',
@@ -162,6 +172,13 @@ aiRoutes.post(
     }
 
     // Task 4.1: 輸入層防護（在配額扣除前執行，驗證失敗不扣配額）
+    // Clef 輸入防護（ai_config guardrail_model，預設關）與規則並行啟動；規則先判斷，
+    // Clef 只能多攔（enforce）或只記錄（shadow），失敗／逾時一律放行
+    const clefGuardPromise: Promise<ClefGuardrailTrace | null> = runClefInputGuardrail(
+      c.env,
+      db,
+      body.query
+    ).catch(() => null)
     let guardrailsInputTrace: GuardrailsInputTrace | null = null
     try {
       guardrailsInputTrace = await checkInput(body.query, db)
@@ -192,6 +209,33 @@ aiRoutes.post(
       throw err
     }
 
+    const clefGuard = await clefGuardPromise
+    if (clefGuard?.blocked) {
+      const blockedTrace = JSON.stringify({
+        guardrails_input: {
+          passed: false,
+          triggered_check: 'clef_injection',
+          matched_pattern: null,
+          query_length: body.query.length,
+        },
+        guardrails_clef: clefGuard,
+      })
+      c.executionCtx.waitUntil(
+        db
+          .prepare(
+            `INSERT INTO ai_query_logs (id, user_id, query, response, sources, latency_ms, token_count, query_type, model_used, retrieval_score, self_reflection_triggered, is_high_consumption, cache_hit, hyde_triggered, pipeline_trace)
+           VALUES (?, ?, ?, '', '[]', 0, 0, 'guardrails_blocked', '', 0, 0, 0, 0, 0, ?)`
+          )
+          .bind(crypto.randomUUID(), userId, body.query.slice(0, 500), blockedTrace)
+          .run()
+          .catch(() => {})
+      )
+      return c.json(
+        { success: false, error: 'InvalidInput', message: '輸入內容不符合使用規範' },
+        400
+      )
+    }
+
     // Task 4.2: 預估 token 數（供原子扣除使用）
     // estimatedContextLength = 2000（保守估算：約 5 篇文件 × 400 字）
     const ESTIMATED_CONTEXT_LENGTH = 2000
@@ -203,6 +247,7 @@ aiRoutes.post(
     const startTime = Date.now()
     const extraTrace: Record<string, unknown> = {
       guardrails_input: guardrailsInputTrace,
+      ...(clefGuard ? { guardrails_clef: clefGuard } : {}),
       startTime,
     }
 
@@ -440,7 +485,21 @@ aiRoutes.post(
     // 非串流模式
     try {
       const queryService = new QueryService(c.env)
-      const aiResult = await queryService.ask(body, userId, c.executionCtx, undefined, extraTrace)
+      // 非串流同樣能操作草稿，票證只在這次 HTTP 回應中傳送。
+      const drafts: import('@nobodyclimb/schemas').GoalDraftCard[] = []
+      const aiResult = await queryService.ask(
+        body,
+        userId,
+        c.executionCtx,
+        undefined,
+        extraTrace,
+        undefined,
+        {
+          onDraft: async (draft) => {
+            drafts.push(draft)
+          },
+        }
+      )
 
       // Task 4.4: 更新實際 token 消耗（修正預估與實際差額）
       if (!isAdmin) {
@@ -477,7 +536,15 @@ aiRoutes.post(
           : null
       }
 
-      return c.json({ success: true, data: { ...aiResult, answer: filteredAnswer, quota } })
+      // Langfuse trace id 不是機密，回給呼叫端方便對照 trace（eval 腳本用來建 dataset run item）
+      const traceId = queryService.getLastTraceId()
+      if (traceId) c.header('X-Trace-Id', traceId)
+
+      if (drafts.length) c.header('Cache-Control', 'private, no-store')
+      return c.json({
+        success: true,
+        data: { ...aiResult, answer: filteredAnswer, quota, ...(drafts.length ? { drafts } : {}) },
+      })
     } catch (error) {
       // 所有錯誤都退還配額（408 超時、503 熔斷、500 內部錯誤）
       if (!isAdmin) await refundQuota(db, userId, estimatedTokens)
@@ -847,6 +914,7 @@ aiRoutes.get(
       }
       return { ...row, sources }
     })
+    await enrichStoredRoutes(c.env.DB, data)
 
     return c.json({ success: true, data })
   }

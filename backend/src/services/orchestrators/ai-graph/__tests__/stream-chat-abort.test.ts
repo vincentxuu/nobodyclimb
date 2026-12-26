@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createProvider } from '../providers'
 import { CloudflareProvider } from '../providers/cloudflare'
-import { GitHubModelsProvider } from '../providers/github'
-import { OpenAIProvider } from '../providers/openai'
 import { isAbortError } from '../providers/tool-stream'
 
 // 中斷靠 onToken 丟 AbortError：streamChat 不能把它跟壞掉的 SSE 行一起吞掉
@@ -47,14 +46,18 @@ describe('streamChat 遇到 onToken 丟 AbortError', () => {
     expect(onToken).toHaveBeenCalledTimes(2)
   })
 
-  it('OpenAIProvider：reject，且 fetch 收到 signal', async () => {
+  it.each([
+    ['openai', 'OPENAI_API_KEY'],
+    ['openrouter', 'OPENROUTER_API_KEY'],
+    ['opencode', 'OPENCODE_API_KEY'],
+  ] as const)('%s：reject，且 fetch 收到 signal', async (name, key) => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(
         new Response(sse([openAIChunk('一'), openAIChunk('二'), openAIChunk('三'), 'data: [DONE]']))
       )
     try {
-      const provider = new OpenAIProvider('key', 'gpt')
+      const provider = createProvider(name, { [key]: 'key' } as never)
       const controller = new AbortController()
       await expect(
         provider.streamChat([{ role: 'user', content: 'hi' }], {
@@ -63,20 +66,6 @@ describe('streamChat 遇到 onToken 丟 AbortError', () => {
         })
       ).rejects.toSatisfy(isAbortError)
       expect(fetchSpy.mock.calls[0][1]).toMatchObject({ signal: controller.signal })
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  it('GitHubModelsProvider：reject', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(sse([openAIChunk('一'), openAIChunk('二'), 'data: [DONE]'])))
-    try {
-      const provider = new GitHubModelsProvider('token', 'gpt')
-      await expect(
-        provider.streamChat([{ role: 'user', content: 'hi' }], { onToken: abortOnSecondToken() })
-      ).rejects.toSatisfy(isAbortError)
     } finally {
       fetchSpy.mockRestore()
     }

@@ -13,7 +13,7 @@ const HOUSE_STYLE_OVERRIDES: ReadonlyArray<readonly [RegExp, string]> = [
 
 /**
  * 將 LLM 生成內容轉換為繁體中文（台灣用語）。
- * 作為 prompt 指令之外的保底防線，避免模型（如 Qwen、GitHub Models 等）
+ * 作為 prompt 指令之外的保底防線，避免模型（如 Qwen 等）
  * 在指令未被完全遵守時吐出簡體字或中國大陸慣用詞彙。
  */
 export function toTraditionalChinese(text: string): string {

@@ -1,4 +1,4 @@
-// OpenAI 相容的串流 tool use 解析（Workers AI 新版模型、OpenAI、GitHub Models 共用）
+// OpenAI 相容的串流 tool use 解析（Workers AI 新版模型、OpenAI 共用）
 //
 // 2026-09-21 以 @cf/zai-org/glm-4.7-flash 實測 `stream: true` + tools：
 // - 每個 chunk 是 `data: {"choices":[{"delta":{"content","reasoning_content","tool_calls"}}],"usage":{...}}`

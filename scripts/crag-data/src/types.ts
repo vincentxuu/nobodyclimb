@@ -317,6 +317,8 @@ export interface CragJsonData {
   liveVideoId?: string
   liveVideoTitle?: string
   liveVideoDescription?: string
+  /** CWA 潮汐預報點代碼（F-A0021-001 LocationId），只有海岸岩場需要 */
+  tideLocationId?: string
   videoUrl?: string
 }
 

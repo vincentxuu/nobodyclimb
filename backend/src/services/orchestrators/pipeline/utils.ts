@@ -1,4 +1,9 @@
 import type { AISource } from '../../../types'
+import { injectRouteLinks } from '../../core/documents'
+import { buildSqlSources } from '../../core/sql-sources'
+
+export { buildHybridCandidateSources, candidateTitle } from '../../core/sql-sources'
+
 /**
  * 解析 LLM 回應中的建議問題，回傳純回答與建議陣列。
  * 支援兩種格式：
@@ -27,6 +32,7 @@ function normalizeSuggestedQuestion(line: string): string | null {
   const cleaned = line
     .replace(/^\d+\.\s*/, '')
     .replace(/^[-*]\s*/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\*\*/g, '')
     .trim()
   if (cleaned.length < 4) return null
@@ -122,4 +128,15 @@ export function mergeCarryOverSources(
     merged.push(s)
   }
   return merged
+}
+
+/** 只留回答有提到名稱的候選（候選集最多 20 條，回答通常只挑其中幾條） */
+export function pickMentionedSources(answer: string, sources: AISource[]): AISource[] {
+  return sources.filter((s) => s.title && answer.includes(s.title))
+}
+
+export function prepareSqlAnswer(raw: string, template: string, rows: Record<string, unknown>[]) {
+  const { answer, suggested_questions } = parseSuggestedQuestions(raw)
+  const sources = buildSqlSources(template, rows)
+  return { answer: injectRouteLinks(answer, sources), sources, suggested_questions }
 }
