@@ -6,6 +6,11 @@ import { useEffect, useState } from 'react'
 // 與 Tailwind md 斷點對齊：以下視為手機
 export const MOBILE_QUERY = '(max-width: 767px)'
 
+// matchMedia 不存在（jsdom 測試環境、極舊瀏覽器）時視為非手機，維持桌機行為
+export function isMobileViewport(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(MOBILE_QUERY).matches
+}
+
 /**
  * 手機上的全螢幕 fixed 容器用：啟用時鎖住 body 捲動，並回傳貼齊 visualViewport
  * （扣掉軟鍵盤後的可見區域）的 top / height。
@@ -18,7 +23,7 @@ export function useKeyboardSafeViewport(active: boolean): CSSProperties | undefi
   const [rect, setRect] = useState<{ top: number; height: number } | null>(null)
 
   useEffect(() => {
-    if (!active || !window.matchMedia(MOBILE_QUERY).matches) return
+    if (!active || !isMobileViewport()) return
 
     const { body } = document
     const prevOverflow = body.style.overflow

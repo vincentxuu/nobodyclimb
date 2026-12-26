@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom'
 import { RankBadge } from '@/components/rank/RankBadge'
 import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
-import { MOBILE_QUERY, useKeyboardSafeViewport } from '@/hooks/useKeyboardSafeViewport'
+import { isMobileViewport, useKeyboardSafeViewport } from '@/hooks/useKeyboardSafeViewport'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
 import { expandChatUrl } from '@/lib/chat/expand'
@@ -87,7 +87,7 @@ export function ChatWidget() {
 
     // 手機不自動聚焦：一打開就彈鍵盤會推動版面，等使用者自己點輸入框
     const timer = setTimeout(() => {
-      if (!window.matchMedia(MOBILE_QUERY).matches) inputRef.current?.focus()
+      if (!isMobileViewport()) inputRef.current?.focus()
     }, 100)
 
     return () => {
