@@ -15,7 +15,8 @@ export async function semanticCacheNode(state: GraphState): Promise<Partial<Grap
 
     const semanticCached = await queryService.checkSemanticCache(
       earlyQueryVector,
-      pipelineConfig.semantic_cache_threshold
+      pipelineConfig.semantic_cache_threshold,
+      state.request.locale
     )
 
     if (semanticCached) {
