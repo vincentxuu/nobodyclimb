@@ -144,6 +144,25 @@ wrangler kv:namespace create CACHE
 wrangler r2 bucket create nobodyclimb-storage
 ```
 
+#### 攀登紀錄的私有照片
+
+在套用 `0096_ascent_photos.sql` 或部署 Worker 前，確認 `wrangler.toml` 的 `ASCENT_PHOTOS` 指向對應環境的獨立私有桶。部署工作流會先套用 D1 遷移。若綁定不可用，可能留下已升級的資料庫和舊版 Worker。
+
+| 環境 | Bucket |
+|---|---|
+| 本機模擬 | `nobodyclimb-ascent-photos-local` |
+| 預覽 | `nobodyclimb-ascent-photos-preview` |
+| 正式 | `nobodyclimb-ascent-photos-production` |
+
+以唯讀查詢核對名稱和帳號，並在 Cloudflare 確認未啟用公開網址或自訂網域。確認部署身份有權綁定，並在預覽環境測試本人讀取及跨帳號拒絕。
+
+```bash
+pnpm exec wrangler r2 bucket info nobodyclimb-ascent-photos-preview --env preview
+pnpm exec wrangler r2 bucket info nobodyclimb-ascent-photos-production --env production
+```
+
+新照片透過 `/ascents/photos/<id>` 驗證可見性。舊的 HTTP(S) 圖片連結仍指向原始主機，將紀錄改為私密無法撤回已發出的網址。搬遷前應盤點來源與共用引用，驗證私有副本與紀錄綁定後，再由有權限的維護者處理舊物件及 CDN 快取。外部主機的連結需由其擁有者處理。
+
 ### 5. 設定環境變數
 
 ```bash

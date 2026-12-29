@@ -1,6 +1,7 @@
 'use client'
 
 import { useLocale, useNow, useTranslations } from 'next-intl'
+import { useState } from 'react'
 import { GoalDraftCards } from '@/components/ai/goal-draft-cards'
 import { Button } from '@/components/ui/button'
 import { usePendingGoals } from '@/hooks/api/usePendingGoals'
@@ -10,13 +11,14 @@ export default function PendingGoals({ owner }: { owner: string }) {
   const t = useTranslations('ProfileGoals')
   const chat = useTranslations('Chat')
   const locale = useLocale()
-  const { list, resume, cards } = usePendingGoals(owner)
+  const { list, resume, cards, removeInvalidCard } = usePendingGoals(owner)
+  const [stale, setStale] = useState(false)
   const now = useNow(list.data?.length ? { updateInterval: 1000 } : undefined)
   const pending =
     list.data?.filter(
       (d) => Date.parse(d.expires_at) > now.getTime() && !cards.some((c) => c.id === d.id)
     ) ?? []
-  if (!pending.length && !cards.length && !list.isError && !resume.isError) return null
+  if (!pending.length && !cards.length && !list.isError && !resume.isError && !stale) return null
   return (
     <section
       className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4 text-foreground"
@@ -57,7 +59,10 @@ export default function PendingGoals({ owner }: { owner: string }) {
                   <Button
                     aria-describedby="resume-hint"
                     disabled={resume.isPending || list.isFetching}
-                    onClick={() => resume.mutate(d)}
+                    onClick={() => {
+                      setStale(false)
+                      resume.mutate(d)
+                    }}
                   >
                     {t('drafts.resume')}
                   </Button>
@@ -74,7 +79,18 @@ export default function PendingGoals({ owner }: { owner: string }) {
             : t('drafts.failed')}
         </p>
       )}
-      <GoalDraftCards drafts={cards} />
+      {stale && !resume.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t('drafts.stale')}
+        </p>
+      )}
+      <GoalDraftCards
+        drafts={cards}
+        onInvalidCard={(invalid) => {
+          removeInvalidCard(invalid)
+          setStale(true)
+        }}
+      />
     </section>
   )
 }

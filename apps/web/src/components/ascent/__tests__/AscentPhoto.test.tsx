@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import imageCompression from 'browser-image-compression'
 import apiClient from '@/lib/api/client'
 import { ascentPhotoService } from '@/lib/api/services'
+import { AscentForm } from '../AscentForm'
 import { AscentPhoto } from '../AscentPhoto'
 import { AscentPhotoUpload } from '../AscentPhotoUpload'
+import { CreateAscentDialog } from '../CreateAscentDialog'
 
 let mockOwner: string | null = 'alice'
 let mockLoading = false
@@ -168,4 +170,97 @@ it('拒絕上傳回傳的相簿公開網址', async () => {
   await expect(ascentPhotoService.uploadImage(file, 'alice')).rejects.toThrow(
     'invalid_ascent_photo'
   )
+})
+
+jest.mock('@/components/ui/scroll-area', () => ({ ScrollArea: 'div' }))
+jest.mock('@/hooks/api/useCrags', () => ({
+  useCrags: () => ({}),
+  useCragFullRoutes: () => ({}),
+  useCragFullAreas: () => ({}),
+  useAllCragsRoutes: () => ({
+    data: [{ route: { id: 'r1', name: 'Test route', grade: '5.10a' } }],
+  }),
+}))
+
+it.each([
+  '新增',
+  '編輯',
+])('%s紀錄時，壓縮或上傳尚未完成不可提交，完成後儲存已上傳的照片', async (mode) => {
+  const onSubmit = jest.fn().mockResolvedValue(undefined)
+  const props = { open: true, onOpenChange: jest.fn(), onSubmit }
+  render(
+    mode === '新增' ? (
+      <CreateAscentDialog {...props} />
+    ) : (
+      <AscentForm {...props} routeId="r1" routeName="Test route" initialData={{ photos: [] }} />
+    )
+  )
+  if (mode === '新增') {
+    fireEvent.change(screen.getByPlaceholderText('routeSearchPlaceholder'), {
+      target: { value: 'Test' },
+    })
+    fireEvent.click(screen.getByText('Test route'))
+  }
+  let compress!: (file: File) => void
+  let upload!: (value: unknown) => void
+  jest.mocked(imageCompression).mockReturnValueOnce(
+    new Promise<File>((resolve) => {
+      compress = resolve
+    })
+  )
+  post.mockReturnValueOnce(
+    new Promise((resolve) => {
+      upload = resolve
+    })
+  )
+  get.mockResolvedValueOnce({ data: picture })
+  const button = document.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+  const file = (name: string) => new File(['image'], name, { type: 'image/jpeg' })
+  fireEvent.change(input, { target: { files: [file('original.jpg')] } })
+  expect(button).toBeDisabled()
+  await act(async () => {
+    fireEvent.submit(button.form!)
+  })
+  expect(onSubmit).not.toHaveBeenCalled()
+  await act(async () => compress(file('clean.jpg')))
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(button).toBeDisabled()
+  await act(async () => {
+    fireEvent.submit(button.form!)
+  })
+  expect(onSubmit).not.toHaveBeenCalled()
+  await act(async () => upload({ data: { success: true, data: { url: ref } } }))
+  expect(button).toBeEnabled()
+  await act(async () => {
+    fireEvent.click(button)
+  })
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ photos: [ref] }))
+})
+
+it('並行上傳中一批失敗仍等待另一批，最後失敗也解除鎖定', async () => {
+  const onUploadingChange = jest.fn()
+  const onChange = jest.fn()
+  const image = new File(['image'], 'photo.jpg', { type: 'image/jpeg' })
+  const reject: Array<() => void> = []
+  jest.mocked(imageCompression).mockImplementation(
+    () =>
+      new Promise<File>((_, fail) => {
+        reject.push(() => fail(new Error('compression failed')))
+      })
+  )
+  const view = render(
+    <AscentPhotoUpload photos={[]} onChange={onChange} onUploadingChange={onUploadingChange} />
+  )
+  const input = view.container.querySelector('input')!
+  fireEvent.change(input, { target: { files: [image] } })
+  fireEvent.change(input, { target: { files: [image] } })
+  expect(reject).toHaveLength(2)
+  await act(async () => reject[1]())
+  expect(onUploadingChange).toHaveBeenLastCalledWith(true)
+  await act(async () => reject[0]())
+  expect(onUploadingChange).toHaveBeenLastCalledWith(false)
+  expect(onChange).not.toHaveBeenCalled()
+  expect(post).not.toHaveBeenCalled()
 })

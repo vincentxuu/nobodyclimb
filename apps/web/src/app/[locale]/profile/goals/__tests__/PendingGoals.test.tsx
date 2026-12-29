@@ -227,3 +227,32 @@ it.each(['新增', '標記達成', '刪除'])('手動%s成功只使本人教練�
   await waitFor(() => expect(client.getQueryState(alice)?.isInvalidated).toBe(true))
   expect(client.getQueryState(bob)?.isInvalidated).toBe(false)
 })
+
+it('另一分頁換票後可在原頁重新續編，不會重送舊確認', async () => {
+  setup()
+  post.mockResolvedValueOnce(response(card))
+  await click('繼續編輯')
+  await screen.findByDisplayValue('5.11')
+  rows = [{ ...row, recovery_id: 'b'.repeat(32) }]
+  post.mockRejectedValueOnce({ response: { status: 404 } })
+  await click('確認')
+  const retry = await screen.findByRole('button', { name: '繼續編輯' })
+  await waitFor(() => expect(retry).toBeEnabled())
+  expect(screen.queryByDisplayValue('5.11')).toBeNull()
+  expect(post).toHaveBeenCalledTimes(2)
+  post.mockResolvedValueOnce(response({ ...card, approval_token: 'NEW_APPROVAL' }))
+  fireEvent.click(retry)
+  await screen.findByDisplayValue('5.11')
+  expect(post).toHaveBeenLastCalledWith('/goals/drafts/d1/resume', {
+    expected_user_id: 'alice',
+    recovery_id: rows[0].recovery_id,
+  })
+  rows = []
+  post.mockResolvedValueOnce(response({ goal_id: 'g1', undo_token: 'PRIVATE_UNDO' }))
+  await click('確認')
+  await screen.findByRole('button', { name: '復原' })
+  expect(post).toHaveBeenLastCalledWith('/goals/drafts/d1/confirm', {
+    approval_token: 'NEW_APPROVAL',
+    payload: card.payload,
+  })
+})

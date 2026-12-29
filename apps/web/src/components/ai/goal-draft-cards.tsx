@@ -66,15 +66,16 @@ function toErrorPatch(
 
 interface GoalDraftCardsProps {
   drafts: GoalDraftCard[]
+  onInvalidCard?: (card: GoalDraftCard) => void
   className?: string
 }
 
-export function GoalDraftCards({ drafts, className }: GoalDraftCardsProps) {
+export function GoalDraftCards({ drafts, className, onInvalidCard }: GoalDraftCardsProps) {
   if (drafts.length === 0) return null
   return (
     <div className={cn('not-prose space-y-2', className)}>
       {drafts.map((draft) => (
-        <DraftCard key={draft.id} card={draft} />
+        <DraftCard key={draft.id} card={draft} onInvalidCard={onInvalidCard} />
       ))}
     </div>
   )
@@ -118,7 +119,13 @@ function getCardStore(card: GoalDraftCard, owner: string | undefined) {
   return store
 }
 
-export function DraftCard({ card }: { card: GoalDraftCard }) {
+export function DraftCard({
+  card,
+  onInvalidCard,
+}: {
+  card: GoalDraftCard
+  onInvalidCard?: GoalDraftCardsProps['onInvalidCard']
+}) {
   const t = useTranslations('Chat')
   const locale = useLocale()
   const queryClient = useQueryClient()
@@ -171,13 +178,15 @@ export function DraftCard({ card }: { card: GoalDraftCard }) {
         if (!ownsChat(store.owner)) return
         const patch = toErrorPatch(action, getApiErrorStatus(err), t)
         store.update(patch)
-        if (patch.status === 'closed' || patch.status === 'expired')
+        if (patch.status === 'closed' || patch.status === 'expired') {
           void queryClient.invalidateQueries({ queryKey: ['goals'] })
+          onInvalidCard?.(card)
+        }
       } finally {
         store.update({ pending: null })
       }
     },
-    [store, queryClient, t, card.id]
+    [store, queryClient, t, card, onInvalidCard]
   )
 
   const handleConfirm = useCallback(() => {

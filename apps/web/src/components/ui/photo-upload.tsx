@@ -3,7 +3,7 @@
 import imageCompression from 'browser-image-compression'
 import { ImagePlus, Loader2, Upload, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 const VALID_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -13,6 +13,7 @@ const MAX_IMAGE_DIMENSION = 1920
 interface PhotoUploadProps {
   photos: string[]
   onChange: (_photos: string[]) => void
+  onUploadingChange?: (_uploading: boolean) => void
   maxPhotos?: number
   uploadFn: (_file: File) => Promise<{ data?: { url: string } }>
   renderPhoto?: (_url: string) => ReactNode
@@ -32,6 +33,7 @@ interface PhotoWithStatus {
 export function PhotoUpload({
   photos,
   onChange,
+  onUploadingChange,
   maxPhotos = 5,
   uploadFn,
   renderPhoto,
@@ -52,6 +54,13 @@ export function PhotoUpload({
     [onChange, maxPhotos]
   )
   const [uploadingPhotos, setUploadingPhotos] = useState<PhotoWithStatus[]>([])
+
+  // 同時選取多批照片時須等全部完成。成功或失敗的暫留縮圖不阻擋提交。
+  const uploading = uploadingPhotos.some((photo) => photo.status === 'uploading')
+  useLayoutEffect(() => {
+    onUploadingChange?.(uploading)
+  }, [onUploadingChange, uploading])
+  useLayoutEffect(() => () => onUploadingChange?.(false), [onUploadingChange])
 
   const previews = useRef(new Set<string>())
   useEffect(() => {

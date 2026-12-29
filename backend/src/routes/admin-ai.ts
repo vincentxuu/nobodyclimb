@@ -30,8 +30,18 @@ import {
 
 export const adminAiRoutes = new Hono<{ Bindings: Env }>()
 
-// 所有路由需要管理員權限
-adminAiRoutes.use('*', authMiddleware, adminMiddleware)
+// JWT 可能早於降權或停權。存取 AI 後台時同步核對帳號現況，避免舊權杖取回日誌。
+adminAiRoutes.use('*', authMiddleware, adminMiddleware, async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  const activeAdmin = await c.env.DB.prepare(
+    "SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND role = 'admin'"
+  )
+    .bind(c.get('userId'))
+    .first()
+  if (!activeAdmin)
+    return c.json({ success: false, error: 'Forbidden', message: '需要有效的管理員權限' }, 403)
+  await next()
+})
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null

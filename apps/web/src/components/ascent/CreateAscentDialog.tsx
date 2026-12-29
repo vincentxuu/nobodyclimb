@@ -669,6 +669,7 @@ function AscentFormContent({
   isLoading = false,
 }: AscentFormContentProps) {
   const t = useTranslations('Ascent.form')
+  const [uploading, setUploading] = useState(false)
   const [photos, setPhotos] = useState<string[]>([])
 
   const form = useForm<AscentFormData>({
@@ -696,6 +697,7 @@ function AscentFormContent({
   const currentRating = form.watch('rating')
 
   const handleFormSubmit = async (data: AscentFormData) => {
+    if (uploading || isLoading) return
     await onSubmit({
       ...withVisibility(data),
       photos: photos.length > 0 ? photos : undefined,
@@ -791,6 +793,7 @@ function AscentFormContent({
           <AscentPhotoUpload
             photos={photos}
             onChange={setPhotos}
+            onUploadingChange={setUploading}
             maxPhotos={5}
             disabled={isLoading}
           />
@@ -821,7 +824,7 @@ function AscentFormContent({
           <Button type="button" variant="outline" onClick={onCancel} className="flex-1">
             {t('cancel')}
           </Button>
-          <Button type="submit" className="flex-1" disabled={isLoading}>
+          <Button type="submit" className="flex-1" disabled={isLoading || uploading}>
             {isLoading ? t('saving') : t('save')}
           </Button>
         </div>

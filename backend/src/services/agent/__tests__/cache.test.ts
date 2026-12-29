@@ -20,6 +20,27 @@ describe('KVAgentCache', () => {
     expect(result).toBeNull()
   })
 
+  it.each([
+    ['個人傷況', '手指扭傷，正在復健'],
+    ['巢狀票證', { content: '已建立草稿', metadata: { approval_token: 'legacy' } }],
+  ])('同帳號舊工具快取含%s，讀取時視為未命中', async (_label, value) => {
+    const kv = mockKV()
+    const key = 'user_profile:u:alice:l:zh-TW:abc'
+    kv._store.set(`agent:${key}`, { value: JSON.stringify(value) })
+    const cache = new KVAgentCache(kv)
+    expect(await cache.get(key)).toBeNull()
+    expect(kv.get).toHaveBeenCalledWith(`agent:${key}`)
+    expect(kv.put).not.toHaveBeenCalled()
+  })
+
+  it('同帳號的一般舊工具結果仍可命中', async () => {
+    const kv = mockKV()
+    const key = 'user_profile:u:alice:l:zh-TW:abc'
+    const result = { content: '已完攀 3 條路線', metadata: { resultCount: 3 } }
+    kv._store.set(`agent:${key}`, { value: JSON.stringify(result) })
+    expect(await new KVAgentCache(kv).get(key)).toEqual(result)
+  })
+
   it('stores and retrieves JSON values', async () => {
     const kv = mockKV()
     const cache = new KVAgentCache(kv)

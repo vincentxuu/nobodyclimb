@@ -48,5 +48,9 @@ export function usePendingGoals(owner: string) {
     },
     onSettled: () => client.invalidateQueries({ queryKey, exact: true }),
   })
-  return { list, resume, cards }
+  // 只移除收到失效回覆的那個物件，避免舊請求關閉同 ID 的新卡。
+  const removeInvalidCard = (invalid: GoalDraftCard) => {
+    setCards((current) => current.filter((item) => item !== invalid))
+  }
+  return { list, resume, cards, removeInvalidCard }
 }

@@ -8,7 +8,7 @@ import { AscentPhoto, photoViewer } from './AscentPhoto'
 
 type Props = Pick<
   ComponentProps<typeof PhotoUpload>,
-  'photos' | 'onChange' | 'maxPhotos' | 'disabled'
+  'photos' | 'onChange' | 'onUploadingChange' | 'maxPhotos' | 'disabled'
 >
 
 export function AscentPhotoUpload(props: Props) {

@@ -346,3 +346,34 @@ it.each([
     sql.close()
   }
 })
+
+it.each([
+  ['降權', "UPDATE users SET role='user' WHERE id='bob'"],
+  ['停權', "UPDATE users SET is_active=0 WHERE id='bob'"],
+  ['刪除', "DELETE FROM users WHERE id='bob'"],
+])('管理員%s後仍在有效期的原權杖不能再讀取日誌', async (_action, revoke) => {
+  const sql = database()
+  try {
+    sql.exec("INSERT INTO ai_query_logs(id,user_id,query) VALUES ('log1','alice','PRIVATE')")
+    const secret = crypto.randomUUID()
+    const token = await new SignJWT({ sub: 'bob', role: 'admin' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuer('test')
+      .setExpirationTime('15m')
+      .sign(new TextEncoder().encode(secret))
+    const env = { DB: localD1(sql), JWT_SECRET: secret, JWT_ISSUER: 'test' } as Env
+    const request = (path: string) =>
+      adminAiRoutes.request(path, { headers: { Authorization: 'Bearer ' + token } }, env)
+    expect((await request('/logs/log1')).status).toBe(200)
+    sql.exec(revoke)
+    for (const path of ['/logs', '/logs/log1']) {
+      const response = await request(path)
+      expect(response.status).toBe(403)
+      const result = await response.json()
+      expect(result).toMatchObject({ success: false, error: 'Forbidden' })
+      expect(result).not.toHaveProperty('data')
+    }
+  } finally {
+    sql.close()
+  }
+})

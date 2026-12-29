@@ -22,7 +22,8 @@ export class KVAgentCache implements AgentCache {
   async get<T = unknown>(key: string): Promise<T | null> {
     if (this.disabled) return null
     const raw = await this.kv.get(`${NAMESPACE}:${key}`)
-    if (raw === null) return null
+    // 舊版工具可能在相同帳號鍵下留下敏感資料，讀取時沿用寫入過濾規則。
+    if (raw === null || hasPrivateText(raw)) return null
     try {
       return JSON.parse(raw) as T
     } catch {
