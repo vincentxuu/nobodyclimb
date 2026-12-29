@@ -90,6 +90,8 @@
     "toolActivity": {
       "running": "{label} 중…",
       "runningProgress": "{label} 중…({done}/{total})",
+      "failedOne": "{label} 미완료",
+      "failedMany": "완료되지 않은 단계 {count}개",
       "doneOne": "{label} 완료",
       "doneMany": "조회 단계 {count}개 완료",
       "expand": "도구 사용 과정 펼치기",

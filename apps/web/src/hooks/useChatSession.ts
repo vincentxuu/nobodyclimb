@@ -234,6 +234,7 @@ export function useChatSession({
         isStreaming: false,
         status: 'error',
         error: messageError,
+        toolProgress: m.toolProgress?.filter((step) => step.status === 'done'),
       }))
     },
     [patchMessage, updateSessionId, userId]

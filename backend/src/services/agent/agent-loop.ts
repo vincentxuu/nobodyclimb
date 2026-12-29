@@ -305,7 +305,12 @@ export async function runAgentLoop(
       llmDurationMs: callDuration,
       tools: toolResults.map((r) => ({
         name: r.toolName,
-        outcome: r.isError ? 'error' : r.metadata?.rejected === true ? 'rejected' : 'success',
+        outcome:
+          r.isError || r.metadata?.failed === true
+            ? 'error'
+            : r.metadata?.rejected === true
+              ? 'rejected'
+              : 'success',
         durationMs: r.durationMs,
         resultCount:
           typeof r.metadata?.resultCount === 'number' ? r.metadata.resultCount : undefined,
@@ -746,7 +751,8 @@ async function executeSingleTool(
       id: tc.id,
       tool: tc.name,
       status: 'executing',
-      input: tc.input,
+      // 草稿欄位僅由確認卡交付，不在進度事件重播。
+      input: tc.name === 'draft_goal_change' ? undefined : tc.input,
     }).catch(() => {})
   }
 
@@ -792,7 +798,7 @@ async function executeSingleTool(
         tool: tc.name,
         status: 'done',
         output: truncateProgressOutput(content),
-        is_error: false,
+        is_error: formatted.metadata?.failed === true || formatted.metadata?.rejected === true,
         duration_ms: latencyMs,
       }).catch(() => {})
     }
@@ -802,6 +808,7 @@ async function executeSingleTool(
         contentLength: content.length,
         resultCount: formatted.metadata?.resultCount,
         rejected: formatted.metadata?.rejected === true,
+        failed: formatted.metadata?.failed === true,
       },
       metadata: { latency_ms: latencyMs, cache_hit: false },
     })

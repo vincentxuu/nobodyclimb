@@ -248,7 +248,9 @@ const MessageBubble = memo(function MessageBubble({
 }) {
   const isUser = message.role === 'user'
   if (message.safety) return <SafetyCard notice={message.safety} />
-  const tools = message.tools ?? []
+  const tools = (message.tools ?? []).filter(
+    (item) => message.status === 'streaming' || item.status === 'done'
+  )
   const drafts = message.drafts ?? []
 
   // 串流剛開始、還沒有文字、工具進度與草稿時不畫空泡泡（由下方 loading 列表示）

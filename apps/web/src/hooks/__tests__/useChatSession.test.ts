@@ -307,6 +307,21 @@ describe('useChatSession', () => {
     expect(hook.result.current.isBusy).toBe(false)
   })
 
+  it('出錯時保留已完成的步驟，移除尚未交付的草稿進度', async () => {
+    const { hook, calls } = await setup()
+    act(() => hook.result.current.send('建立目標'))
+    const progress = mocked.askAIStream.mock.calls[0][5]
+    act(() => {
+      progress?.({ id: '1', tool: 'list_goals', status: 'done' })
+      progress?.({ id: '2', tool: 'draft_goal_change', status: 'executing' })
+      calls[0].onError({ code: 'internal' })
+    })
+    expect(hook.result.current.messages[1]).toMatchObject({
+      status: 'error',
+      toolProgress: [{ id: '1', status: 'done' }],
+    })
+  })
+
   it('只有已交付草稿時停止，保留草稿和已完成工具並清掉執行中的工具', async () => {
     const { hook } = await setup()
     act(() => hook.result.current.send('建立目標'))

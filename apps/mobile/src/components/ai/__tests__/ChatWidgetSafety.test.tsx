@@ -305,3 +305,29 @@ it.each(['新增', '清單', '選取', '同帳號'])('手動操作對話後才�
   if (mode === '同帳號') expect(screen.getByText('私人歷史訊息')).toBeTruthy()
   else expect(screen.queryByText('私人歷史訊息')).toBeNull()
 })
+
+it.each(['stopped', 'error'])('中斷後清掉未交付草稿的進度 %s', async (status) => {
+  mockPost.mockResolvedValue({ data: { data: { id: 's' } } })
+  mockRun.mockImplementation(async (_input, onChange) => {
+    onChange({
+      text: '部分回答',
+      tools: [
+        { id: '1', tool: 'list_goals', status: 'done' },
+        { id: '2', tool: 'draft_goal_change', status: 'executing' },
+      ],
+      drafts: [],
+    })
+    return { status, partialText: '部分回答', drafts: [], error: new Error('interrupted') }
+  })
+  render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  fireEvent.changeText(screen.getByPlaceholderText('輸入問題...'), '建立目標')
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('傳送問題'))
+  })
+  expect(screen.getByText('已查詢目標清單')).toBeTruthy()
+  expect(screen.queryByText('正在建立目標變更草稿…')).toBeNull()
+  expect(screen.queryByText('已建立目標變更草稿')).toBeNull()
+})

@@ -90,6 +90,8 @@
     "toolActivity": {
       "running": "{label}中…",
       "runningProgress": "{label}中…（{done}/{total}）",
+      "failedOne": "{label}が完了しませんでした",
+      "failedMany": "{count}件のステップが完了しませんでした",
       "doneOne": "{label}済み",
       "doneMany": "{count}件のステップを完了",
       "expand": "ツールの実行過程を表示",

@@ -90,6 +90,8 @@
     "toolActivity": {
       "running": "正在{label}…",
       "runningProgress": "正在{label}…（{done}/{total}）",
+      "failedOne": "{label}未完成",
+      "failedMany": "有 {count} 個步驟未完成",
       "doneOne": "已{label}",
       "doneMany": "已完成 {count} 個查詢步驟",
       "expand": "展開工具使用過程",

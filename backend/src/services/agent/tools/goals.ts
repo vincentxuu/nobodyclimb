@@ -294,13 +294,18 @@ export const draftGoalChangeTool: Tool = {
             '找不到本人進行中的這個目標，請先用 list_goals 確認目標 ID，或詢問使用者是哪一個目標。',
         }
       }
-      return { error: '無法提供草稿，請重新確認目標與連線狀態。' }
+      return { failed: true, error: '無法提供草稿，請重新確認目標與連線狀態。' }
     }
   },
   formatResult(raw) {
-    const data = raw as { error?: string; drafted?: boolean; omittedDate?: boolean }
+    const data = raw as {
+      error?: string
+      drafted?: boolean
+      omittedDate?: boolean
+      failed?: boolean
+    }
     return {
-      metadata: { rejected: !data.drafted },
+      metadata: data.failed ? { failed: true } : { rejected: !data.drafted },
       content:
         data.error ??
         (data.drafted

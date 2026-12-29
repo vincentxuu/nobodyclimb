@@ -479,6 +479,54 @@ describe('安全分流', () => {
 })
 
 describe('草稿票證只在整輪通過安全檢查後送出', () => {
+  it.each([
+    'draft',
+    'preview',
+    'blocked',
+    'missing',
+    'abort',
+  ])('卡片交付前不宣告工具成功 %s', async (mode) => {
+    const controller = new AbortController()
+    state.askStreamImpl = async (write, _signal, progress) => {
+      const call = { type: 'progress' as const, tool: 'draft_goal_change', id: 'PRIVATE_CALL' }
+      await progress({ ...call, status: 'executing' })
+      if (mode !== 'missing') {
+        const type = mode === 'preview' ? 'preview' : 'draft'
+        await write(JSON.stringify({ type, [type]: { id: 'first' } }))
+      }
+      await progress({ ...call, status: 'done', is_error: false, output: '已送出目標草稿' })
+      if (mode === 'abort') controller.abort()
+      return {
+        query_id: 'q',
+        answer: mode === 'blocked' ? '建議熱量赤字' : '請確認',
+        sources: [],
+        suggested_questions: [],
+      }
+    }
+    const body = await readAll(await request(fakeEnv().env, controller.signal))
+    const events = body
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => JSON.parse(line.slice(5)))
+    const completed = events.filter((e) => e.type === 'progress' && e.status === 'done')
+    expect(body).not.toContain('PRIVATE_CALL')
+    if (mode === 'blocked' || mode === 'abort') {
+      expect(completed).toHaveLength(0)
+      expect(events.some((e) => e.type === 'draft')).toBe(false)
+      if (mode === 'blocked') expect(body).toContain('"type":"safety"')
+      return
+    }
+    expect(completed).toHaveLength(1)
+    expect(completed[0].id).toBe(events[0].id)
+    if (mode === 'missing') {
+      expect(completed[0].is_error).toBe(true)
+      expect(body).not.toContain('已送出目標草稿')
+      return
+    }
+    expect(events.map((e) => e.type)).toEqual(['progress', mode, 'progress', 'done'])
+    expect(completed[0].is_error).toBe(false)
+    expect(completed[0].output).toBe('已送出目標草稿')
+  })
   it.each(['draft', 'preview'])('先收到 %s 再攔截最終答案時不能交付任何票證', async (type) => {
     state.askStreamImpl = async (write) => {
       await write(JSON.stringify({ type, [type]: { approval_token: 'PRIVATE' } }))
@@ -511,9 +559,10 @@ describe('草稿票證只在整輪通過安全檢查後送出', () => {
       .split('\n')
       .filter((line) => line.startsWith('data:'))
       .map((line) => JSON.parse(line.slice(5)))
-    expect(events.map((e) => e.type)).toEqual(['token', 'draft', 'preview', 'done'])
-    expect(events[1].draft.id).toBe('first')
-    expect(events[2].preview.id).toBe('second')
+    expect(events.map((e) => e.type)).toEqual(['draft', 'preview', 'token', 'done'])
+    expect(events[0].draft.id).toBe('first')
+    expect(events[1].preview.id).toBe('second')
+    expect(events[2].token).toBe('請確認')
   })
 })
 

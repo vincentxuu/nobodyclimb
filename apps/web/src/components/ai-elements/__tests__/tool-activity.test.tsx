@@ -58,6 +58,19 @@ describe('ToolActivity', () => {
     expect(screen.getByText('ルート検索中…（1/2）')).toBeInTheDocument()
   })
 
+  it('合併同一次呼叫後，以工具結果顯示未完成步驟', () => {
+    const failed = { id: 'g', tool: 'draft_goal_change', status: 'done' as const, is_error: true }
+    const { unmount } = renderWith('zh', [
+      { ...failed, status: 'executing', is_error: false },
+      failed,
+      failed,
+    ])
+    expect(screen.getByText('準備目標變更未完成')).toBeInTheDocument()
+    unmount()
+    renderWith('zh', [failed, { ...failed, id: 'h' }, { ...failed, id: 'i', is_error: false }])
+    expect(screen.getByText('有 2 個步驟未完成')).toBeInTheDocument()
+  })
+
   it('未知 tool 名稱退回原名，錯誤顯示 Error 區', () => {
     renderWith('zh', [
       {
@@ -69,7 +82,7 @@ describe('ToolActivity', () => {
         is_error: true,
       },
     ])
-    fireEvent.click(screen.getByText('已mcp_custom'))
+    fireEvent.click(screen.getByText('mcp_custom未完成'))
     fireEvent.click(screen.getByText('a'))
     expect(screen.getByText('Error')).toBeInTheDocument()
     expect(screen.getByText('boom')).toBeInTheDocument()

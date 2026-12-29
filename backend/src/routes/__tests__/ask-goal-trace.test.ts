@@ -39,7 +39,7 @@ function database() {
   return sql
 }
 
-function model(plainText?: string, followup = answer) {
+function model(plainText?: string, followup = answer, invalid = false) {
   let turn = 0
   return vi.fn(
     async (
@@ -60,7 +60,12 @@ function model(plainText?: string, followup = answer) {
                 {
                   id: 'call_1',
                   type: 'function',
-                  function: { name: 'draft_goal_change', arguments: JSON.stringify(proposed) },
+                  function: {
+                    name: 'draft_goal_change',
+                    arguments: JSON.stringify(
+                      invalid ? { ...proposed, goal_type: 'invalid' } : proposed
+                    ),
+                  },
                 },
               ],
             }
@@ -75,6 +80,9 @@ function model(plainText?: string, followup = answer) {
 
 afterEach(() => vi.unstubAllGlobals())
 it.each([
+  { stream: true, locale: 'zh', notice: '', failure: 'storage' },
+  { stream: false, locale: 'zh', notice: '', failure: 'input' },
+  { stream: true, locale: 'zh', notice: '', failure: 'input' },
   { stream: false, locale: 'zh', notice: '', leak: true },
   { stream: true, locale: 'zh', notice: '', leak: true },
   { stream: true, locale: 'zh', mixed: true, notice: mixedAnswer },
@@ -91,12 +99,13 @@ it.each([
     locale: 'ja',
     notice: '目標の下書きを確認してください。確定するまで目標は変更されません。',
   },
-])('從聊天起草到管理員歷史不保存草稿或票證（$locale 串流 $stream 純文字工具 $leak 混合 $mixed）', async ({
+])('從聊天起草到管理員歷史不保存草稿或票證（$locale 串流 $stream 純文字工具 $leak 混合 $mixed 失敗 $failure）', async ({
   stream,
   locale,
   notice,
   mixed = false,
   leak = false,
+  failure = '',
 }) => {
   const network = vi.fn(async () => {
     throw new Error('禁止對外請求')
@@ -121,11 +130,17 @@ it.each([
       passThroughOnException() {},
     }
     const cache = new Map<string, unknown>()
+    if (failure === 'storage') {
+      sql.exec(
+        "CREATE TRIGGER fail BEFORE INSERT ON goal_drafts BEGIN SELECT RAISE(ABORT,'PRIVATE_DB'); END"
+      )
+    }
     const run = model(
       leak
         ? '已完成判定。適用工具為 draft_goal_change，而非 list_goals。已確定待執行的呼叫內容：action=create、goal_type=grade、title=PRIVATE_ARGS、target=5.11b。'
         : undefined,
-      mixed && stream ? mixedAnswer : answer
+      mixed && stream ? mixedAnswer : answer,
+      failure === 'input'
     )
     const env = {
       DB: localD1(sql),
@@ -164,6 +179,35 @@ it.each([
       ? events.filter((e) => e.type === 'draft').map((e) => e.draft)
       : response.drafts
     await Promise.all(tasks)
+    const progress = events.filter((e) => e.type === 'progress' && e.tool === 'draft_goal_change')
+    for (const event of progress) expect(event.input).toBeUndefined()
+    if (failure) {
+      if (stream)
+        expect(progress).toContainEqual(expect.objectContaining({ status: 'done', is_error: true }))
+      expect(cards ?? []).toHaveLength(0)
+      expect(sql.prepare('SELECT * FROM goal_drafts').all()).toEqual([])
+      expect(sql.prepare('SELECT * FROM user_goals').all()).toEqual([])
+      const detail = await adminAiRoutes.request(
+        '/logs/' + response.query_id,
+        { headers: { Authorization: 'Bearer ' + (await token('bob')) } },
+        env
+      )
+      expect(detail.status).toBe(200)
+      const log = (await detail.json()).data
+      expect(
+        JSON.stringify([
+          log,
+          events,
+          response,
+          [...cache],
+          sql.prepare('SELECT * FROM chat_messages').all(),
+        ])
+      ).not.toContain('PRIVATE')
+      expect(log.pipeline_trace.turn_traces[0].tools).toMatchObject([
+        { name: 'draft_goal_change', outcome: failure === 'storage' ? 'error' : 'rejected' },
+      ])
+      return
+    }
     if (leak) {
       expect(response.answer).toBeTruthy()
       expect(cards ?? []).toHaveLength(0)

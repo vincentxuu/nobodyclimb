@@ -150,7 +150,7 @@ aiRoutes.post(
     tags: ['AI'],
     summary: 'RAG 問答',
     description:
-      '使用自然語言詢問攀岩相關問題，系統根據平台資料生成回答（需登入，受等級配額限制）。加上 `?stream=true` 可啟用 SSE 串流回應（Content-Type: text/event-stream），整輪通過輸出檢查後分段推送 `{"type":"token","token":"..."}` 事件，工具執行時推送 `{"type":"progress","id":"...","tool":"...","status":"executing"|"done","input"?:...,"output"?:"...","is_error"?:boolean,"duration_ms"?:number}` 事件（即時提供狀態，通過輸出檢查後以相同 id 補上工具參數與截斷結果），請求帶 supports_preview=true 時，既有目標的變更以 {"type":"preview","preview":{...}} 傳送，非串流則在 data.drafts 內附加 preview 欄位。新增目標或未宣告支援時，目標變更草稿另以 {"type":"draft","draft":{...}} 傳送，安全分流送出 {"type":"safety","safety":{...}} 後只送 done。草稿須由本人確認後生效。結束時推送 `{"type":"done",...}` 事件。`{"type":"token_reset"}` 表示先前推送的 token 作廢（agent 該輪改為呼叫工具或 LLM 重試），client 應清空已累積的文字；失敗時推送 `{"type":"error","code":"timeout"|"circuit_open"|"internal","message":"..."}`；以 `:` 開頭的行為 heartbeat。client 中斷連線時後端會停止生成：尚未輸出正文則退還配額，已輸出則把部分內容以 `status: "stopped"` 存入 session。帶 `session_id` 時由後端寫入 user / assistant 訊息（`regenerate: true` 則以新回答取代最後一則 assistant 訊息）。',
+      '使用自然語言詢問攀岩相關問題，系統根據平台資料生成回答（需登入，受等級配額限制）。加上 `?stream=true` 可啟用 SSE 串流回應（Content-Type: text/event-stream），整輪通過輸出檢查後分段推送 `{"type":"token","token":"..."}` 事件，工具執行時推送 `{"type":"progress","id":"...","tool":"...","status":"executing"|"done","input"?:...,"output"?:"...","is_error"?:boolean,"duration_ms"?:number}` 事件（即時提供狀態，通過輸出檢查後以相同 id 補上工具參數與截斷結果。目標變更不回傳參數，成功狀態在卡片送出後才傳送），請求帶 supports_preview=true 時，既有目標的變更以 {"type":"preview","preview":{...}} 傳送，非串流則在 data.drafts 內附加 preview 欄位。新增目標或未宣告支援時，目標變更草稿另以 {"type":"draft","draft":{...}} 傳送，安全分流送出 {"type":"safety","safety":{...}} 後只送 done。草稿須由本人確認後生效。結束時推送 `{"type":"done",...}` 事件。`{"type":"token_reset"}` 表示先前推送的 token 作廢（agent 該輪改為呼叫工具或 LLM 重試），client 應清空已累積的文字；失敗時推送 `{"type":"error","code":"timeout"|"circuit_open"|"internal","message":"..."}`；以 `:` 開頭的行為 heartbeat。client 中斷連線時後端會停止生成：尚未輸出正文則退還配額，已輸出則把部分內容以 `status: "stopped"` 存入 session。帶 `session_id` 時由後端寫入 user / assistant 訊息（`regenerate: true` 則以新回答取代最後一則 assistant 訊息）。',
     responses: {
       200: {
         description: '問答成功，回傳 AI 回答與來源及剩餘配額（非串流）；或 SSE 串流（stream=true）',
@@ -464,6 +464,8 @@ aiRoutes.post(
         let blocked: ReturnType<typeof safetyOutput> = null
         // 可執行卡片一旦交付就不能靠 token_reset 收回。等整輪通過檢查再送出。
         const pendingCards: string[] = []
+        // 工具只負責排入草稿。整輪可能被安全規則擋下或中止，卡片送出後才通知成功。
+        const draftCompletions = new Map<string, string>()
         // 收尾只能做一次：正常完成、client 中斷、串流失敗三者互斥
         let settled = false
         const queryService = new QueryService(askEnv)
@@ -560,6 +562,13 @@ aiRoutes.post(
               const id = previous?.id ?? crypto.randomUUID()
               const { type, tool, status, is_error, duration_ms } = event
               tools.set(event.id, { ...event, id, input: event.input ?? previous?.input })
+              if (tool === 'draft_goal_change' && status === 'done' && !is_error) {
+                draftCompletions.set(
+                  id,
+                  JSON.stringify({ type, id, tool, status, is_error: false, duration_ms })
+                )
+                return
+              }
               // 不傳送模型提供的呼叫 ID、工具參數或查詢結果。
               await stream.writeSSE({
                 data: JSON.stringify({ type, id, tool, status, is_error, duration_ms }),
@@ -602,9 +611,13 @@ aiRoutes.post(
                 checkOutput(details).output !== details
               )
                 continue
+              if (draftCompletions.has(event.id)) {
+                draftCompletions.set(event.id, JSON.stringify({ ...event, input: undefined }))
+                continue
+              }
               await stream.writeSSE({ data: JSON.stringify(event) })
             }
-            if (bufferedChars && answer) {
+            if (!pendingCards.length && bufferedChars && answer) {
               const chunks =
                 bufferedChars === answer.length && tokens.join('') === answer ? tokens : [answer]
               for (const token of chunks) {
@@ -663,7 +676,29 @@ aiRoutes.post(
             if (abortController.signal.aborted) return
             const event = JSON.parse(data)
             await allowResume(event.preview ?? event.draft)
+            if (abortController.signal.aborted) return
             await stream.writeSSE({ data })
+          }
+          for (const [id, data] of draftCompletions) {
+            if (abortController.signal.aborted) return
+            // 交付數量不符時無法可靠配對，不向用戶宣告成功。
+            await stream.writeSSE({
+              data:
+                draftCompletions.size === pendingCards.length
+                  ? data
+                  : JSON.stringify({
+                      type: 'progress',
+                      id,
+                      tool: 'draft_goal_change',
+                      status: 'done',
+                      is_error: true,
+                    }),
+            })
+          }
+          // 卡片到達前不提示使用者核對。正文已通過整輪檢查，合併成一次事件。
+          if (abortController.signal.aborted) return
+          if (pendingCards.length && bufferedChars && answer) {
+            await stream.writeSSE({ data: JSON.stringify({ type: 'token', token: answer }) })
           }
           await stream.writeSSE({
             data: JSON.stringify({

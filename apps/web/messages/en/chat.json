@@ -90,6 +90,8 @@
     "toolActivity": {
       "running": "{label}…",
       "runningProgress": "{label}… ({done}/{total})",
+      "failedOne": "{label} did not finish",
+      "failedMany": "{count} steps did not finish",
       "doneOne": "{label}",
       "doneMany": "Completed {count} steps",
       "expand": "Show tool activity",
