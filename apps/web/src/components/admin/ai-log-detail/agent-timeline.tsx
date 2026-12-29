@@ -17,6 +17,8 @@ const TOOL_LABELS: Record<string, string> = {
   'user-profile': '用戶資料',
   memory: '記憶查詢',
   goals: '目標查詢',
+  draft_goal_change: '起草攀岩目標',
+  redacted: '工具名稱已隱藏',
   coaching: '教練分析',
   recommend: '路線推薦',
 }
@@ -188,7 +190,7 @@ function ToolCard({ tool }: { tool: ToolCallData }) {
     <div className="rounded-lg border border-wb-10 overflow-hidden">
       <button
         onClick={() => canExpand && setExpanded(!expanded)}
-        className={`flex items-center gap-2 w-full px-3 py-2 text-left ${canExpand ? 'cursor-pointer hover:bg-wb-5' : 'cursor-default'} bg-wb-3`}
+        className={`flex flex-wrap items-center gap-2 w-full px-3 py-2 text-left ${canExpand ? 'cursor-pointer hover:bg-wb-5' : 'cursor-default'} bg-wb-3`}
       >
         <span className="text-violet-500">
           {TOOL_ICONS[tool.name] ?? <Wrench className="h-3.5 w-3.5" />}
@@ -196,6 +198,9 @@ function ToolCard({ tool }: { tool: ToolCallData }) {
         <span className="text-[12px] font-medium text-wb-80">
           {TOOL_LABELS[tool.name] ?? tool.name}
         </span>
+        {tool.outcome === 'success' && <TraceBadge text="成功" color="emerald" />}
+        {tool.outcome === 'error' && <TraceBadge text="失敗" color="red" />}
+        {tool.outcome === 'rejected' && <TraceBadge text="已拒絕" color="amber" />}
         {tool.cacheHit && <TraceBadge text="快取" color="blue" />}
         <span className="rounded border border-wb-15 bg-wb-5 px-1.5 py-0.5 text-[10px] tabular-nums text-wb-60">
           {tool.durationMs} ms
@@ -246,7 +251,7 @@ function TurnCard({ turn, isLast }: { turn: TurnTrace; isLast: boolean }) {
       {/* Content */}
       <div className="flex-1 pb-4 pt-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-wb-90">Turn {turn.turn}</span>
+          <span className="text-sm font-medium text-wb-90">第 {turn.turn} 輪</span>
           {isFinalAnswer ? (
             <TraceBadge text="生成回答" color="violet" />
           ) : (
@@ -264,8 +269,8 @@ function TurnCard({ turn, isLast }: { turn: TurnTrace; isLast: boolean }) {
             合計 {totalTurnMs} ms
           </span>
         </div>
-        <p className="mt-0.5 text-[11px] font-mono text-wb-50">
-          {turn.model.split('/').pop()}
+        <p className="mt-0.5 text-[11px] font-mono text-wb-70">
+          {turn.model === 'redacted' ? '模型名稱已隱藏' : turn.model.split('/').pop()}
           {turn.usedFallback && <span className="ml-2 text-amber-600">(fallback)</span>}
         </p>
 
@@ -333,7 +338,7 @@ function AgentWaterfallChart({
           const turnTotal = t.llmDurationMs + toolMs
           return (
             <div key={t.turn} className="flex items-center gap-2 text-xs">
-              <span className="w-16 shrink-0 text-wb-50">Turn {t.turn}</span>
+              <span className="w-16 shrink-0 text-wb-70">第 {t.turn} 輪</span>
               <div className="flex-1 flex h-2.5 rounded-full bg-wb-10 overflow-hidden">
                 <div
                   className="bg-blue-400 rounded-l-full"
@@ -446,7 +451,7 @@ export function AgentTimeline({
   latency: AILogDetail['latency']
   pipelineTrace: AILogDetail['pipeline_trace']
 }) {
-  const totalMs = latency.total_ms ?? 0
+  const totalMs = latency?.total_ms ?? 0
 
   return (
     <div className="space-y-6">
@@ -458,11 +463,13 @@ export function AgentTimeline({
         <div className="flex items-center gap-2 mb-1">
           <h2 className="text-sm font-semibold text-wb-100">Agent 流程</h2>
           <span className="rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-600">
-            {turnTraces.length} turns
+            {turnTraces.length} 輪
           </span>
         </div>
-        <p className="mb-4 text-[11px] text-wb-40">
-          每個 Turn = 一次 LLM 呼叫 + 工具執行。點擊工具卡片展開內部搜尋/查詢細節。
+        <p className="mb-4 text-xs text-wb-70">
+          {pipelineTrace?.redacted
+            ? '已隱藏私密內容，僅顯示處理結果和耗時。'
+            : '每輪包含模型呼叫和工具執行。有搜尋或查詢明細的工具可展開。'}
         </p>
         <div className="space-y-0">
           {turnTraces.map((turn, idx) => (
@@ -474,5 +481,165 @@ export function AgentTimeline({
       {/* Waterfall chart */}
       <AgentWaterfallChart turnTraces={turnTraces} totalMs={totalMs} />
     </div>
+  )
+}
+
+const guardLabels = new Map([
+  ['too_short', '回答過短'],
+  ['tool_call_leak', '回答含工具呼叫'],
+  ['thinking_leak', '回答含推理內容'],
+  ['repetition', '回答重複'],
+  ['replaced', '已替換回答'],
+  ['denied', '已攔截回答'],
+])
+type DraftHistory = NonNullable<NonNullable<AILogDetail['pipeline_trace']>['draft_history']>[number]
+const statusLabels = new Map([
+  ['confirmed', '已確認'],
+  ['undone', '已復原'],
+  ['discarded', '已捨棄'],
+  ['pending', '待確認'],
+])
+const actionLabels = new Map([
+  ['create', '新增目標'],
+  ['progress', '更新進度'],
+  ['achieve', '標記達成'],
+])
+const createFields = new Map([
+  ['goal_type', '目標類型'],
+  ['title', '目標名稱'],
+  ['target', '目標值'],
+  ['notes', '備註'],
+  ['target_date', '目標日期'],
+])
+const progressFields = new Map([['current_value', '目前進度']])
+const taipeiTime = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
+function editText(row: DraftHistory) {
+  const summary = row.edit_summary
+  if (row.status !== 'confirmed' || !summary) return null
+  const fields =
+    row.action === 'create' ? createFields : row.action === 'progress' ? progressFields : null
+  const { changed_fields, editable_count } = summary
+  if (
+    !fields ||
+    editable_count !== fields.size ||
+    !Array.isArray(changed_fields) ||
+    new Set(changed_fields).size !== changed_fields.length ||
+    changed_fields.some((key) => !fields.has(key))
+  )
+    return null
+  const names = changed_fields.map((key) => fields.get(key)).join('、')
+  return `修改 ${changed_fields.length} / ${editable_count} 項${names ? `（${names}）` : ''}`
+}
+
+function eventTime(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value))
+    return null
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : null
+}
+
+function draftState(row?: DraftHistory) {
+  if (row?.status === 'pending') {
+    const expiry = eventTime(row.expires_at)
+    if (expiry === null) return '狀態無法查證'
+    if (expiry <= Date.now()) return '已過期'
+  }
+  return (row && statusLabels.get(row.status)) ?? '狀態無法查證'
+}
+
+function DraftDetails({ row }: { row: DraftHistory }) {
+  const summary = editText(row)
+  const events: [string, string | null | undefined][] = [['起草', row.created_at]]
+  if (row.status === 'confirmed' || row.status === 'undone') events.push(['確認', row.confirmed_at])
+  if (row.status === 'undone') events.push(['復原', row.undone_at])
+  if (row.status === 'discarded') events.push(['捨棄', row.discarded_at])
+  const times = events.flatMap(([label, value]) => {
+    const timestamp = eventTime(value)
+    if (timestamp === null) return []
+    return [
+      <span key={label}>
+        {label} {taipeiTime.format(timestamp)}
+      </span>,
+    ]
+  })
+  return (
+    <>
+      {times.length > 0 && (
+        <div className="flex w-full flex-wrap gap-x-4 gap-y-1 text-xs text-wb-70">
+          {times}
+          <span>台灣時間</span>
+        </div>
+      )}
+      {summary && <p className="w-full text-xs text-wb-80">{summary}</p>}
+    </>
+  )
+}
+
+export function AgentActions({
+  pipelineTrace: pt,
+}: {
+  pipelineTrace: AILogDetail['pipeline_trace']
+}) {
+  if (!pt) return null
+  const drafts = Array.isArray(pt.drafts)
+    ? pt.drafts.filter(
+        (d) => d?.module === 'goals' && typeof d.draft_id === 'string' && d.draft_id.length > 0
+      )
+    : []
+  if (!pt.guard && !drafts.length) return null
+  return (
+    <section className="rounded-xl border border-wb-20 bg-white p-5 text-sm text-wb-90">
+      {pt.guard && (
+        <p className="flex flex-wrap items-center gap-2">
+          <strong>輸出檢查</strong>
+          <TraceBadge color="amber" text={guardLabels.get(pt.guard.reason) ?? '已觸發輸出檢查'} />
+        </p>
+      )}
+      {drafts.length ? (
+        <div className={pt.guard ? 'mt-4' : ''}>
+          <h2 className="font-semibold">攀岩目標草稿</h2>
+          <p className="my-2 text-xs text-wb-70">
+            伺服器收件後，仍需通過輸出檢查並由本人確認才會生效。
+          </p>
+          <ol className="divide-y divide-wb-10">
+            {drafts.map((draft, index) => {
+              const row = Array.isArray(pt.draft_history)
+                ? pt.draft_history.find((item) => item?.draft_id === draft.draft_id)
+                : undefined
+              const action = row?.action && actionLabels.get(row.action)
+              const state = draftState(row)
+              return (
+                <li
+                  key={draft.draft_id + '-' + index}
+                  className="flex flex-wrap items-center gap-2 py-2"
+                >
+                  <span>草稿 {index + 1}</span>
+                  {action && <strong>{action}</strong>}
+                  <span className="text-xs text-wb-70">
+                    {draft.delivery === 'queued'
+                      ? '伺服器已收件'
+                      : draft.delivery === 'failed'
+                        ? '傳送失敗'
+                        : '收件狀態不明'}
+                  </span>
+                  <TraceBadge text={state} color={state === '已確認' ? 'emerald' : 'default'} />
+                  {row && <DraftDetails row={row} />}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      ) : null}
+    </section>
   )
 }

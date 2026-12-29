@@ -12,6 +12,8 @@ export { z } from 'zod'
 export * from './auth'
 // 人生清單相關
 export * from './bucket-list'
+export * from './climber-privacy'
+export * from './consent'
 // 目標變更草稿相關
 export * from './goal-draft'
 // Guest Session 相關

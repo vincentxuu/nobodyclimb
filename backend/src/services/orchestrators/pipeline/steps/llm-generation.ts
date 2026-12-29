@@ -1,3 +1,4 @@
+import { canCacheAnswer, privateTurn } from '../../../../utils/ai-privacy'
 import { checkOutput } from '../../../../utils/guardrails'
 import { logGeneration } from '../../../../utils/langfuse'
 import { normalizeAIResult, toLangfuseUsage, warnIfOutputStarved } from '../../../core/llm-response'
@@ -8,7 +9,6 @@ import {
 } from '../../../core/model-fallback'
 import { buildThinkingParams } from '../../../core/model-params'
 import { limitRouteRecommendations } from '../../../core/recommendation-count'
-import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import {
   gradeSelectionPrompt,
@@ -178,6 +178,7 @@ export const llmGenerationStep: PipelineStep = {
       }
 
       const queryId = await queryService.logQuery({
+        privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
         userId: ctx.userId ?? null,
         query,
         response: answer,
@@ -203,17 +204,12 @@ export const llmGenerationStep: PipelineStep = {
         query_id: queryId,
         suggested_questions,
       }
-      if (answer !== '抱歉，無法生成回答，請稍後再試。') {
+      if (canCacheAnswer(ctx.request, response) && answer !== '抱歉，無法生成回答，請稍後再試。') {
         await env.CACHE.put(ctx.cacheKey, JSON.stringify(response), { expirationTtl: ctx.cacheTtl })
       }
 
       if (ctx.userId && ctx.waitUntilCtx) {
-        const gkGatewayOpts = env.AI_GATEWAY_SLUG
-          ? { gateway: { id: env.AI_GATEWAY_SLUG } }
-          : undefined
-        ctx.waitUntilCtx.waitUntil(
-          extractMemoriesFromQuery(query, ctx.userId, env.DB, env.AI, gkGatewayOpts)
-        )
+        env.requestMemoryExtraction?.()
       }
 
       ctx.earlyReturn = response

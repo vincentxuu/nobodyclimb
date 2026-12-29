@@ -1,5 +1,13 @@
 import { D1Database } from '@cloudflare/workers-types'
 
+// 讀取時重新確認引用者的公開狀態，避免舊通知與未讀數暴露已撤回的引用。
+const visibleNotification = `n.user_id = ? AND (n.type <> 'goal_referenced' OR EXISTS (
+  SELECT 1 FROM public_bucket_references r
+  JOIN bucket_list_items src ON src.id = r.source_item_id
+  JOIN biographies owner ON owner.id = src.biography_id
+  WHERE r.source_item_id = n.target_id AND r.actor_id = n.actor_id AND owner.user_id = n.user_id
+))`
+
 /**
  * 通知類型定義
  */
@@ -159,7 +167,7 @@ export class NotificationRepository {
     const offset = (page - 1) * limit
     const params: (string | number)[] = [userId]
 
-    let whereClause = 'n.user_id = ?'
+    let whereClause = visibleNotification
     if (unreadOnly) {
       whereClause += ' AND n.is_read = 0'
     }
@@ -189,7 +197,7 @@ export class NotificationRepository {
    */
   async countByUserId(userId: string, unreadOnly?: boolean): Promise<number> {
     const params: (string | number)[] = [userId]
-    let whereClause = 'n.user_id = ?'
+    let whereClause = visibleNotification
 
     if (unreadOnly) {
       whereClause += ' AND n.is_read = 0'

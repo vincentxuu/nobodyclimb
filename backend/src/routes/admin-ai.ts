@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
 import { adminMiddleware, authMiddleware } from '../middleware/auth'
+import { goalDraftHistory } from '../services/agent/trace'
 import { EmbeddingService } from '../services/core/embedding'
 import { PipelineEngine } from '../services/orchestrators/pipeline/engine'
 import { STEP_REGISTRY } from '../services/orchestrators/pipeline/registry'
@@ -524,6 +525,11 @@ adminAiRoutes.get(
       // 組合各階段流程資訊
       const isCacheHit = Boolean(log.cache_hit)
       const pt = pipelineTrace as Record<string, unknown> | null
+      if (pt?.strategy === 'agent' && Array.isArray(pt.drafts) && pt.drafts.length) {
+        pt.draft_history = await goalDraftHistory(c.env.DB, log.user_id, pt.drafts).catch(
+          () => null
+        )
+      }
       const pipeline = {
         guardrails_input: {
           service: 'utils/guardrails.ts',

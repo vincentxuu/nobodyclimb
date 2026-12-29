@@ -1,7 +1,10 @@
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
-import { BiographyContentRepository } from '../repositories/biography-content-repository'
+import {
+  BiographyContentRepository,
+  VISIBLE_BIOGRAPHY_SQL,
+} from '../repositories/biography-content-repository'
 import { BiographyRepository } from '../repositories/biography-repository'
 import { BiographyService } from '../services/biography-service'
 import { Biography, Env } from '../types'
@@ -77,80 +80,19 @@ const _V2_FIELDS = ['visibility', 'tags_data', 'basic_info_data', 'autosave_at']
 export const biographiesRoutes = new Hono<{ Bindings: Env }>()
 
 // ═══════════════════════════════════════════════════════════
-// Visibility 工具函數
-// ═══════════════════════════════════════════════════════════
+// 每次讀取依目前的可見範圍查詢。舊 KV 不含可用來驗證撤回的版本。
+biographiesRoutes.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  await next()
+})
 
-/**
- * 根據用戶身份產生 SQL WHERE 子句
- * @param userId - 當前用戶 ID（未登入為 undefined）
- * @param tableAlias - 表格別名（如 'b'）
- * @returns SQL WHERE 子句片段（不含 WHERE 關鍵字）
- */
-function getVisibilityWhereClause(userId: string | undefined, tableAlias: string = ''): string {
-  const prefix = tableAlias ? `${tableAlias}.` : ''
-
-  if (userId) {
-    // 登入用戶：可看 public、community、anonymous，以及自己的 private
-    return `(
-      ${prefix}visibility = 'public' OR
-      ${prefix}visibility = 'community' OR
-      ${prefix}visibility = 'anonymous' OR
-      (${prefix}visibility = 'private' AND ${prefix}user_id = '${userId}')
-    )`
-  } else {
-    // 未登入用戶：只能看 public 和 anonymous
-    return `(
-      ${prefix}visibility = 'public' OR
-      ${prefix}visibility = 'anonymous'
-    )`
-  }
-}
-
-// ═══════════════════════════════════════════════════════════
-// KV 快取 - 用於前端 SSR metadata
-// ═══════════════════════════════════════════════════════════
-
-interface BiographyMetadata {
-  id: string
-  name: string
-  avatar_url: string | null
-  bio: string | null
-  title: string | null
-}
-
-/**
- * 將人物誌 metadata 寫入 KV 快取
- * 前端 SSR 會讀取此快取以避免 Worker-to-Worker 522 超時
- */
-async function cacheBiographyMetadata(
+// 混合版本部署期間仍清除舊版建立的預覽與詳細頁快取。
+async function invalidateBiographyCaches(
   cache: KVNamespace,
-  biography: BiographyMetadata
+  id: string,
+  slug: string | null
 ): Promise<void> {
-  const cacheKey = `bio-meta:${biography.id}`
-  const metadata = {
-    id: biography.id,
-    name: biography.name,
-    avatar_url: biography.avatar_url,
-    bio: biography.bio,
-    title: biography.title,
-  }
-
-  try {
-    await cache.put(cacheKey, JSON.stringify(metadata), {
-      expirationTtl: 86400 * 7, // 7 天過期
-    })
-  } catch (error) {
-    console.error(`Failed to cache biography metadata for ${biography.id}:`, error)
-  }
-}
-
-/**
- * 清除人物誌相關快取（當人物誌更新時呼叫）
- * - biography:slug:{slug} - 詳細頁快取
- * - biographies:featured:* - 首頁精選快取
- */
-async function invalidateBiographyCaches(cache: KVNamespace, slug: string | null): Promise<void> {
-  const keysToDelete: string[] = []
+  const keysToDelete = [`bio-meta:${id}`]
 
   // Detail page cache
   if (slug) {
@@ -215,13 +157,12 @@ biographiesRoutes.get(
 )
 
 // GET /biographies/featured - Get featured biographies (only truly public)
-// Optimized for homepage: returns only necessary fields with KV caching
 biographiesRoutes.get(
   '/featured',
   describeRoute({
     tags: ['Biographies'],
     summary: '取得精選人物誌',
-    description: '取得精選人物誌列表，僅包含公開的人物誌，支援 KV 快取',
+    description: '取得精選人物誌列表，僅包含公開的人物誌',
     responses: {
       200: { description: '成功取得精選人物誌列表' },
     },
@@ -229,33 +170,12 @@ biographiesRoutes.get(
   async (c) => {
     const limit = parseInt(c.req.query('limit') || '3', 10)
 
-    // Check cache first (5 minute TTL)
-    const cacheKey = `biographies:featured:${limit}`
-    try {
-      const cached = await c.env.CACHE.get(cacheKey)
-      if (cached) {
-        return c.json({
-          success: true,
-          data: JSON.parse(cached),
-        })
-      }
-    } catch (e) {
-      console.error(`Cache read error for ${cacheKey}:`, e)
-    }
-
     // 使用 Service 層處理業務邏輯
     const repository = new BiographyRepository(c.env.DB)
     const contentRepository = new BiographyContentRepository(c.env.DB)
     const service = new BiographyService(repository, contentRepository, c.env.DB)
 
     const results = await service.getFeatured(limit)
-
-    // Cache the result for 5 minutes
-    try {
-      await c.env.CACHE.put(cacheKey, JSON.stringify(results), { expirationTtl: 300 })
-    } catch (e) {
-      console.error(`Cache write error for ${cacheKey}:`, e)
-    }
 
     return c.json({
       success: true,
@@ -337,13 +257,12 @@ biographiesRoutes.get(
 )
 
 // GET /biographies/slug/:slug - Get biography by slug
-// Optimized with KV caching for public biographies (anonymous visitors)
 biographiesRoutes.get(
   '/slug/:slug',
   describeRoute({
     tags: ['Biographies'],
     summary: '依 slug 取得人物誌',
-    description: '依 slug 取得單一人物誌詳細資料，公開人物誌支援 KV 快取',
+    description: '依 slug 取得單一人物誌詳細資料',
     responses: {
       200: { description: '成功取得人物誌' },
       404: { description: '找不到人物誌' },
@@ -354,32 +273,12 @@ biographiesRoutes.get(
     const slug = c.req.param('slug')
     const userId = c.get('userId')
 
-    // For anonymous users, try cache first (public biographies only)
-    if (!userId) {
-      const cacheKey = `biography:slug:${slug}`
-      try {
-        const cached = await c.env.CACHE.get(cacheKey)
-        if (cached) {
-          const cachedData = JSON.parse(cached)
-          // Verify it's still public (cache might be stale)
-          if (cachedData.visibility === 'public') {
-            return c.json({
-              success: true,
-              data: cachedData,
-            })
-          }
-        }
-      } catch (e) {
-        console.error(`Cache read error for ${cacheKey}:`, e)
-      }
-    }
-
     // 使用 Service 層處理業務邏輯
     const repository = new BiographyRepository(c.env.DB)
     const contentRepository = new BiographyContentRepository(c.env.DB)
     const service = new BiographyService(repository, contentRepository, c.env.DB)
 
-    const biography = await service.getById(slug, userId)
+    const biography = await service.getById(slug, userId, true)
 
     if (!biography) {
       return c.json(
@@ -390,17 +289,6 @@ biographiesRoutes.get(
         },
         404
       )
-    }
-
-    // Cache public biographies for anonymous users (5 minute TTL)
-    const isPublic = biography.visibility === 'public'
-    if (!userId && isPublic) {
-      const cacheKey = `biography:slug:${slug}`
-      try {
-        await c.env.CACHE.put(cacheKey, JSON.stringify(biography), { expirationTtl: 300 })
-      } catch (e) {
-        console.error(`Cache write error for ${cacheKey}:`, e)
-      }
     }
 
     return c.json({
@@ -450,17 +338,7 @@ biographiesRoutes.post(
     try {
       const biography = await service.createOrUpdate(userId, body as typeof body & { name: string })
 
-      // 同步更新 KV 快取並清除舊快取
-      await cacheBiographyMetadata(c.env.CACHE, {
-        id: biography.id,
-        name: biography.name,
-        avatar_url: biography.avatar_url || null,
-        bio: biography.bio || null,
-        title: biography.title || null,
-      })
-
-      // 清除詳細頁和首頁精選快取
-      await invalidateBiographyCaches(c.env.CACHE, biography.slug)
+      await invalidateBiographyCaches(c.env.CACHE, biography.id, biography.slug)
 
       // 判斷是新建還是更新
       const isNewBiography = !(await repository.findByUserId(userId))
@@ -526,17 +404,7 @@ biographiesRoutes.put(
     try {
       const biography = await service.upsertMyBiography(userId, body)
 
-      // 同步更新 KV 快取並清除舊快取
-      await cacheBiographyMetadata(c.env.CACHE, {
-        id: biography.id,
-        name: biography.name,
-        avatar_url: biography.avatar_url || null,
-        bio: biography.bio || null,
-        title: biography.title || null,
-      })
-
-      // 清除詳細頁和首頁精選快取
-      await invalidateBiographyCaches(c.env.CACHE, biography.slug)
+      await invalidateBiographyCaches(c.env.CACHE, biography.id, biography.slug)
 
       return c.json({
         success: true,
@@ -645,159 +513,16 @@ biographiesRoutes.put(
         .run()
     }
 
-    // 同步 one_liners_data 到對應資料表 (autosave)
-    // - 核心故事 (climbing_origin, climbing_meaning, advice_to_self) → biography_core_stories
-    // - 其他一句話 → biography_one_liners
-    if (body.one_liners_data !== undefined) {
-      const oneLinersData =
-        typeof body.one_liners_data === 'string'
-          ? JSON.parse(body.one_liners_data as string)
-          : body.one_liners_data
-
-      if (oneLinersData && typeof oneLinersData === 'object') {
-        const now = new Date().toISOString()
-        const coreQuestionIds = new Set(CORE_STORY_FIELDS)
-
-        for (const [questionId, data] of Object.entries(oneLinersData)) {
-          const itemData = data as { answer?: string; visibility?: string }
-          const answer = itemData?.answer
-
-          if (answer !== undefined) {
-            // 核心故事存到 biography_core_stories 表
-            if (coreQuestionIds.has(questionId as (typeof CORE_STORY_FIELDS)[number])) {
-              const existingCoreStory = await c.env.DB.prepare(
-                'SELECT id FROM biography_core_stories WHERE biography_id = ? AND question_id = ?'
-              )
-                .bind(existing.id, questionId)
-                .first<{ id: string }>()
-
-              if (answer === null || answer.trim() === '') {
-                if (existingCoreStory) {
-                  await c.env.DB.prepare('DELETE FROM biography_core_stories WHERE id = ?')
-                    .bind(existingCoreStory.id)
-                    .run()
-                }
-              } else if (existingCoreStory) {
-                await c.env.DB.prepare(
-                  'UPDATE biography_core_stories SET content = ?, updated_at = ? WHERE id = ?'
-                )
-                  .bind(answer.trim(), now, existingCoreStory.id)
-                  .run()
-              } else {
-                const storyId = generateId()
-                await c.env.DB.prepare(
-                  `INSERT INTO biography_core_stories (id, biography_id, question_id, content, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?)`
-                )
-                  .bind(storyId, existing.id, questionId, answer.trim(), now, now)
-                  .run()
-              }
-            } else {
-              // 一般一句話存到 biography_one_liners 表
-              const existingOneLiner = await c.env.DB.prepare(
-                'SELECT id FROM biography_one_liners WHERE biography_id = ? AND question_id = ?'
-              )
-                .bind(existing.id, questionId)
-                .first<{ id: string }>()
-
-              if (answer === null || answer.trim() === '') {
-                if (existingOneLiner) {
-                  await c.env.DB.prepare('DELETE FROM biography_one_liners WHERE id = ?')
-                    .bind(existingOneLiner.id)
-                    .run()
-                }
-              } else if (existingOneLiner) {
-                await c.env.DB.prepare(
-                  'UPDATE biography_one_liners SET answer = ?, updated_at = ? WHERE id = ?'
-                )
-                  .bind(answer.trim(), now, existingOneLiner.id)
-                  .run()
-              } else {
-                const oneLinerId = generateId()
-                await c.env.DB.prepare(
-                  `INSERT INTO biography_one_liners (id, biography_id, question_id, answer, source, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, 'system', ?, ?)`
-                )
-                  .bind(oneLinerId, existing.id, questionId, answer.trim(), now, now)
-                  .run()
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // 同步 stories_data 到 biography_stories 表 (autosave)
-    if (body.stories_data !== undefined) {
-      const storiesData =
-        typeof body.stories_data === 'string'
-          ? JSON.parse(body.stories_data as string)
-          : body.stories_data
-
-      if (storiesData && typeof storiesData === 'object') {
-        const now = new Date().toISOString()
-
-        // stories_data 格式: { category: { question_id: { answer, visibility, updated_at } } }
-        for (const [categoryId, questions] of Object.entries(storiesData)) {
-          if (questions && typeof questions === 'object') {
-            for (const [questionId, data] of Object.entries(questions as Record<string, unknown>)) {
-              const itemData = data as { answer?: string; visibility?: string }
-              const content = itemData?.answer
-
-              if (content !== undefined) {
-                const existingStory = await c.env.DB.prepare(
-                  'SELECT id FROM biography_stories WHERE biography_id = ? AND question_id = ?'
-                )
-                  .bind(existing.id, questionId)
-                  .first<{ id: string }>()
-
-                if (content === null || content.trim() === '') {
-                  // 如果內容為空，刪除記錄
-                  if (existingStory) {
-                    await c.env.DB.prepare('DELETE FROM biography_stories WHERE id = ?')
-                      .bind(existingStory.id)
-                      .run()
-                  }
-                } else if (existingStory) {
-                  // 更新現有記錄
-                  const characterCount = content.trim().length
-                  await c.env.DB.prepare(
-                    'UPDATE biography_stories SET content = ?, category_id = ?, character_count = ?, updated_at = ? WHERE id = ?'
-                  )
-                    .bind(
-                      content.trim(),
-                      categoryId === 'uncategorized' ? null : categoryId,
-                      characterCount,
-                      now,
-                      existingStory.id
-                    )
-                    .run()
-                } else {
-                  // 插入新記錄
-                  const storyId = generateId()
-                  const characterCount = content.trim().length
-                  await c.env.DB.prepare(
-                    `INSERT INTO biography_stories (id, biography_id, question_id, category_id, content, source, character_count, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, 'system', ?, ?, ?)`
-                  )
-                    .bind(
-                      storyId,
-                      existing.id,
-                      questionId,
-                      categoryId === 'uncategorized' ? null : categoryId,
-                      content.trim(),
-                      characterCount,
-                      now,
-                      now
-                    )
-                    .run()
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+    // 與正式儲存共用回答可見範圍，避免自動儲存將私密回答當成公開。
+    const content = new BiographyContentRepository(c.env.DB)
+    const lines =
+      typeof body.one_liners_data === 'string'
+        ? JSON.parse(body.one_liners_data)
+        : body.one_liners_data
+    const stories =
+      typeof body.stories_data === 'string' ? JSON.parse(body.stories_data) : body.stories_data
+    if (lines && typeof lines === 'object') await content.syncOneLiners(existing.id, lines)
+    if (stories && typeof stories === 'object') await content.syncStories(existing.id, stories)
 
     return c.json({
       success: true,
@@ -853,7 +578,7 @@ biographiesRoutes.delete(
     await c.env.DB.prepare('DELETE FROM biographies WHERE id = ?').bind(existing.id).run()
 
     // 清除快取
-    await invalidateBiographyCaches(c.env.CACHE, existing.slug)
+    await invalidateBiographyCaches(c.env.CACHE, existing.id, existing.slug)
 
     return c.json({
       success: true,
@@ -879,11 +604,10 @@ biographiesRoutes.get(
     const id = c.req.param('id')
     const userId = c.get('userId')
 
-    const visibilityClause = getVisibilityWhereClause(userId)
     const current = await c.env.DB.prepare(
-      `SELECT published_at, created_at FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT published_at, created_at FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ published_at: string | null; created_at: string }>()
 
     if (!current) {
@@ -951,12 +675,11 @@ biographiesRoutes.get(
     const id = c.req.param('id')
     const userId = c.get('userId')
 
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
       `SELECT id, user_id, total_likes, total_views, follower_count
-    FROM biographies WHERE id = ? AND ${visibilityClause}`
+    FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{
         id: string
         user_id: string | null
@@ -1057,11 +780,10 @@ biographiesRoutes.put(
     const id = c.req.param('id')
     const userId = c.get('userId') // May be undefined if not authenticated
 
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ id: string }>()
 
     if (!biography) {
@@ -1227,11 +949,10 @@ biographiesRoutes.get(
     const userId = c.get('userId')
 
     // Get biography's user_id and follower_count with visibility check
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT user_id, follower_count FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT user_id, follower_count FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ user_id: string; follower_count: number }>()
 
     if (!biography) {
@@ -1285,11 +1006,10 @@ biographiesRoutes.delete(
     const id = c.req.param('id')
 
     // Get biography's user_id with visibility check
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT user_id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT user_id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ user_id: string }>()
 
     if (!biography) {
@@ -1339,6 +1059,96 @@ biographiesRoutes.delete(
   }
 )
 
+// 先註冊排行榜，避免 followers 被 /:id/followers 攔截。
+// GET /biographies/leaderboard/:type - Get leaderboard
+biographiesRoutes.get(
+  '/leaderboard/:type',
+  describeRoute({
+    tags: ['Biographies'],
+    summary: '取得排行榜',
+    description: '取得指定類型的排行榜，支援 goals_completed、followers、likes_received',
+    responses: {
+      200: { description: '成功取得排行榜' },
+      400: { description: '無效的排行榜類型' },
+    },
+  }),
+  async (c) => {
+    const type = c.req.param('type')
+    const limit = parseInt(c.req.query('limit') || '10', 10)
+
+    // Leaderboard only shows truly public biographies
+    const publicOnlyClause = "visibility = 'public'"
+
+    let query = ''
+
+    switch (type) {
+      case 'goals_completed':
+        query = `
+        SELECT b.id as biography_id, b.name, b.avatar_url, COUNT(bl.id) as value
+        FROM biographies b
+        LEFT JOIN bucket_list_items bl ON bl.biography_id = b.id AND bl.status = 'completed' AND bl.is_public = 1
+        WHERE b.visibility = 'public'
+        GROUP BY b.id
+        ORDER BY value DESC
+        LIMIT ?
+      `
+        break
+      case 'followers':
+        query = `
+        SELECT id as biography_id, name, avatar_url, follower_count as value
+        FROM biographies
+        WHERE ${publicOnlyClause}
+        ORDER BY follower_count DESC
+        LIMIT ?
+      `
+        break
+      case 'likes_received':
+        query = `
+        SELECT id as biography_id, name, avatar_url, total_likes as value
+        FROM biographies
+        WHERE ${publicOnlyClause}
+        ORDER BY total_likes DESC
+        LIMIT ?
+      `
+        break
+      default:
+        return c.json(
+          {
+            success: false,
+            error: 'Bad Request',
+            message: 'Invalid leaderboard type',
+          },
+          400
+        )
+    }
+
+    const results = await c.env.DB.prepare(query).bind(limit).all()
+
+    const leaderboard = (results.results || []).map(
+      (
+        item: {
+          biography_id?: string
+          name?: string
+          avatar_url?: string | null
+          value?: number
+        },
+        index: number
+      ) => ({
+        rank: index + 1,
+        biography_id: item.biography_id,
+        name: item.name,
+        avatar_url: item.avatar_url,
+        value: item.value || 0,
+      })
+    )
+
+    return c.json({
+      success: true,
+      data: leaderboard,
+    })
+  }
+)
+
 // GET /biographies/:id/followers - Get followers of a biography
 biographiesRoutes.get(
   '/:id/followers',
@@ -1359,11 +1169,10 @@ biographiesRoutes.get(
     const offset = parseInt(c.req.query('offset') || '0', 10)
 
     // Get biography's user_id with visibility check
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT user_id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT user_id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ user_id: string }>()
 
     if (!biography) {
@@ -1430,11 +1239,10 @@ biographiesRoutes.get(
     const offset = parseInt(c.req.query('offset') || '0', 10)
 
     // Get biography's user_id with visibility check
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT user_id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT user_id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ user_id: string }>()
 
     if (!biography) {
@@ -1783,12 +1591,11 @@ biographiesRoutes.get(
     const id = c.req.param('id')
     const userId = c.get('userId')
 
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
       `SELECT id, user_id, total_likes
-    FROM biographies WHERE id = ? AND ${visibilityClause}`
+    FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(id)
+      .bind(id, userId ?? null, userId ?? null)
       .first<{ id: string; user_id: string | null; total_likes: number }>()
 
     if (!biography) {
@@ -2052,118 +1859,6 @@ biographiesRoutes.get(
   }
 )
 
-// GET /biographies/leaderboard/:type - Get leaderboard
-biographiesRoutes.get(
-  '/leaderboard/:type',
-  describeRoute({
-    tags: ['Biographies'],
-    summary: '取得排行榜',
-    description: '取得指定類型的排行榜，支援 goals_completed、followers、likes_received',
-    responses: {
-      200: { description: '成功取得排行榜' },
-      400: { description: '無效的排行榜類型' },
-    },
-  }),
-  async (c) => {
-    const type = c.req.param('type')
-    const limit = parseInt(c.req.query('limit') || '10', 10)
-
-    // Check cache first
-    const cacheKey = `leaderboard:${type}:${limit}`
-    try {
-      const cached = await c.env.CACHE.get(cacheKey)
-      if (cached) {
-        return c.json({
-          success: true,
-          data: JSON.parse(cached),
-        })
-      }
-    } catch (e) {
-      // Cache miss or error, continue to fetch from DB
-      console.error(`Cache read error for ${cacheKey}:`, e)
-    }
-
-    // Leaderboard only shows truly public biographies
-    const publicOnlyClause = "visibility = 'public'"
-
-    let query = ''
-
-    switch (type) {
-      case 'goals_completed':
-        query = `
-        SELECT b.id as biography_id, b.name, b.avatar_url, COUNT(bl.id) as value
-        FROM biographies b
-        LEFT JOIN bucket_list_items bl ON bl.biography_id = b.id AND bl.status = 'completed'
-        WHERE b.visibility = 'public'
-        GROUP BY b.id
-        ORDER BY value DESC
-        LIMIT ?
-      `
-        break
-      case 'followers':
-        query = `
-        SELECT id as biography_id, name, avatar_url, follower_count as value
-        FROM biographies
-        WHERE ${publicOnlyClause}
-        ORDER BY follower_count DESC
-        LIMIT ?
-      `
-        break
-      case 'likes_received':
-        query = `
-        SELECT id as biography_id, name, avatar_url, total_likes as value
-        FROM biographies
-        WHERE ${publicOnlyClause}
-        ORDER BY total_likes DESC
-        LIMIT ?
-      `
-        break
-      default:
-        return c.json(
-          {
-            success: false,
-            error: 'Bad Request',
-            message: 'Invalid leaderboard type',
-          },
-          400
-        )
-    }
-
-    const results = await c.env.DB.prepare(query).bind(limit).all()
-
-    const leaderboard = (results.results || []).map(
-      (
-        item: {
-          biography_id?: string
-          name?: string
-          avatar_url?: string | null
-          value?: number
-        },
-        index: number
-      ) => ({
-        rank: index + 1,
-        biography_id: item.biography_id,
-        name: item.name,
-        avatar_url: item.avatar_url,
-        value: item.value || 0,
-      })
-    )
-
-    // Cache the result for 5 minutes
-    try {
-      await c.env.CACHE.put(cacheKey, JSON.stringify(leaderboard), { expirationTtl: 300 })
-    } catch (e) {
-      // Cache write failure is non-critical
-      console.error(`Cache write error for ${cacheKey}:`, e)
-    }
-
-    return c.json({
-      success: true,
-      data: leaderboard,
-    })
-  }
-)
-
 // ═══════════════════════════════════════════════════════════
 // 按讚功能 (Like/Unlike)
 // ═══════════════════════════════════════════════════════════
@@ -2187,11 +1882,10 @@ biographiesRoutes.post(
     const userId = c.get('userId')
 
     // Check if biography exists and is visible to user
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT id, user_id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT id, user_id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(biographyId)
+      .bind(biographyId, userId ?? null, userId ?? null)
       .first<{ id: string; user_id: string }>()
 
     if (!biography) {
@@ -2284,6 +1978,7 @@ biographiesRoutes.get(
     summary: '檢查按讚狀態',
     description: '檢查目前使用者是否已對指定人物誌按讚',
     responses: {
+      404: { description: '找不到人物誌' },
       200: { description: '成功取得按讚狀態' },
     },
   }),
@@ -2292,30 +1987,20 @@ biographiesRoutes.get(
     const biographyId = c.req.param('id')
     const userId = c.get('userId')
 
-    // Get total like count
-    const likeCount = await c.env.DB.prepare(
-      'SELECT COUNT(*) as count FROM biography_likes WHERE biography_id = ?'
-    )
-      .bind(biographyId)
-      .first<{ count: number }>()
-
-    let liked = false
-
-    if (userId) {
-      // Check if user has liked
-      const existingLike = await c.env.DB.prepare(
-        'SELECT id FROM biography_likes WHERE user_id = ? AND biography_id = ?'
-      )
-        .bind(userId, biographyId)
-        .first()
-      liked = !!existingLike
-    }
+    const counts = await c.env.DB.prepare(`SELECT COUNT(bl.id) AS likes,
+    COUNT(CASE WHEN bl.user_id=? THEN 1 END) AS liked
+    FROM biographies b LEFT JOIN biography_likes bl ON bl.biography_id=b.id
+    WHERE b.id=? AND ${VISIBLE_BIOGRAPHY_SQL} GROUP BY b.id`)
+      .bind(userId ?? null, biographyId, userId ?? null, userId ?? null)
+      .first<{ likes: number; liked: number }>()
+    if (!counts)
+      return c.json({ success: false, error: 'Not Found', message: 'Biography not found' }, 404)
 
     return c.json({
       success: true,
       data: {
-        liked,
-        likes: likeCount?.count || 0,
+        liked: counts.liked > 0,
+        likes: counts.likes,
       },
     })
   }
@@ -2329,28 +2014,35 @@ biographiesRoutes.get(
     summary: '取得人物誌按讚者列表',
     description: '取得指定人物誌的按讚者列表（用戶資訊）',
     responses: {
+      404: { description: '找不到人物誌' },
       200: { description: '成功取得按讚者列表' },
     },
   }),
+  optionalAuthMiddleware,
   async (c) => {
     const biographyId = c.req.param('id')
 
+    const viewer = c.get('userId') ?? null
     const result = await c.env.DB.prepare(
       `SELECT u.id as user_id, u.username, u.display_name, u.avatar_url
-         FROM biography_likes bl
-         JOIN users u ON bl.user_id = u.id
-         WHERE bl.biography_id = ?
+         FROM biographies b
+         LEFT JOIN biography_likes bl ON bl.biography_id=b.id
+         LEFT JOIN users u ON bl.user_id = u.id
+         WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}
          ORDER BY bl.id DESC`
     )
-      .bind(biographyId)
+      .bind(biographyId, viewer, viewer)
       .all<{
-        user_id: string
+        user_id: string | null
         username: string
         display_name: string | null
         avatar_url: string | null
       }>()
 
-    const likers = result.results || []
+    if (!result.results.length)
+      return c.json({ success: false, error: 'Not Found', message: 'Biography not found' }, 404)
+    // 可見但無人按讚時 LEFT JOIN 只會回傳一筆空資料。
+    const likers = result.results.filter((row) => row.user_id != null)
     return c.json({ success: true, data: { likers, total: likers.length } })
   }
 )
@@ -2377,11 +2069,10 @@ biographiesRoutes.get(
     const userId = c.get('userId')
 
     // First check if biography is visible
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(biographyId)
+      .bind(biographyId, userId ?? null, userId ?? null)
       .first()
 
     if (!biography) {
@@ -2452,11 +2143,10 @@ biographiesRoutes.post(
     }
 
     // Check if biography exists and is visible to user
-    const visibilityClause = getVisibilityWhereClause(userId)
     const biography = await c.env.DB.prepare(
-      `SELECT id, user_id FROM biographies WHERE id = ? AND ${visibilityClause}`
+      `SELECT id, user_id FROM biographies b WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
     )
-      .bind(biographyId)
+      .bind(biographyId, userId ?? null, userId ?? null)
       .first<{ id: string; user_id: string }>()
 
     if (!biography) {

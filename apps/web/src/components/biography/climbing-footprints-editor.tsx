@@ -32,7 +32,7 @@ export function ClimbingFootprintsEditor({
     visit_year: null,
     notes: null,
     photos: null,
-    is_public: true,
+    is_public: false,
   })
 
   const resetForm = () => {
@@ -42,7 +42,7 @@ export function ClimbingFootprintsEditor({
       visit_year: null,
       notes: null,
       photos: null,
-      is_public: true,
+      is_public: false,
     })
     setShowAddForm(false)
     setEditingIndex(null)

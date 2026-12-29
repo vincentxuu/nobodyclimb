@@ -1,3 +1,4 @@
+import { allowGoalContext } from '../../utils/ai-privacy'
 import { gradeToNumeric } from '../core/climbing-schema'
 
 export interface ProactiveContext {
@@ -14,9 +15,10 @@ interface RecentAscentRow {
 }
 
 interface GoalRow {
+  title: string
   goal_type: string
   target: string
-  current_progress: string | null
+  current_value: string | null
   status: string
 }
 
@@ -44,15 +46,15 @@ async function getActiveGoals(db: D1Database, userId: string): Promise<GoalRow[]
   try {
     const result = await db
       .prepare(
-        `SELECT goal_type, target, current_progress, status
+        `SELECT goal_type, title, target, current_value, status
          FROM user_goals
          WHERE user_id = ? AND status = 'active'
-         ORDER BY created_at DESC
+         ORDER BY created_at DESC,id DESC
          LIMIT 5`
       )
       .bind(userId)
       .all<GoalRow>()
-    return result.results ?? []
+    return (result.results ?? []).filter(allowGoalContext)
   } catch {
     return []
   }
@@ -86,7 +88,7 @@ export async function gatherProactiveContext(
   if (goals.length > 0) {
     ctx.goalHints = goals.map((g) => {
       let hint = `目標：${g.target}`
-      if (g.current_progress) hint += `（進度：${g.current_progress}）`
+      if (g.current_value) hint += `（進度：${g.current_value}）`
       return hint
     })
   }

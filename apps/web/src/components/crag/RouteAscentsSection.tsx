@@ -1,12 +1,12 @@
 'use client'
 
 import { LogIn, MountainSnow, Plus, Star, Users } from 'lucide-react'
-import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import { AscentCard, AscentForm } from '@/components/ascent'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/use-toast'
+import { Link } from '@/i18n/navigation'
 import { useAuth } from '@/lib/hooks'
 import { useAscents } from '@/lib/hooks/useAscents'
 import type { RouteAscentSummary, UserRouteAscent } from '@/lib/types/ascent'
@@ -17,10 +17,21 @@ interface RouteAscentsSectionProps {
   routeGrade?: string
 }
 
-export function RouteAscentsSection({ routeId, routeName, routeGrade }: RouteAscentsSectionProps) {
+export function RouteAscentsSection(props: RouteAscentsSectionProps) {
+  const { isSignedIn, user, isLoading } = useAuth()
+  const owner = isSignedIn && !isLoading ? user?.id : undefined
+  return <RouteRecords key={JSON.stringify([props.routeId, owner])} {...props} owner={owner} />
+}
+
+function RouteRecords({
+  routeId,
+  routeName,
+  routeGrade,
+  owner,
+}: RouteAscentsSectionProps & { owner?: string }) {
   const t = useTranslations('CragPage')
-  const { isSignedIn } = useAuth()
-  const { getRouteAscents, getRouteAscentSummary, createAscent } = useAscents()
+  const isSignedIn = !!owner
+  const { getRouteAscents, getRouteAscentSummary, createAscent } = useAscents(owner)
   const { toast } = useToast()
 
   const [ascents, setAscents] = useState<UserRouteAscent[]>([])
@@ -64,7 +75,7 @@ export function RouteAscentsSection({ routeId, routeName, routeGrade }: RouteAsc
     setIsAscentSubmitting(true)
     try {
       const newAscent = await createAscent(data)
-      setAscents((prev) => [newAscent, ...prev])
+      if (newAscent.is_public) setAscents((prev) => [newAscent, ...prev])
       const summaryRes = await getRouteAscentSummary(routeId)
       setAscentSummary(summaryRes)
       toast({

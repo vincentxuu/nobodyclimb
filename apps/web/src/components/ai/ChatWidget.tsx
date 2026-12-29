@@ -17,12 +17,12 @@ import { RankBadge } from '@/components/rank/RankBadge'
 import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
 import { isMobileViewport, useKeyboardSafeViewport } from '@/hooks/useKeyboardSafeViewport'
-import { Link, useRouter } from '@/i18n/navigation'
+import { Link, usePathname, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
-import { expandChatUrl } from '@/lib/chat/expand'
+import { clearExpansionOnAccountChange, expandChatUrl } from '@/lib/chat/expand'
+import { useChatOwner } from '@/lib/chat/owner'
 import { pickRandomSuggestions } from '@/lib/chat/suggestions'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/store/authStore'
 import { ChatComposer } from './ChatComposer'
 import { ChatMessage } from './ChatMessage'
 
@@ -37,10 +37,17 @@ function formatRelativeTime(timestamp: number, t: ChatT): string {
 }
 
 export function ChatWidget() {
+  const userId = useChatOwner() ?? null
+  // 歷史列表、配額與未送出的內容同屬一個帳號，切換時讓舊請求只能更新已卸載的視窗。
+  return <AccountChatWidget key={JSON.stringify(userId)} userId={userId} />
+}
+
+function AccountChatWidget({ userId }: { userId: string | null }) {
   const t = useTranslations('Chat')
   const locale = useLocale() as AiLocale
   const router = useRouter()
-  const userId = useAuthStore((s) => s.user?.id ?? null)
+  const pathname = usePathname()
+  const hasProfileNav = pathname === '/profile' || pathname.startsWith('/profile/')
   const [isOpen, setIsOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [input, setInput] = useState('')
@@ -70,6 +77,8 @@ export function ChatWidget() {
     regenerate,
     newChat,
     clearChat,
+    clearFailed,
+    clearing,
     loadSessions,
     loadMoreSessions,
     switchSession,
@@ -114,17 +123,17 @@ export function ChatWidget() {
   }, [])
 
   useEffect(() => {
-    setInput('')
+    clearExpansionOnAccountChange(userId)
   }, [userId])
 
   const handleSubmit = useCallback(
     (query: string) => {
-      if (!query.trim() || isBusy) return
+      if (!query.trim() || clearing || isBusy) return
       // 未登入時 hook 只會顯示登入引導，保留輸入內容
       if (isAuthenticated) setInput('')
       send(query)
     },
-    [isBusy, isAuthenticated, send]
+    [clearing, isBusy, isAuthenticated, send]
   )
 
   // 清除對話
@@ -150,9 +159,9 @@ export function ChatWidget() {
   // 展開全頁：帶著目前 session，讓 /chat 接續同一段對話
   const handleExpand = useCallback(() => {
     setIsOpen(false)
-    router.push(expandChatUrl(sessionId, userId, input))
+    router.push(expandChatUrl(sessionId, userId, input, messages))
     setInput('')
-  }, [router, sessionId, userId, input])
+  }, [router, sessionId, userId, input, messages])
 
   const widget = (
     <>
@@ -161,7 +170,9 @@ export function ChatWidget() {
         type="button"
         onClick={() => setIsOpen(true)}
         className={cn(
-          'fixed bottom-6 right-6 z-[20000] flex h-14 w-14 items-center justify-center rounded-full pointer-events-auto',
+          // 個人頁的手機導覽列高 4rem，保留 1rem 間距。
+          hasProfileNav ? 'bottom-20 md:bottom-6' : 'bottom-6',
+          'fixed right-6 z-[20000] flex h-14 w-14 items-center justify-center rounded-full pointer-events-auto',
           'bg-primary text-primary-foreground shadow-lg',
           'hover:bg-primary/90 hover:scale-105 transition-all',
           isOpen && 'hidden'
@@ -214,7 +225,9 @@ export function ChatWidget() {
               {isAuthenticated && !showHistory && (
                 <>
                   {/* 清除按鈕 */}
-                  {messages.length > 0 &&
+                  {!isBusy &&
+                    !clearing &&
+                    messages.length > 0 &&
                     (showConfirmClear ? (
                       <div className="flex items-center gap-1">
                         <span className="text-xs text-muted-foreground">{t('confirmClear')}</span>
@@ -299,6 +312,16 @@ export function ChatWidget() {
             </div>
           </div>
 
+          {!showHistory && clearFailed && (
+            <p role="alert" className="px-3 py-2 text-sm text-destructive">
+              {t('clearFailed')}
+            </p>
+          )}
+          {!showHistory && clearing && (
+            <p role="status" className="px-3 py-2 text-sm">
+              {t('clearing')}
+            </p>
+          )}
           {/* 歷史面板 */}
           {showHistory ? (
             <div className="flex-1 overflow-y-auto p-3 space-y-1">
@@ -417,14 +440,16 @@ export function ChatWidget() {
 
               {/* 輸入區 */}
               <div className="shrink-0 border-t border-border p-3">
-                <ChatComposer
-                  inputRef={inputRef}
-                  value={input}
-                  onChange={setInput}
-                  onSend={handleSubmit}
-                  onStop={stop}
-                  busy={isBusy}
-                />
+                <fieldset disabled={clearing}>
+                  <ChatComposer
+                    inputRef={inputRef}
+                    value={input}
+                    onChange={setInput}
+                    onSend={handleSubmit}
+                    onStop={stop}
+                    busy={isBusy}
+                  />
+                </fieldset>
               </div>
             </>
           )}

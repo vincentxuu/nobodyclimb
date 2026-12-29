@@ -275,7 +275,7 @@ function transformBackendToEditorBiography(
       youtube: rawSocialLinks.youtube || rawSocialLinks.youtube_channel,
       website: rawSocialLinks.website,
     },
-    visibility: backend.visibility ?? (Number(backend.is_public ?? 1) === 1 ? 'public' : 'private'),
+    visibility: backend.visibility ?? (Number(backend.is_public) === 1 ? 'public' : 'private'),
     created_at: backend.created_at ?? new Date().toISOString(),
     updated_at: backend.updated_at ?? new Date().toISOString(),
     total_likes: backend.total_likes ?? 0,

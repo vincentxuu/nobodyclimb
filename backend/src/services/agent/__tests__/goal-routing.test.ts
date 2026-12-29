@@ -16,11 +16,13 @@ async function resolver() {
     },
     {
       slug: 'recommend',
+      source: 'builtin',
       description: '當使用者說推薦、適合時觸發。需登入。',
       allowedToolsJson: '["recommend_agent"]',
     },
     {
       slug: 'coaching',
+      source: 'builtin',
       description: '當使用者說訓練、練習時觸發。需登入。',
       allowedToolsJson: '["coaching_agent"]',
     },
@@ -38,7 +40,7 @@ describe('攀岩目標路由', () => {
   ])('載入目標工具且不直接轉派：%s', async (query) => {
     const skills = await resolver()
     expect(skills.getRequiredTools(skills.resolve(query, true))).toContain('manage_goals')
-    expect(skills.findDirectRoute(query, true)).toBeNull()
+    expect(skills.findDirectRoute(query, true, ['coaching_agent', 'recommend_agent'])).toBeNull()
     expect(skills.resolve(query, false)).toEqual([])
   })
   it('查詢完攀紀錄不額外載入目標工具', async () => {
@@ -47,6 +49,8 @@ describe('攀岩目標路由', () => {
   })
   it('推薦問句提到目標仍直接交給推薦子 agent', async () => {
     const skills = await resolver()
-    expect(skills.findDirectRoute('推薦適合我目標難度的路線', true)?.slug).toBe('recommend')
+    expect(
+      skills.findDirectRoute('推薦適合我目標難度的路線', true, ['recommend_agent'])?.slug
+    ).toBe('recommend')
   })
 })

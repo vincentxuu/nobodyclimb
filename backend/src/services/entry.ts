@@ -10,6 +10,7 @@ import {
   Env,
   ParsedQuery,
 } from '../types'
+import { canCacheAnswer, privateTurn } from '../utils/ai-privacy'
 import {
   AGENTIC_DECISION_PROMPT,
   GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
@@ -33,6 +34,8 @@ import {
 } from '../utils/langfuse'
 import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
+import { goalDraftNotice } from './agent/grade-request'
+import { agentTrace, trackDraftDelivery } from './agent/trace'
 import type { ProgressEvent } from './agent/types'
 import {
   ANSWER_CACHE_PREFIX,
@@ -88,6 +91,7 @@ import { limitRouteRecommendations } from './core/recommendation-count'
 import { agenticRetrieve, applyMMR, mergeResults, searchBM25 } from './core/retrieval'
 import { enrichRouteSources } from './core/route-details'
 import type { SearchResult } from './core/types'
+import { goalCardEvent } from './domain/goal-card-response'
 import {
   buildAscentContext,
   estimateAbilityLevel,
@@ -174,7 +178,9 @@ export class QueryService {
     streamOpts?: AskStreamOptions
   ): Promise<AIAskResponse> {
     const streamingMode = !!onToken
-    const { query, chat_history, no_cache = false } = request
+    const { query, chat_history } = request
+    const privateContext = privateTurn(query, chat_history)
+    let no_cache = request.no_cache || privateContext
 
     // 換批依整段對話排除已展示的路線，不能用只有最近六則訊息的快取鍵。
     const started = Date.now()
@@ -185,6 +191,7 @@ export class QueryService {
         userId: userId ?? null,
         query,
         response: answer,
+        privateContext,
         sources,
         latencyMs: Date.now() - started,
         tokenCount: 0,
@@ -221,20 +228,27 @@ export class QueryService {
       const [memories, ascents, ptRow] = await Promise.all([
         getMemoriesSummary(userId, this.env.DB),
         getRecentAscents(userId, this.env.DB),
-        this.env.DB.prepare('SELECT personality_type FROM users WHERE id = ?')
+        this.env.DB.prepare(
+          'SELECT personality_type, EXISTS(SELECT 1 FROM user_goals WHERE user_id = users.id) AS has_goals FROM users WHERE id = ?'
+        )
           .bind(userId)
-          .first<{ personality_type: string | null }>(),
+          .first<{ personality_type: string | null; has_goals: number }>(),
       ])
       memorySummary = memories
       ascentContext = buildAscentContext(ascents)
       abilityLevel = estimateAbilityLevel(ascents)
       personalityType = ptRow?.personality_type ?? null
+      // 進度或達成狀態可能隨時改變，教練與主動提示都會使用目標。
+      if (ptRow?.has_goals) {
+        no_cache = true
+        request = { ...request, no_cache: true }
+      }
     }
 
     // 快取鍵
     const personalizedContext = [memorySummary, ascentContext].filter(Boolean).join('|')
     const personalizedHash = personalizedContext ? `:p${this.hashQuery(personalizedContext)}` : ''
-    const userPrefix = userId ? `${userId}:${streamOpts?.onDraft ? 'cards:' : ''}` : ''
+    const userPrefix = userId ? `${userId}:g0:${streamOpts?.onDraft ? 'cards:' : ''}` : ''
     // 非中文介面的回答語言不同，快取鍵加 locale 後綴避免互相汙染
     const localeSuffix = request.locale && request.locale !== 'zh' ? `:l${request.locale}` : ''
     const cacheKey = `${ANSWER_CACHE_PREFIX}${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
@@ -389,11 +403,11 @@ export class QueryService {
     }
 
     // Langfuse observability
-    const langfuseClient = createLangfuseClient(this.env)
+    const langfuseClient = privateContext ? null : createLangfuseClient(this.env)
     const langfuseTrace = createTrace(langfuseClient, {
       name: 'ai-ask',
       userId,
-      input: { query, chat_history_length: recentHistory.length },
+      input: { query_length: query.length, chat_history_length: recentHistory.length },
       metadata: {
         streaming: streamingMode,
         cache_key: cacheKey,
@@ -552,8 +566,7 @@ export class QueryService {
       if (pipelineCfg.ai_mode === 'agent') {
         try {
           const { runAgent } = await import('./agent')
-          let sentDraft = false
-          const sendDraft = streamOpts?.onDraft
+          const { drafts, onDraft } = trackDraftDelivery(streamOpts?.onDraft)
           const reactResult = await withTimeout(
             runAgent({
               query: request.query,
@@ -576,14 +589,15 @@ export class QueryService {
               langfuseTrace,
               waitUntilCtx: trackedCtx,
               stream: streamingMode,
-              onToken,
-              draftOperationPrefix: request.client_request_id,
-              onDraft: sendDraft
-                ? async (draft) => {
-                    sentDraft = true
-                    await sendDraft(draft)
+              // 草稿產生後先等輸出檢查完成，避免先送出遭攔截的短答或模型原文。
+              onToken: onToken
+                ? async (token) => {
+                    if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+                    if (!drafts.length) await onToken(token)
                   }
                 : undefined,
+              draftOperationPrefix: request.client_request_id,
+              onDraft,
               onTokenReset: streamOpts?.onTokenReset,
               onProgress,
               signal: controller.signal,
@@ -603,34 +617,35 @@ export class QueryService {
             latestVideoUrl: s.latestVideoUrl,
           }))
 
+          // 短答仍由輸出防護攔下。只有草稿全數排入回應時才提供固定提示，不重用模型原文。
+          const agentAnswer =
+            reactResult.guard?.reason === 'too_short' &&
+            drafts.length > 0 &&
+            drafts.every((draft) => draft.delivery === 'queued')
+              ? goalDraftNotice[request.locale ?? 'zh']
+              : reactResult.answer
+          const triedDraft = (reactResult.turnTraces ?? []).some((t) =>
+            t.tools.some((tool) => tool.name === 'draft_goal_change')
+          )
           const queryId = await this.logQuery({
             userId: userId ?? null,
             query,
-            response: reactResult.answer,
+            response: agentAnswer,
+            privateContext: privateContext || drafts.length > 0 || triedDraft,
             sources: reactSources,
             latencyMs: Date.now() - startTime,
             tokenCount: reactResult.totalTokens,
             modelUsed: 'agent',
-            pipelineTrace: JSON.stringify({
-              strategy: 'agent',
-              followup: followupTrace ?? null,
-              turn_count: reactResult.turnCount,
-              tool_call_count: reactResult.toolCallCount,
-              per_model_stats: reactResult.perModelStats,
-              turn_traces: reactResult.turnTraces,
-              guard: reactResult.guard ?? null,
-              cost_usd: reactResult.costUSD,
-              cost_twd: reactResult.costTWD,
-            }),
+            pipelineTrace: JSON.stringify(agentTrace(reactResult, drafts, followupTrace)),
           })
 
           // 解析 suggested_questions（與 pipeline 路徑一致）
           const { answer: parsedReactAnswer, suggested_questions: reactSuggestions } =
-            parseSuggestedQuestions(reactResult.answer)
+            parseSuggestedQuestions(agentAnswer)
 
           // Langfuse trace 最終更新（與 pipeline 路徑一致）：記錄回答與 metadata
           langfuseTrace?.update({
-            output: parsedReactAnswer,
+            output: { answer_length: parsedReactAnswer.length },
             metadata: {
               latency_ms: Date.now() - startTime,
               strategy: 'agent',
@@ -652,11 +667,24 @@ export class QueryService {
             request.locale
           )
 
+          // 與 runAgent 的延後輸出搭配，移除建議問題標記後只送一次最終文字。
+          if (
+            (drafts.length || reactResult.routing?.tools.includes('draft_goal_change')) &&
+            onToken &&
+            response.answer
+          ) {
+            await onToken(response.answer)
+          }
+
           // 草稿票證屬於本次操作，不能重播只剩文字的回答；起草失敗的回答也不快取，避免一小時內重複同樣的錯誤
-          const triedDraft = (reactResult.turnTraces ?? []).some((t) =>
-            t.tools.some((tool) => tool.name === 'draft_goal_change')
-          )
-          if (!sentDraft && !triedDraft && !request.no_cache && ctx) {
+          if (
+            !no_cache &&
+            !drafts.length &&
+            !triedDraft &&
+            reactResult.guard?.reason !== 'tool_call_leak' &&
+            ctx &&
+            canCacheAnswer(request, response)
+          ) {
             ctx.waitUntil(
               this.env.CACHE.put(cacheKey, JSON.stringify(response), { expirationTtl: 3600 })
             )
@@ -750,7 +778,7 @@ export class QueryService {
         onTokenReset,
         onDraft: async (draft) => {
           if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError')
-          await write(JSON.stringify({ type: 'draft', draft }))
+          await write(JSON.stringify(goalCardEvent(draft, request.supports_preview)))
         },
       })
     } catch (error) {
@@ -809,8 +837,8 @@ export class QueryService {
   // ──────────────────────────────────────────────────────────────────────────
 
   // 快取
-  checkSemanticCache(queryVector: number[], threshold: number) {
-    return checkSemanticCache(this.env, queryVector, threshold)
+  checkSemanticCache(queryVector: number[], threshold: number, locale?: AiLocale) {
+    return checkSemanticCache(this.env, queryVector, threshold, locale)
   }
   storeSemanticCache(vectorId: string, queryVector: number[], cacheKey: string) {
     return storeSemanticCache(this.env, vectorId, queryVector, cacheKey)
@@ -1116,6 +1144,7 @@ export class QueryService {
     isHighConsumption?: boolean
     cacheHit?: boolean
     hydeTriggered?: boolean
+    privateContext?: boolean
     pipelineTrace?: string
   }) {
     // 快取命中沒有呼叫 LLM，實際消耗記 0：路由層會據此退還預扣的 token（次數仍扣）。

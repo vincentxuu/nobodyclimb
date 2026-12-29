@@ -25,6 +25,7 @@ export interface BiographyApiInput {
   advice_to_self?: string
   social_links?: string
   is_public?: number
+  visibility?: 'public' | 'private'
   // 進階故事欄位
   memorable_moment?: string
   biggest_challenge?: string
@@ -131,6 +132,10 @@ export function mapProfileDataToApi(
     advice_to_self: data.adviceForBeginners,
     social_links: JSON.stringify(data.socialLinks),
     is_public: data.isPublic ? 1 : 0,
+    // 新建時傳入後端採用的 visibility，既有的非公開可見範圍不由布林值覆寫。
+    ...(!data.biographyId
+      ? { visibility: data.isPublic ? ('public' as const) : ('private' as const) }
+      : {}),
   }
 
   // 展開進階故事欄位

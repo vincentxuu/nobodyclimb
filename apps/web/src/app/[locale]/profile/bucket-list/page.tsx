@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Filter, Plus, Target } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { Dialog } from 'radix-ui'
 import React, { useCallback, useMemo, useState } from 'react'
 import {
   BucketListCompletionForm,
@@ -17,6 +18,12 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useToast } from '@/components/ui/use-toast'
+import {
+  bucketListWrite,
+  bucketQueryOptions,
+  currentBucketOwner,
+  useBucketViewer,
+} from '@/hooks/api/useBucketList'
 import { biographyService, bucketListService } from '@/lib/api/services'
 import type { BucketListCompleteSchema, BucketListItemInputSchema } from '@/lib/schemas/bucket-list'
 import type { BucketListCategory, BucketListItem } from '@/lib/types'
@@ -25,6 +32,17 @@ import { BUCKET_LIST_CATEGORIES } from '@/lib/types'
 type TabValue = 'all' | 'active' | 'completed' | 'archived'
 
 export default function BucketListPage() {
+  const owner = useBucketViewer()
+  if (!owner)
+    return (
+      <ProfilePageLayout>
+        <LoadingSpinner />
+      </ProfilePageLayout>
+    )
+  return <OwnerBucketList key={owner} owner={owner} />
+}
+
+function OwnerBucketList({ owner }: { owner: string }) {
   const t = useTranslations('ProfilePage')
   const tCategory = useTranslations('BucketListPage.categoryLabels')
   const queryClient = useQueryClient()
@@ -33,51 +51,86 @@ export default function BucketListPage() {
   // 狀態
   const [activeTab, setActiveTab] = useState<TabValue>('all')
   const [showForm, setShowForm] = useState(false)
+  function closeEditor() {
+    setShowForm(false)
+    setEditingItem(null)
+  }
   const [editingItem, setEditingItem] = useState<BucketListItem | null>(null)
   const [completingItem, setCompletingItem] = useState<BucketListItem | null>(null)
   const [categoryFilter, setCategoryFilter] = useState<BucketListCategory | 'all'>('all')
 
   // 獲取我的人物誌
   const { data: biographyData, isLoading: isBiographyLoading } = useQuery({
-    queryKey: ['my-biography'],
-    queryFn: () => biographyService.getMyBiography(),
+    ...bucketQueryOptions,
+    queryKey: ['my-biography', 'bucket-list', owner],
+    queryFn: async ({ signal }) => {
+      const response = await biographyService.getMyBiography()
+      signal.throwIfAborted()
+      return currentBucketOwner(owner) && response.success && response.data?.user_id === owner
+        ? response.data
+        : null
+    },
   })
 
-  const biography = biographyData?.data
+  const biography = biographyData
 
   // 獲取人生清單
   const { data: bucketListData, isLoading: isBucketListLoading } = useQuery({
-    queryKey: ['bucket-list', biography?.id],
-    queryFn: () => bucketListService.getBucketList(biography!.id),
+    ...bucketQueryOptions,
+    queryKey: ['bucket-list', 'owner', owner, biography?.id],
+    queryFn: async ({ signal }) => {
+      const response = await bucketListService.getBucketList(biography!.id, {
+        expected_user_id: owner,
+      })
+      signal.throwIfAborted()
+      return currentBucketOwner(owner) && response.success
+        ? (response.data?.filter((item) => item.biography_id === biography?.id) ?? [])
+        : []
+    },
     enabled: !!biography?.id,
   })
 
   // 穩定化 bucketList 引用，避免 useMemo 依賴問題
-  const bucketList = useMemo(() => bucketListData?.data ?? [], [bucketListData?.data])
+  const bucketList = useMemo(() => bucketListData ?? [], [bucketListData])
 
   // 新增項目
   const createMutation = useMutation({
-    mutationFn: (data: BucketListItemInputSchema) => bucketListService.createItem(data),
+    mutationFn: (data: BucketListItemInputSchema) =>
+      bucketListService.createItem(bucketListWrite(data, owner)),
+    gcTime: 0,
     onSuccess: () => {
+      if (!currentBucketOwner(owner)) return
       queryClient.invalidateQueries({ queryKey: ['bucket-list'] })
       setShowForm(false)
       toast({ title: t('toastGoalAdded'), variant: 'default' })
     },
     onError: () => {
+      if (!currentBucketOwner(owner)) return
       toast({ title: t('toastCreateFailedRetry'), variant: 'destructive' })
     },
   })
 
   // 更新項目
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<BucketListItemInputSchema> }) =>
-      bucketListService.updateItem(id, data),
+    mutationFn: ({
+      id,
+      data,
+      previous,
+    }: {
+      id: string
+      data: BucketListItemInputSchema
+      previous: boolean
+    }) => bucketListService.updateItem(id, bucketListWrite(data, owner, previous)),
+    gcTime: 0,
     onSuccess: () => {
+      if (!currentBucketOwner(owner)) return
       queryClient.invalidateQueries({ queryKey: ['bucket-list'] })
       setEditingItem(null)
+      setShowForm(false)
       toast({ title: t('toastGoalUpdated'), variant: 'default' })
     },
     onError: () => {
+      if (!currentBucketOwner(owner)) return
       toast({ title: t('toastUpdateFailedRetry'), variant: 'destructive' })
     },
   })
@@ -85,11 +138,14 @@ export default function BucketListPage() {
   // 刪除項目
   const deleteMutation = useMutation({
     mutationFn: (id: string) => bucketListService.deleteItem(id),
+    gcTime: 0,
     onSuccess: () => {
+      if (!currentBucketOwner(owner)) return
       queryClient.invalidateQueries({ queryKey: ['bucket-list'] })
       toast({ title: t('toastGoalDeleted'), variant: 'default' })
     },
     onError: () => {
+      if (!currentBucketOwner(owner)) return
       toast({ title: t('toastDeleteFailedRetry'), variant: 'destructive' })
     },
   })
@@ -98,12 +154,15 @@ export default function BucketListPage() {
   const completeMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: BucketListCompleteSchema }) =>
       bucketListService.completeItem(id, data),
+    gcTime: 0,
     onSuccess: () => {
+      if (!currentBucketOwner(owner)) return
       queryClient.invalidateQueries({ queryKey: ['bucket-list'] })
       setCompletingItem(null)
       toast({ title: t('toastGoalCompleted'), variant: 'default' })
     },
     onError: () => {
+      if (!currentBucketOwner(owner)) return
       toast({ title: t('toastUpdateFailedRetry'), variant: 'destructive' })
     },
   })
@@ -119,11 +178,14 @@ export default function BucketListPage() {
       milestoneId: string
       completed: boolean
     }) => bucketListService.updateMilestone(id, milestoneId, { completed }),
+    gcTime: 0,
     onSuccess: () => {
+      if (!currentBucketOwner(owner)) return
       queryClient.invalidateQueries({ queryKey: ['bucket-list'] })
       toast({ title: t('toastMilestoneUpdated'), variant: 'default' })
     },
     onError: () => {
+      if (!currentBucketOwner(owner)) return
       toast({ title: t('toastUpdateFailedRetry'), variant: 'destructive' })
     },
   })
@@ -167,7 +229,11 @@ export default function BucketListPage() {
   const handleSubmit = useCallback(
     (data: BucketListItemInputSchema) => {
       if (editingItem) {
-        updateMutation.mutate({ id: editingItem.id, data })
+        updateMutation.mutate({
+          id: editingItem.id,
+          data,
+          previous: Boolean(editingItem.is_public),
+        })
       } else {
         createMutation.mutate(data)
       }
@@ -361,98 +427,69 @@ export default function BucketListPage() {
           </Tabs>
         </div>
 
-        {/* 新增/編輯表單 Modal */}
-        <AnimatePresence>
-          {showForm && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-60 flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
-              onClick={() => {
-                setShowForm(false)
-                setEditingItem(null)
-              }}
-            >
-              <motion.div
-                initial={{ y: '100%', opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: '100%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-                onClick={(e) => e.stopPropagation()}
-                className="h-[95vh] sm:h-auto sm:max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl sm:rounded-lg bg-white"
-              >
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-3 sm:hidden">
-                  <h2 className="text-lg font-semibold">
-                    {editingItem ? t('editGoal') : t('addGoal')}
-                  </h2>
-                  <button
-                    onClick={() => {
-                      setShowForm(false)
-                      setEditingItem(null)
-                    }}
-                    className="rounded-full p-2 hover:bg-gray-100"
-                  >
-                    <span className="text-xl">&times;</span>
-                  </button>
-                </div>
-                <div className="p-4 pb-24 sm:p-6 sm:pb-6">
-                  <BucketListForm
-                    item={editingItem}
-                    onSubmit={handleSubmit}
-                    onCancel={() => {
-                      setShowForm(false)
-                      setEditingItem(null)
-                    }}
-                    isLoading={createMutation.isPending || updateMutation.isPending}
-                  />
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 完成故事表單 Modal */}
-        <AnimatePresence>
-          {completingItem && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-60 flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
-              onClick={() => setCompletingItem(null)}
-            >
-              <motion.div
-                initial={{ y: '100%', opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: '100%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-                onClick={(e) => e.stopPropagation()}
-                className="h-[95vh] sm:h-auto sm:max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl sm:rounded-lg bg-white"
-              >
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-3 sm:hidden">
-                  <h2 className="text-lg font-semibold">{t('completeGoal')}</h2>
-                  <button
-                    onClick={() => setCompletingItem(null)}
-                    className="rounded-full p-2 hover:bg-gray-100"
-                  >
-                    <span className="text-xl">&times;</span>
-                  </button>
-                </div>
-                <div className="p-4 pb-24 sm:p-6 sm:pb-6">
-                  <BucketListCompletionForm
-                    item={completingItem}
-                    onSubmit={handleCompletionSubmit}
-                    onCancel={() => setCompletingItem(null)}
-                    isLoading={completeMutation.isPending}
-                  />
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {showForm && (
+          <BucketDialog title={editingItem ? t('editGoal') : t('addGoal')} onClose={closeEditor}>
+            <BucketListForm
+              key={editingItem?.id ?? 'create'}
+              item={editingItem}
+              onSubmit={handleSubmit}
+              onCancel={closeEditor}
+              isLoading={createMutation.isPending || updateMutation.isPending}
+            />
+          </BucketDialog>
+        )}
+        {completingItem && (
+          <BucketDialog title={t('completeGoal')} onClose={() => setCompletingItem(null)}>
+            <BucketListCompletionForm
+              item={completingItem}
+              onSubmit={handleCompletionSubmit}
+              onCancel={() => setCompletingItem(null)}
+              isLoading={completeMutation.isPending}
+            />
+          </BucketDialog>
+        )}
       </div>
     </ProfilePageLayout>
+  )
+}
+
+// 表單置於浮動助理上層，開啟期間將焦點和觸控限制在對話框。
+function BucketDialog({
+  title,
+  onClose,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const t = useTranslations('ProfilePage')
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[20001] bg-black/50" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed inset-x-0 bottom-0 z-[20002] mx-auto max-h-[95dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white sm:bottom-auto sm:top-1/2 sm:max-h-[90dvh] sm:-translate-y-1/2 sm:rounded-lg"
+        >
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-2 sm:sr-only">
+            <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+            <Dialog.Close
+              aria-label={t('cancel')}
+              className="h-10 w-10 rounded-full text-xl hover:bg-gray-100 sm:hidden"
+            >
+              &times;
+            </Dialog.Close>
+          </div>
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">{children}</div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 

@@ -36,7 +36,7 @@ const emptyForm: LocationFormState = {
   country: '台灣',
   visitYear: '',
   notes: '',
-  isPublic: true,
+  isPublic: false,
 }
 
 function extractRecords(raw: unknown): ClimbingLocationRecord[] {
@@ -117,6 +117,7 @@ export default function ClimbingFootprintsSection({ isEditing }: ClimbingFootpri
         visit_year: form.visitYear.trim() || null,
         notes: form.notes.trim() || null,
         is_public: form.isPublic,
+        visibility_confirmed: form.isPublic && !editingLocation?.is_public,
       }
 
       if (editingLocation) {

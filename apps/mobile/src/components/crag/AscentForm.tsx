@@ -20,7 +20,7 @@ interface AscentFormProps {
   routeName: string
   routeGrade: string
   onSubmit: (data: {
-    ascent_type: string
+    ascent_type: AscentType
     ascent_date: string
     rating?: number
     notes?: string
@@ -63,6 +63,7 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
     const [ascentDate, setAscentDate] = useState(getTodayString())
     const [rating, setRating] = useState<number | undefined>(undefined)
     const [notes, setNotes] = useState('')
+    const [failed, setFailed] = useState(false)
 
     const snapPoints = useMemo(() => ['75%'], [])
 
@@ -89,12 +90,18 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
     const handleSubmit = useCallback(async () => {
       if (!ascentType || !ascentDate.trim() || isLoading) return
 
-      await onSubmit({
-        ascent_type: ascentType,
-        ascent_date: ascentDate.trim(),
-        rating,
-        notes: notes.trim() || undefined,
-      })
+      setFailed(false)
+      try {
+        await onSubmit({
+          ascent_type: ascentType,
+          ascent_date: ascentDate.trim(),
+          rating,
+          notes: notes.trim() || undefined,
+        })
+      } catch {
+        setFailed(true)
+        return
+      }
 
       // 清空表單並關閉
       setAscentType('redpoint')
@@ -237,6 +244,14 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
               />
             </View>
 
+            <Text variant="caption" color="textSubtle">
+              這筆紀錄會沿用帳號設定的公開範圍。
+            </Text>
+            {failed && (
+              <Text variant="caption" accessibilityRole="alert">
+                新增失敗，請確認欄位後再試一次。
+              </Text>
+            )}
             {/* 提交按鈕 */}
             <Pressable
               style={[styles.submitButton, isSubmitDisabled && styles.submitButtonDisabled]}

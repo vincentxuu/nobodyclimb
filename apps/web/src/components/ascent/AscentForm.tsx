@@ -1,6 +1,7 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
+import { changedAscentMedia } from '@nobodyclimb/utils'
 import { format } from 'date-fns'
 import { Calendar as CalendarIcon, Instagram, Star, Youtube } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -12,12 +13,12 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { PhotoUpload } from '@/components/ui/photo-upload'
 import { Textarea } from '@/components/ui/textarea'
-import { galleryService } from '@/lib/api/services'
 import { AscentFormData, AscentType } from '@/lib/types/ascent'
 import { cn } from '@/lib/utils'
+import { AscentPhotoUpload } from './AscentPhotoUpload'
 import { AscentTypeSelect } from './AscentTypeSelect'
+import { AscentVisibility, withVisibility } from './AscentVisibility'
 
 const ascentFormSchema = z.object({
   route_id: z.string().min(1, '請選擇路線'),
@@ -79,7 +80,7 @@ export function AscentForm({
       photos: initialData?.photos ?? [],
       youtube_url: initialData?.youtube_url ?? null,
       instagram_url: initialData?.instagram_url ?? null,
-      is_public: initialData?.is_public ?? true,
+      is_public: initialData?.is_public,
     },
   })
 
@@ -106,19 +107,16 @@ export function AscentForm({
         photos: initialData?.photos ?? [],
         youtube_url: initialData?.youtube_url ?? null,
         instagram_url: initialData?.instagram_url ?? null,
-        is_public: initialData?.is_public ?? true,
+        is_public: initialData?.is_public,
       })
       setPhotos(initialData?.photos ?? [])
     }
   }, [open, form, routeId, initialData])
 
   const handleFormSubmit = async (data: AscentFormData) => {
-    await onSubmit({
-      ...data,
-      photos: photos.length > 0 ? photos : undefined,
-      youtube_url: data.youtube_url || null,
-      instagram_url: data.instagram_url || null,
-    })
+    await onSubmit(
+      changedAscentMedia(withVisibility(data, initialData?.is_public), photos, initialData)
+    )
     setPhotos([])
     onOpenChange(false)
   }
@@ -215,11 +213,10 @@ export function AscentForm({
           {/* 照片上傳 */}
           <div className="space-y-2">
             <Label>{t('photos')}</Label>
-            <PhotoUpload
+            <AscentPhotoUpload
               photos={photos}
               onChange={setPhotos}
               maxPhotos={5}
-              uploadFn={galleryService.uploadImage}
               disabled={isLoading}
             />
           </div>
@@ -241,6 +238,12 @@ export function AscentForm({
               </div>
             </div>
           </div>
+
+          <AscentVisibility
+            value={form.watch('is_public')}
+            onChange={(value) => form.setValue('is_public', value)}
+            editing={initialData?.is_public !== undefined}
+          />
 
           {/* 提交按鈕 */}
           <div className="flex gap-2">

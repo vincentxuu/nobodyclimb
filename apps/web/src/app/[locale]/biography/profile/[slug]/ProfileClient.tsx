@@ -49,6 +49,11 @@ interface ProfileClientProps {
  */
 export default function ProfileClient({ params }: ProfileClientProps) {
   const { slug } = use(params)
+  const { user } = useAuthStore()
+  return <ViewerProfile key={JSON.stringify([slug, user?.id])} slug={slug} />
+}
+
+function ViewerProfile({ slug }: { slug: string }) {
   const t = useTranslations('BiographyPage')
   const [person, setPerson] = useState<Biography | null>(null)
   const [adjacent, setAdjacent] = useState<BiographyAdjacent | null>(null)
@@ -76,12 +81,14 @@ export default function ProfileClient({ params }: ProfileClientProps) {
 
   // 從 API 加載人物資料
   useEffect(() => {
+    let cancelled = false
     const loadPerson = async () => {
       setLoading(true)
 
       try {
         // 從 API 獲取（使用 slug）
         const response = await biographyService.getBiographyBySlug(slug)
+        if (cancelled) return
 
         if (response.success && response.data) {
           const biographyData = response.data
@@ -99,7 +106,7 @@ export default function ProfileClient({ params }: ProfileClientProps) {
           biographyService
             .getAdjacentBiographies(biographyData.id)
             .then((adjacentResponse) => {
-              if (adjacentResponse.success && adjacentResponse.data) {
+              if (!cancelled && adjacentResponse.success && adjacentResponse.data) {
                 setAdjacent(adjacentResponse.data)
               }
             })
@@ -118,6 +125,9 @@ export default function ProfileClient({ params }: ProfileClientProps) {
     }
 
     loadPerson()
+    return () => {
+      cancelled = true
+    }
   }, [slug])
 
   // 追蹤 Guest Session 的人物誌瀏覽次數（用於分享邀請彈窗）

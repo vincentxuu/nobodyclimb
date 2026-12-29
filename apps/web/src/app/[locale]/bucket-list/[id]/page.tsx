@@ -25,6 +25,7 @@ import { ProgressBar, ProgressTracker } from '@/components/bucket-list'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
+import { bucketQueryOptions, useBucketViewer } from '@/hooks/api/useBucketList'
 import { Link } from '@/i18n/navigation'
 import { biographyService, bucketListService, type ContentComment } from '@/lib/api/services'
 import { toIntlLocale } from '@/lib/date-locale'
@@ -117,6 +118,11 @@ interface BucketListDetailPageProps {
 
 export default function BucketListDetailPage({ params }: BucketListDetailPageProps) {
   const { id } = use(params)
+  const viewer = useBucketViewer()
+  if (viewer === undefined) return <LoadingSpinner />
+  return <BucketItem key={JSON.stringify([id, viewer])} id={id} viewer={viewer} />
+}
+function BucketItem({ id, viewer }: { id: string; viewer: string | null }) {
   const queryClient = useQueryClient()
   const t = useTranslations('BucketListPage')
   const locale = useLocale()
@@ -130,8 +136,15 @@ export default function BucketListDetailPage({ params }: BucketListDetailPagePro
     isLoading: isItemLoading,
     error,
   } = useQuery({
-    queryKey: ['bucket-list-item', id],
-    queryFn: () => bucketListService.getBucketListItem(id),
+    ...bucketQueryOptions,
+    queryKey: ['bucket-list-item', id, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await bucketListService.getBucketListItem(id)
+      signal.throwIfAborted()
+      return response.success && response.data?.id === id && (viewer || response.data.is_public)
+        ? response
+        : null
+    },
   })
 
   const item = itemData?.data
@@ -143,8 +156,13 @@ export default function BucketListDetailPage({ params }: BucketListDetailPagePro
   }, [item])
 
   const { data: biographyData } = useQuery({
-    queryKey: ['biography', item?.biography_id],
-    queryFn: () => biographyService.getBiographyById(item!.biography_id),
+    ...bucketQueryOptions,
+    queryKey: ['biography', 'bucket-list', item?.biography_id, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await biographyService.getBiographyById(item!.biography_id)
+      signal.throwIfAborted()
+      return response.success && response.data?.id === item?.biography_id ? response : null
+    },
     enabled: !!item?.biography_id,
   })
 
@@ -183,7 +201,7 @@ export default function BucketListDetailPage({ params }: BucketListDetailPagePro
     const nextLikeCount = Math.max(0, likeCount + (nextLiked ? 1 : -1))
     setIsLiked(nextLiked)
     setLikeCount(nextLikeCount)
-    queryClient.setQueryData(['bucket-list-item', id], (prev: any) => {
+    queryClient.setQueryData(['bucket-list-item', id, viewer], (prev: any) => {
       if (!prev?.data) return prev
       return {
         ...prev,
@@ -196,7 +214,7 @@ export default function BucketListDetailPage({ params }: BucketListDetailPagePro
     })
 
     return { liked: nextLiked, like_count: nextLikeCount }
-  }, [id, isLiked, likeCount, queryClient])
+  }, [id, isLiked, likeCount, queryClient, viewer])
 
   const handleFetchComments = React.useCallback(async (): Promise<ContentComment[]> => {
     const response = await bucketListService.getComments(id)
@@ -209,18 +227,18 @@ export default function BucketListDetailPage({ params }: BucketListDetailPagePro
       if (!response.data) {
         throw new Error(t('addCommentFailed'))
       }
-      queryClient.invalidateQueries({ queryKey: ['bucket-list-item', id] })
+      queryClient.invalidateQueries({ queryKey: ['bucket-list-item', id, viewer] })
       return mapComment(response.data)
     },
-    [id, mapComment, queryClient]
+    [id, mapComment, queryClient, viewer]
   )
 
   const handleDeleteComment = React.useCallback(
     async (commentId: string): Promise<void> => {
       await bucketListService.deleteComment(commentId)
-      queryClient.invalidateQueries({ queryKey: ['bucket-list-item', id] })
+      queryClient.invalidateQueries({ queryKey: ['bucket-list-item', id, viewer] })
     },
-    [id, queryClient]
+    [id, queryClient, viewer]
   )
 
   if (isItemLoading) {

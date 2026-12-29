@@ -1,3 +1,4 @@
+import { privateTurn } from '../../utils/ai-privacy'
 import { formatRouteLength, routeTypeLabel } from '../core/documents'
 import { recommendationLimit, requestedRecommendationCount } from '../core/recommendation-count'
 import type { TextToSqlService } from '../domain/text-to-sql'
@@ -51,6 +52,7 @@ export async function recommendationCandidates(
       ...(failed ? { hybrid_error: error } : {}),
     }
     const queryId = await ctx.queryService.logQuery({
+      privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
       userId: ctx.userId ?? null,
       query: ctx.request.query,
       response: answer,

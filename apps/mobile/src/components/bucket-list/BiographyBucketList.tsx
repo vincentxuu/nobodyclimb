@@ -7,11 +7,11 @@
 
 import { RADIUS, SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
 import type { BucketListItem } from '@nobodyclimb/types'
-import { useQuery } from '@tanstack/react-query'
 import { Check, CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react-native'
 import { useCallback, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
-import { apiClient } from '@/lib/api'
+import { usePublicBucketList } from '@/lib/hooks/useBucketList'
+
 import { Spinner } from '../ui/Spinner'
 import { Text } from '../ui/Text'
 import { BucketListCardActions, BucketListItemCard } from './BucketListItem'
@@ -25,14 +25,7 @@ export interface BiographyBucketListProps {
  * 傳記心願清單顯示
  */
 export function BiographyBucketList({ biographyId }: BiographyBucketListProps) {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['bucket-list', biographyId],
-    queryFn: async () => {
-      const response = await apiClient.get(`/biographies/${biographyId}/bucket-list`)
-      return response.data as BucketListItem[]
-    },
-    enabled: !!biographyId,
-  })
+  const { data, isLoading, error } = usePublicBucketList(biographyId)
 
   const bucketList = data || []
 

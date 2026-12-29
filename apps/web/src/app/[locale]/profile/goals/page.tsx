@@ -13,9 +13,12 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { useToast } from '@/components/ui/use-toast'
+import { requireGoalOwner } from '@/hooks/api/usePendingGoals'
 import type { UserGoal } from '@/lib/api/ai'
 import { achieveGoal, createGoal, deleteGoal, getGoals } from '@/lib/api/ai'
 import { getDateFnsLocale } from '@/lib/date-locale'
+import { useAuthStore } from '@/store/authStore'
+import PendingGoals from './PendingGoals'
 
 // goal_type 是存進後端的值；顯示名稱與 placeholder 依語系查訊息檔 `ProfileGoals.types.*`
 const GOAL_TYPES = ['grade', 'route', 'volume', 'custom'] as const
@@ -33,6 +36,13 @@ const GOAL_TYPE_COLORS: Record<string, string> = {
 }
 
 export default function GoalsPage() {
+  const owner = useAuthStore((state) =>
+    state.status === 'signIn' && !state.isLoading ? state.user?.id : null
+  )
+  return owner ? <OwnerGoals key={owner} owner={owner} /> : null
+}
+
+function OwnerGoals({ owner }: { owner: string }) {
   const t = useTranslations('ProfileGoals')
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -48,14 +58,27 @@ export default function GoalsPage() {
   const [formDate, setFormDate] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['goals'],
-    queryFn: getGoals,
+    queryKey: ['goals', owner],
+    queryFn: async () => {
+      requireGoalOwner(owner)
+      const rows = await getGoals(owner)
+      requireGoalOwner(owner)
+      return rows
+    },
+    placeholderData: () => undefined,
+    gcTime: 0,
+    retry: false,
   })
 
   const createMutation = useMutation({
-    mutationFn: createGoal,
+    networkMode: 'always',
+    mutationFn: (input: Parameters<typeof createGoal>[0]) => {
+      requireGoalOwner(owner)
+      return createGoal(input, owner)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] })
+      queryClient.invalidateQueries({ queryKey: ['coaching-analysis', owner] })
       toast({ description: t('toastCreated') })
       setShowForm(false)
       setFormTitle('')
@@ -68,18 +91,28 @@ export default function GoalsPage() {
   })
 
   const achieveMutation = useMutation({
-    mutationFn: achieveGoal,
+    networkMode: 'always',
+    mutationFn: (input: Parameters<typeof achieveGoal>[0]) => {
+      requireGoalOwner(owner)
+      return achieveGoal(input, owner)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] })
+      queryClient.invalidateQueries({ queryKey: ['coaching-analysis', owner] })
       toast({ description: t('toastAchieved') })
       setAchievingId(null)
     },
   })
 
   const deleteMutation = useMutation({
-    mutationFn: deleteGoal,
+    networkMode: 'always',
+    mutationFn: (input: Parameters<typeof deleteGoal>[0]) => {
+      requireGoalOwner(owner)
+      return deleteGoal(input, owner)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] })
+      queryClient.invalidateQueries({ queryKey: ['coaching-analysis', owner] })
       toast({ description: t('toastDeleted') })
     },
   })
@@ -111,6 +144,7 @@ export default function GoalsPage() {
           )}
         </div>
 
+        <PendingGoals owner={owner} />
         {/* 新增目標表單 */}
         {showForm && (
           <div className="mb-6 rounded-lg border border-gray-200 bg-gray-50 p-4">

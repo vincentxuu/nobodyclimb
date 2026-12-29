@@ -39,6 +39,7 @@ function locationToCreateData(loc: ClimbingLocation) {
     notes: loc.notes || undefined,
     photos: loc.photos || undefined,
     is_public: loc.is_public,
+    visibility_confirmed: loc.is_public === true,
   }
 }
 
@@ -141,6 +142,7 @@ export default function ClimbingFootprintsSection({
               notes: data.notes,
               photos: data.photos,
               is_public: data.is_public,
+              visibility_confirmed: data.is_public === true && !recordMap.get(id)?.is_public,
             })
           ),
         ])

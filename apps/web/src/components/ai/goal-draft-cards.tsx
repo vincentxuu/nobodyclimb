@@ -1,13 +1,21 @@
 'use client'
 
 import type { GoalDraft, GoalDraftCard } from '@nobodyclimb/schemas'
-import { goalDraftSchema } from '@nobodyclimb/schemas'
+import { goalDraftSchema, reviewGoalGradeEdit } from '@nobodyclimb/schemas'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Loader2, Plus, RefreshCcw, TrendingUp, Trophy, XCircle } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { confirmGoalDraft, discardGoalDraft, getApiErrorStatus, undoGoalDraft } from '@/lib/api/ai'
+import {
+  checkGoalDraftOutcome,
+  confirmGoalDraft,
+  discardGoalDraft,
+  getApiErrorStatus,
+  undoGoalDraft,
+} from '@/lib/api/ai'
+import { ownsChat, useChatOwner } from '@/lib/chat/owner'
 import { cn } from '@/lib/utils'
+import { PreviewDiffCard } from './preview-diff-card'
 
 // 目標變更草稿卡：
 // 1. 依 action 顯示標題與目標；建立 / 更新進度的欄位可編輯後再確認
@@ -66,7 +74,7 @@ export function GoalDraftCards({ drafts, className }: GoalDraftCardsProps) {
   return (
     <div className={cn('not-prose space-y-2', className)}>
       {drafts.map((draft) => (
-        <GoalDraftCardItem key={draft.id} card={draft} />
+        <DraftCard key={draft.id} card={draft} />
       ))}
     </div>
   )
@@ -81,10 +89,11 @@ interface DraftState {
   undoToken?: string
 }
 
-function createCardStore(payload: GoalDraft) {
+function createCardStore(payload: GoalDraft, owner: string | undefined) {
   let state: DraftState = { status: 'idle', pending: null, error: null, payload }
   const listeners = new Set<() => void>()
   return {
+    owner,
     read: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener)
@@ -101,19 +110,20 @@ function createCardStore(payload: GoalDraft) {
 
 const cardStores = new WeakMap<GoalDraftCard, ReturnType<typeof createCardStore>>()
 
-function getCardStore(card: GoalDraftCard) {
+function getCardStore(card: GoalDraftCard, owner: string | undefined) {
   const current = cardStores.get(card)
   if (current) return current
-  const store = createCardStore(card.payload)
+  const store = createCardStore(card.payload, owner)
   cardStores.set(card, store)
   return store
 }
 
-function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
+export function DraftCard({ card }: { card: GoalDraftCard }) {
   const t = useTranslations('Chat')
   const locale = useLocale()
   const queryClient = useQueryClient()
-  const store = getCardStore(card)
+  const owner = useChatOwner()
+  const store = getCardStore(card, owner)
   const { status, pending, error, payload, undoToken } = useSyncExternalStore(
     store.subscribe,
     store.read,
@@ -133,25 +143,41 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
   }, [card.expires_at, expired])
 
   const busy = pending !== null
-  const canEdit = status === 'idle' && !expired && !busy
+  const isDraft = status === 'idle' && !expired
+  const canEdit = isDraft && !busy
+  const review =
+    canEdit && payload.action === 'create' ? reviewGoalGradeEdit(card.payload, payload) : null
 
   const runAction = useCallback(
     async (action: Exclude<PendingAction, null>, run: () => Promise<void>) => {
-      if (store.read().pending) return
+      if (!ownsChat(store.owner) || store.read().pending) return
       store.update({ pending: action, error: null })
       try {
-        await run()
+        try {
+          await run()
+        } catch (error) {
+          if (!store.owner || !ownsChat(store.owner) || action === 'confirm') throw error
+          const completed = await checkGoalDraftOutcome(store.owner, card.id, action, error)
+          if (!ownsChat(store.owner)) return
+          if (!completed) throw error
+          store.update({ status: action === 'undo' ? 'undone' : 'discarded', undoToken: undefined })
+        }
+        if (!ownsChat(store.owner)) return
+        void queryClient.invalidateQueries({ queryKey: ['goals'] })
         if (action !== 'discard') {
-          void queryClient.invalidateQueries({ queryKey: ['goals'] })
           void queryClient.invalidateQueries({ queryKey: ['coaching-analysis'] })
         }
       } catch (err) {
-        store.update(toErrorPatch(action, getApiErrorStatus(err), t))
+        if (!ownsChat(store.owner)) return
+        const patch = toErrorPatch(action, getApiErrorStatus(err), t)
+        store.update(patch)
+        if (patch.status === 'closed' || patch.status === 'expired')
+          void queryClient.invalidateQueries({ queryKey: ['goals'] })
       } finally {
         store.update({ pending: null })
       }
     },
-    [store, queryClient, t]
+    [store, queryClient, t, card.id]
   )
 
   const handleConfirm = useCallback(() => {
@@ -174,6 +200,7 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
         approval_token: card.approval_token,
         payload: cleaned,
       })
+      if (!ownsChat(store.owner)) return
       store.update({ status: 'confirmed', undoToken: confirmation.undo_token })
     })
   }, [canEdit, card.id, card.approval_token, payload, runAction, t, store, setPayload])
@@ -182,6 +209,7 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
     if (!canEdit) return
     void runAction('discard', async () => {
       await discardGoalDraft(card.id, card.approval_token)
+      if (!ownsChat(store.owner)) return
       store.update({ status: 'discarded' })
     })
   }, [canEdit, card.id, card.approval_token, runAction, store])
@@ -192,14 +220,23 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
     if (!token) return
     void runAction('undo', async () => {
       await undoGoalDraft(card.id, token)
+      if (!ownsChat(store.owner)) return
       store.update({ status: 'undone', undoToken: undefined })
     })
   }, [busy, card.id, runAction, status, store])
 
+  if (!owner || store.owner !== owner) return null
   const actionLabel = t(`drafts.action.${card.payload.action}`)
 
   return (
-    <div className="rounded-xl border border-border bg-card text-foreground shadow-sm">
+    <div
+      role="group"
+      aria-label={actionLabel}
+      className={cn(
+        'rounded-xl border bg-card text-foreground shadow-sm',
+        isDraft ? 'border-dashed border-muted-foreground' : 'border-solid border-border'
+      )}
+    >
       {/* 標題列：動作 + 目標名稱 + 過期時間 */}
       <div className="flex min-w-0 items-start gap-2 border-b border-border px-3 py-2.5">
         <span
@@ -222,13 +259,22 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
             <p className="truncate text-xs text-muted-foreground">{card.goal_title}</p>
           )}
         </div>
-        {status === 'idle' && !expired && (
-          <ExpiryHint expiresAt={card.expires_at} locale={locale} />
-        )}
+        {isDraft && <ExpiryHint expiresAt={card.expires_at} locale={locale} />}
       </div>
 
       {/* 內容：可編輯欄位或摘要（payload 為本地可編輯副本，確認後唯讀顯示使用者送出的版本） */}
       <div className="space-y-2.5 px-3 py-2.5">
+        {isDraft && (
+          <div className="space-y-1 text-xs leading-5">
+            <p className="font-medium">
+              <span aria-hidden="true">✦ </span>
+              {t('drafts.pendingNotice')}
+            </p>
+            <p className="text-muted-foreground">
+              {t(card.payload.action === 'create' ? 'drafts.createBasis' : 'drafts.changeBasis')}
+            </p>
+          </div>
+        )}
         {card.payload.action === 'create' && payload.action === 'create' && (
           <>
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -266,6 +312,11 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
               onChange={canEdit ? (v) => setPayload({ ...payload, target: v }) : undefined}
               disabled={!canEdit}
             />
+            {review?.title && (
+              <p role="status" className="text-xs text-foreground">
+                {t('drafts.reviewGradeTitle')}
+              </p>
+            )}
             {(canEdit || payload.notes) && (
               <DraftField
                 label={t('drafts.fields.notes')}
@@ -276,6 +327,11 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
                 disabled={!canEdit}
                 multiline
               />
+            )}
+            {review?.notes && (
+              <p role="status" className="text-xs text-foreground">
+                {t('drafts.reviewGradeNotes')}
+              </p>
             )}
             {canEdit && (
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -293,23 +349,34 @@ function GoalDraftCardItem({ card }: { card: GoalDraftCard }) {
           </>
         )}
 
-        {card.payload.action === 'progress' && payload.action === 'progress' && (
-          <DraftField
-            label={t('drafts.fields.currentValue')}
-            value={payload.current_value}
-            onChange={canEdit ? (v) => setPayload({ ...payload, current_value: v }) : undefined}
-            disabled={!canEdit}
+        {card.preview && isDraft && (
+          <PreviewDiffCard
+            preview={card.preview}
+            proposedValue={payload.action === 'progress' ? payload.current_value.trim() : undefined}
           />
         )}
 
-        {card.payload.action === 'achieve' && (
+        {card.payload.action === 'progress' &&
+          payload.action === 'progress' &&
+          (isDraft || (status === 'confirmed' && undoToken)) && (
+            <DraftField
+              label={
+                isDraft && card.preview ? t('drafts.preview.edit') : t('drafts.fields.currentValue')
+              }
+              value={isDraft ? payload.current_value : payload.current_value.trim()}
+              onChange={canEdit ? (v) => setPayload({ ...payload, current_value: v }) : undefined}
+              disabled={!canEdit}
+            />
+          )}
+
+        {card.payload.action === 'achieve' && isDraft && (
           <p className="text-xs text-muted-foreground">{t('drafts.achieveHint')}</p>
         )}
       </div>
 
       {/* 操作列 */}
       <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
-        {status === 'idle' && !expired && (
+        {isDraft && (
           <>
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render } from '@testing-library/react-native'
 import { AscentForm } from '../AscentForm'
 
 const mockAscent = {
@@ -96,4 +96,87 @@ describe('AscentForm', () => {
     )
     expect(getByText('儲存')).toBeTruthy()
   })
+})
+
+it.each([true, false])('編輯時只送變更的媒體，移除最後一張 %s', (remove) => {
+  const onSubmit = jest.fn()
+  const view = render(
+    <AscentForm
+      visible
+      ascent={{
+        ...mockAscent,
+        photos: ['https://example.org/a.jpg'],
+        instagram_url: 'https://example.org/i',
+      }}
+      onSubmit={onSubmit}
+      onClose={jest.fn()}
+      loading={false}
+    />
+  )
+  if (remove) fireEvent.press(view.getByLabelText('移除第 1 張照片'))
+  fireEvent.changeText(view.getByDisplayValue('備註'), '新備註')
+  fireEvent.press(view.getByText('儲存'))
+  const sent = JSON.parse(JSON.stringify(onSubmit.mock.calls[0][0]))
+  if (remove) expect(sent.photos).toEqual([])
+  else expect(sent).not.toHaveProperty('photos')
+  expect(sent).not.toHaveProperty('instagram_url')
+  expect(sent).not.toHaveProperty('youtube_url')
+})
+
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  ...jest.requireActual('@/__mocks__/react-native-reanimated'),
+  FadeIn: { duration: () => ({ delay: () => undefined }) },
+  FadeOut: { duration: () => undefined },
+  Layout: { springify: () => undefined },
+}))
+
+jest.mock('expo-image-picker', () => ({
+  MediaTypeOptions: { Images: 'images' },
+  launchImageLibraryAsync: async () => ({
+    canceled: false,
+    assets: [{ uri: 'file:///photo.jpg' }],
+  }),
+}))
+const mockUpload = jest.fn()
+jest.mock('@/lib/hooks/useAscentPhoto', () => ({
+  useAscentPhotoUpload: () => ({ upload: mockUpload, uploading: false }),
+}))
+it('上傳中移除舊照片，完成後只送新照片及清空的影片連結', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  mockUpload.mockImplementationOnce(async () => {
+    await gate
+    return 'https://example.org/new'
+  })
+  const onSubmit = jest.fn()
+  const view = render(
+    <AscentForm
+      visible
+      ascent={{
+        ...mockAscent,
+        photos: ['https://example.org/old'],
+        instagram_url: 'https://example.org/i',
+      }}
+      onSubmit={onSubmit}
+      onClose={jest.fn()}
+      loading={false}
+    />
+  )
+  fireEvent.changeText(view.getByDisplayValue('https://example.org/i'), '')
+  await act(async () => {
+    fireEvent.press(view.getByText('從圖庫選擇'))
+  })
+  expect(mockUpload).toHaveBeenCalledTimes(1)
+  fireEvent.press(view.getByLabelText('移除第 1 張照片'))
+  await act(async () => {
+    finish()
+    await gate
+  })
+  fireEvent.press(view.getByText('儲存'))
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ photos: ['https://example.org/new'], instagram_url: null })
+  )
 })

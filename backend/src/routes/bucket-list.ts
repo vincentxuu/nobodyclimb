@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
+import { z } from 'zod'
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
+import { VISIBLE_BIOGRAPHY_SQL } from '../repositories/biography-content-repository'
 import { Env } from '../types'
 import { generateId } from '../utils/id'
 import { createLikeNotificationWithAggregation, createNotification } from './notifications'
@@ -8,6 +10,28 @@ import { createLikeNotificationWithAggregation, createNotification } from './not
 export const bucketListRoutes = new Hono<{ Bindings: Env }>()
 
 // ═══════════════════════════════════════════════════════════
+// 清單及互動連同人物誌一起判斷權限，不能沿用先前公開時的結果。
+bucketListRoutes.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  await next()
+})
+
+const activeOwner = 'EXISTS (SELECT 1 FROM users u WHERE u.id=b.user_id AND u.is_active=1)'
+const writePrivacy = z.object({
+  expected_user_id: z.string().min(1).optional(),
+  is_public: z.boolean().optional(),
+  visibility_confirmed: z.boolean().optional(),
+})
+const changedAccount = {
+  success: false,
+  error: 'Account Changed',
+  message: '登入帳號已變更，請重新載入',
+}
+const readableItem = `${activeOwner} AND (b.user_id=? OR (bli.is_public=1 AND ${VISIBLE_BIOGRAPHY_SQL}))`
+const publicItem = `bli.is_public=1 AND b.visibility='public' AND ${activeOwner}`
+const source = 'FROM bucket_list_items bli JOIN biographies b ON b.id=bli.biography_id'
+const missingItem = { success: false, error: 'Not Found', message: 'Bucket list item not found' }
+
 // 探索功能 (MUST be defined before /:biographyId to avoid route conflicts)
 // ═══════════════════════════════════════════════════════════
 
@@ -29,7 +53,7 @@ bucketListRoutes.get(
       `SELECT bli.*, b.name as author_name, b.avatar_url as author_avatar, b.slug as author_slug
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.is_public = 1 AND b.visibility = 'public'
+     WHERE ${publicItem}
      ORDER BY (bli.likes_count + bli.inspired_count * 2) DESC, bli.created_at DESC
      LIMIT ?`
     )
@@ -61,7 +85,7 @@ bucketListRoutes.get(
       `SELECT bli.*, b.name as author_name, b.avatar_url as author_avatar, b.slug as author_slug
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.status = 'completed' AND bli.is_public = 1 AND b.visibility = 'public'
+     WHERE bli.status = 'completed' AND ${publicItem}
      ORDER BY bli.completed_at DESC
      LIMIT ?`
     )
@@ -94,7 +118,7 @@ bucketListRoutes.get(
       `SELECT bli.*, b.name as author_name, b.avatar_url as author_avatar, b.slug as author_slug
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.category = ? AND bli.is_public = 1 AND b.visibility = 'public'
+     WHERE bli.category = ? AND ${publicItem}
      ORDER BY bli.likes_count DESC, bli.created_at DESC
      LIMIT ?`
     )
@@ -126,7 +150,7 @@ bucketListRoutes.get(
       COUNT(*) as count
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.is_public = 1 AND b.visibility = 'public'
+     WHERE ${publicItem}
      GROUP BY bli.category`
     ).all()
 
@@ -156,7 +180,7 @@ bucketListRoutes.get(
       `SELECT bli.*, b.name as author_name, b.avatar_url as author_avatar, b.slug as author_slug
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.target_location LIKE ? AND bli.is_public = 1 AND b.visibility = 'public'
+     WHERE bli.target_location LIKE ? AND ${publicItem}
      ORDER BY bli.likes_count DESC, bli.created_at DESC
      LIMIT ?`
     )
@@ -196,8 +220,7 @@ bucketListRoutes.get(
     JOIN biographies b ON bli.biography_id = b.id
     WHERE bli.target_location IS NOT NULL
       AND bli.target_location != ''
-      AND bli.is_public = 1
-      AND b.visibility = 'public'
+      AND ${publicItem}
   `
 
     const params: (string | number)[] = []
@@ -245,7 +268,7 @@ bucketListRoutes.get(
       `SELECT bli.*, b.name as author_name, b.avatar_url as author_avatar, b.slug as author_slug
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.target_location = ? AND bli.is_public = 1 AND b.visibility = 'public'
+     WHERE bli.target_location = ? AND ${publicItem}
      ORDER BY bli.status = 'completed' DESC, bli.likes_count DESC, bli.created_at DESC
      LIMIT ?`
     )
@@ -260,7 +283,7 @@ bucketListRoutes.get(
       SUM(CASE WHEN bli.status = 'completed' THEN 1 ELSE 0 END) as completed_count
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.target_location = ? AND bli.is_public = 1 AND b.visibility = 'public'`
+     WHERE bli.target_location = ? AND ${publicItem}`
     )
       .bind(location)
       .first<{ total_items: number; total_users: number; completed_count: number }>()
@@ -272,8 +295,7 @@ bucketListRoutes.get(
      JOIN biographies b ON bli.biography_id = b.id
      WHERE bli.target_location = ?
        AND bli.status = 'completed'
-       AND bli.is_public = 1
-       AND b.visibility = 'public'
+       AND ${publicItem}
      ORDER BY bli.completed_at DESC
      LIMIT 10`
     )
@@ -322,7 +344,7 @@ bucketListRoutes.get(
       cl.country,
       COUNT(DISTINCT cl.biography_id) as visitor_count
     FROM climbing_locations cl
-    JOIN biographies b ON b.id = cl.biography_id AND b.visibility = 'public'
+    JOIN biographies b ON b.id = cl.biography_id AND b.visibility = 'public' AND ${activeOwner}
     WHERE cl.is_public = 1 ${countryFilter}
     GROUP BY cl.location, cl.country
     ORDER BY visitor_count DESC
@@ -351,7 +373,7 @@ bucketListRoutes.get(
       b.avatar_url,
       b.slug
     FROM climbing_locations cl
-    JOIN biographies b ON b.id = cl.biography_id AND b.visibility = 'public'
+    JOIN biographies b ON b.id = cl.biography_id AND b.visibility = 'public' AND ${activeOwner}
     WHERE cl.is_public = 1 AND cl.location IN (${placeholders})
     ORDER BY cl.location, b.name`
     )
@@ -447,30 +469,12 @@ bucketListRoutes.get(
            ) THEN 1
            ELSE 0
          END as is_liked
-       FROM bucket_list_items bli
-       WHERE bli.id = ?`
+       ${source}
+       WHERE bli.id = ? AND ${readableItem}`
     )
-      .bind(userId ?? null, userId ?? null, id)
-      .first<{ biography_id: string; is_public: number }>()
-
-    if (!item) {
-      return c.json({ success: false, error: 'Not found' }, 404)
-    }
-
-    // 非公開項目只有擁有者可存取
-    if (!item.is_public) {
-      if (!userId) {
-        return c.json({ success: false, error: 'Not found' }, 404)
-      }
-      const biography = await c.env.DB.prepare(
-        'SELECT id FROM biographies WHERE id = ? AND user_id = ?'
-      )
-        .bind(item.biography_id, userId)
-        .first()
-      if (!biography) {
-        return c.json({ success: false, error: 'Not found' }, 404)
-      }
-    }
+      .bind(userId ?? null, userId ?? null, id, userId ?? null, userId ?? null, userId ?? null)
+      .first()
+    if (!item) return c.json(missingItem, 404)
 
     return c.json({ success: true, data: item })
   }
@@ -482,9 +486,10 @@ bucketListRoutes.get(
   describeRoute({
     tags: ['BucketList'],
     summary: '取得指定人物誌的人生清單',
-    description: '取得指定人物誌的公開人生清單項目，支援狀態和分類篩選',
+    description: '預設僅顯示公開項目，本人管理時傳入 expected_user_id 取得完整清單',
     responses: {
       200: { description: '成功取得人生清單項目' },
+      403: { description: '帳號不符' },
     },
   }),
   optionalAuthMiddleware,
@@ -494,8 +499,15 @@ bucketListRoutes.get(
     const status = c.req.query('status') // active, completed, archived
     const category = c.req.query('category')
 
-    let whereClause = 'biography_id = ? AND is_public = 1'
-    const params: (string | number)[] = [biographyId]
+    const expected = c.req.query('expected_user_id')
+    if (expected !== undefined && (!userId || expected !== userId))
+      return c.json(changedAccount, 403)
+    // 公開頁不傳帳號，即使本人登入也不混入私密項目。
+    let whereClause = `bli.biography_id=? AND ${activeOwner} AND ${expected !== undefined ? 'b.user_id=?' : `bli.is_public=1 AND ${VISIBLE_BIOGRAPHY_SQL}`}`
+    const params: (string | number | null)[] =
+      expected !== undefined
+        ? [biographyId, expected]
+        : [biographyId, userId ?? null, userId ?? null]
 
     if (status) {
       whereClause += ' AND status = ?'
@@ -518,9 +530,9 @@ bucketListRoutes.get(
          ) THEN 1
          ELSE 0
        END as is_liked
-     FROM bucket_list_items bli
+     ${source}
      WHERE ${whereClause}
-     ORDER BY sort_order ASC, created_at DESC`
+     ORDER BY bli.sort_order ASC, bli.created_at DESC`
     )
       .bind(userId ?? null, userId ?? null, ...params)
       .all()
@@ -542,6 +554,7 @@ bucketListRoutes.post(
     responses: {
       201: { description: '成功建立人生清單項目' },
       400: { description: '缺少必要欄位' },
+      403: { description: '確認公開時帳號不符或缺少本人識別碼' },
       401: { description: '未登入' },
       404: { description: '找不到人物誌' },
     },
@@ -549,7 +562,17 @@ bucketListRoutes.post(
   authMiddleware,
   async (c) => {
     const userId = c.get('userId')
-    const body = await c.req.json()
+    const body = await c.req.json().catch(() => null)
+    const privacy = writePrivacy.safeParse(body)
+    if (!privacy.success)
+      return c.json({ success: false, error: 'Invalid Request', message: '請確認公開設定' }, 400)
+    const {
+      expected_user_id: expected,
+      visibility_confirmed: confirmed,
+      is_public: isPublic,
+    } = privacy.data
+    if ((expected !== undefined || confirmed) && expected !== userId)
+      return c.json(changedAccount, 403)
 
     // Get user's biography
     const biography = await c.env.DB.prepare('SELECT id FROM biographies WHERE user_id = ?')
@@ -580,13 +603,13 @@ bucketListRoutes.post(
 
     const id = generateId()
 
-    await c.env.DB.prepare(
+    const item = await c.env.DB.prepare(
       `INSERT INTO bucket_list_items (
       id, biography_id, title, category, description,
       target_grade, target_location, target_date,
       status, enable_progress, progress_mode, progress, milestones,
       is_public, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM biographies b WHERE b.id=? AND b.user_id=? AND ${activeOwner}) RETURNING *`
     )
       .bind(
         id,
@@ -602,14 +625,13 @@ bucketListRoutes.post(
         body.progress_mode || null,
         body.progress || 0,
         body.milestones ? JSON.stringify(body.milestones) : null,
-        body.is_public !== false ? 1 : 0,
-        body.sort_order || 0
+        isPublic && confirmed ? 1 : 0,
+        body.sort_order || 0,
+        biography.id,
+        userId
       )
-      .run()
-
-    const item = await c.env.DB.prepare('SELECT * FROM bucket_list_items WHERE id = ?')
-      .bind(id)
       .first()
+    if (!item) return c.json(missingItem, 404)
 
     return c.json(
       {
@@ -630,6 +652,7 @@ bucketListRoutes.put(
     description: '更新指定的人生清單項目，僅限擁有者操作',
     responses: {
       200: { description: '成功更新人生清單項目' },
+      403: { description: '確認公開時帳號不符或缺少本人識別碼' },
       401: { description: '未登入' },
       404: { description: '找不到項目或無權限' },
     },
@@ -638,28 +661,19 @@ bucketListRoutes.put(
   async (c) => {
     const userId = c.get('userId')
     const id = c.req.param('id')
-    const body = await c.req.json()
+    const body = await c.req.json().catch(() => null)
+    const privacy = writePrivacy.safeParse(body)
+    if (!privacy.success)
+      return c.json({ success: false, error: 'Invalid Request', message: '請確認公開設定' }, 400)
+    const {
+      expected_user_id: expected,
+      visibility_confirmed: confirmed,
+      is_public: isPublic,
+    } = privacy.data
+    if ((expected !== undefined || confirmed) && expected !== userId)
+      return c.json(changedAccount, 403)
 
-    // Verify ownership
-    const item = await c.env.DB.prepare(
-      `SELECT bli.id FROM bucket_list_items bli
-     JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.id = ? AND b.user_id = ?`
-    )
-      .bind(id, userId)
-      .first<{ id: string }>()
-
-    if (!item) {
-      return c.json(
-        {
-          success: false,
-          error: 'Not Found',
-          message: 'Bucket list item not found or not authorized',
-        },
-        404
-      )
-    }
-
+    const ownerSql = `id=? AND EXISTS (SELECT 1 FROM biographies b WHERE b.id=bucket_list_items.biography_id AND b.user_id=? AND ${activeOwner})`
     const updates: string[] = []
     const values: (string | number | null)[] = []
 
@@ -679,6 +693,8 @@ bucketListRoutes.put(
     ]
 
     for (const field of fields) {
+      // 舊版表單會自動傳 true，只有本人明確切換才能從私密轉為公開。
+      if (field === 'is_public' && isPublic && !confirmed) continue
       if (body[field] !== undefined) {
         if (field === 'enable_progress' || field === 'is_public') {
           updates.push(`${field} = ?`)
@@ -696,18 +712,16 @@ bucketListRoutes.put(
       values.push(body.milestones ? JSON.stringify(body.milestones) : null)
     }
 
-    if (updates.length > 0) {
-      updates.push("updated_at = datetime('now')")
-      values.push(id)
-
-      await c.env.DB.prepare(`UPDATE bucket_list_items SET ${updates.join(', ')} WHERE id = ?`)
-        .bind(...values)
-        .run()
-    }
-
-    const updated = await c.env.DB.prepare('SELECT * FROM bucket_list_items WHERE id = ?')
-      .bind(id)
-      .first()
+    const updated = updates.length
+      ? await c.env.DB.prepare(
+          `UPDATE bucket_list_items SET ${updates.join(', ')},updated_at=datetime('now') WHERE ${ownerSql} RETURNING *`
+        )
+          .bind(...values, id, userId)
+          .first()
+      : await c.env.DB.prepare(`SELECT * FROM bucket_list_items WHERE ${ownerSql}`)
+          .bind(id, userId)
+          .first()
+    if (!updated) return c.json(missingItem, 404)
 
     return c.json({
       success: true,
@@ -1032,7 +1046,7 @@ bucketListRoutes.post(
       `SELECT bli.id, bli.title, bli.biography_id, b.user_id as owner_id
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.id = ? AND bli.is_public = 1`
+     WHERE bli.id = ? AND ${publicItem}`
     )
       .bind(id)
       .first<{ id: string; title: string; biography_id: string; owner_id: string }>()
@@ -1068,11 +1082,13 @@ bucketListRoutes.post(
 
     const likeId = generateId()
 
-    await c.env.DB.prepare(
-      'INSERT INTO bucket_list_likes (id, bucket_list_item_id, user_id) VALUES (?, ?, ?)'
+    const inserted = await c.env.DB.prepare(
+      `INSERT INTO bucket_list_likes (id, bucket_list_item_id, user_id)
+      SELECT ?,bli.id,? ${source} WHERE bli.id=? AND ${publicItem} RETURNING id`
     )
-      .bind(likeId, id, userId)
-      .run()
+      .bind(likeId, userId, id)
+      .first()
+    if (!inserted) return c.json(missingItem, 404)
 
     // Update likes count
     await c.env.DB.prepare(
@@ -1173,17 +1189,20 @@ bucketListRoutes.get(
       200: { description: '成功取得留言列表' },
     },
   }),
+  optionalAuthMiddleware,
   async (c) => {
     const id = c.req.param('id')
+    const viewer = c.get('userId') ?? null
 
     const comments = await c.env.DB.prepare(
       `SELECT blc.*, u.username, u.display_name, u.avatar_url
      FROM bucket_list_comments blc
      JOIN users u ON blc.user_id = u.id
      WHERE blc.bucket_list_item_id = ?
+       AND EXISTS (SELECT 1 ${source} WHERE bli.id=? AND ${readableItem})
      ORDER BY blc.created_at DESC`
     )
-      .bind(id)
+      .bind(id, id, viewer, viewer, viewer)
       .all()
 
     return c.json({
@@ -1229,7 +1248,7 @@ bucketListRoutes.post(
       `SELECT bli.id, bli.title, bli.biography_id, b.user_id as owner_id
      FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.id = ? AND bli.is_public = 1`
+     WHERE bli.id = ? AND ${publicItem}`
     )
       .bind(id)
       .first<{ id: string; title: string; biography_id: string; owner_id: string }>()
@@ -1247,11 +1266,13 @@ bucketListRoutes.post(
 
     const commentId = generateId()
 
-    await c.env.DB.prepare(
-      'INSERT INTO bucket_list_comments (id, bucket_list_item_id, user_id, content) VALUES (?, ?, ?, ?)'
+    const inserted = await c.env.DB.prepare(
+      `INSERT INTO bucket_list_comments (id, bucket_list_item_id, user_id, content)
+      SELECT ?,bli.id,?,? ${source} WHERE bli.id=? AND ${publicItem} RETURNING id`
     )
-      .bind(commentId, id, userId, body.content.trim())
-      .run()
+      .bind(commentId, userId, body.content.trim(), id)
+      .first()
+    if (!inserted) return c.json(missingItem, 404)
 
     // Update comments count
     await c.env.DB.prepare(
@@ -1389,21 +1410,12 @@ bucketListRoutes.post(
 
     // Get source item with owner info
     const sourceItem = await c.env.DB.prepare(
-      `SELECT bli.*, b.id as source_biography_id, b.user_id as owner_id FROM bucket_list_items bli
+      `SELECT bli.title, b.user_id as owner_id FROM bucket_list_items bli
      JOIN biographies b ON bli.biography_id = b.id
-     WHERE bli.id = ? AND bli.is_public = 1`
+     WHERE bli.id = ? AND ${publicItem}`
     )
       .bind(id)
-      .first<{
-        id: string
-        title: string
-        category: string
-        description: string
-        target_grade: string
-        target_location: string
-        source_biography_id: string
-        owner_id: string
-      }>()
+      .first<{ title: string; owner_id: string | null }>()
 
     if (!sourceItem) {
       return c.json(
@@ -1434,46 +1446,41 @@ bucketListRoutes.post(
       )
     }
 
-    // Create reference record
+    // 在同一交易依當下權限建立引用與副本。插入失敗時不遞增統計、不發通知。
     const refId = generateId()
-    await c.env.DB.prepare(
-      'INSERT INTO bucket_list_references (id, source_item_id, target_biography_id) VALUES (?, ?, ?)'
-    )
-      .bind(refId, id, biography.id)
-      .run()
-
-    // Create new bucket list item for the user
     const newItemId = generateId()
-    await c.env.DB.prepare(
-      `INSERT INTO bucket_list_items (
-      id, biography_id, title, category, description,
-      target_grade, target_location, status, is_public
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', 1)`
-    )
-      .bind(
-        newItemId,
+    const [reference] = await c.env.DB.batch([
+      c.env.DB.prepare(`INSERT INTO bucket_list_references (id, source_item_id, target_biography_id)
+         SELECT ?,bli.id,? ${source} WHERE bli.id=? AND ${publicItem}
+           AND EXISTS (SELECT 1 FROM biographies t JOIN users u ON u.id=t.user_id
+             WHERE t.id=? AND u.id=? AND u.is_active=1) RETURNING id`).bind(
+        refId,
         biography.id,
-        sourceItem.title,
-        sourceItem.category,
-        sourceItem.description,
-        sourceItem.target_grade,
-        sourceItem.target_location
-      )
-      .run()
-
-    // Update inspired count on source item
-    await c.env.DB.prepare(
-      'UPDATE bucket_list_items SET inspired_count = inspired_count + 1 WHERE id = ?'
-    )
-      .bind(id)
-      .run()
+        id,
+        biography.id,
+        userId
+      ),
+      c.env.DB.prepare(`INSERT INTO bucket_list_items (
+        id, biography_id, title, category, description, target_grade, target_location, status, is_public)
+        SELECT ?,r.target_biography_id, bli.title,bli.category,bli.description,bli.target_grade,bli.target_location,'active',
+          EXISTS(SELECT 1 FROM climber_privacy_settings p JOIN biographies t ON t.user_id=p.user_id WHERE p.age_band='adult' AND t.visibility='public' AND t.id=r.target_biography_id)
+        FROM bucket_list_items bli JOIN bucket_list_references r ON r.source_item_id=bli.id
+        WHERE r.id=?`).bind(newItemId, refId),
+      c.env.DB.prepare('UPDATE bucket_list_references SET copy_item_id=? WHERE id=?').bind(
+        newItemId,
+        refId
+      ),
+      c.env.DB.prepare(`UPDATE bucket_list_items SET inspired_count = inspired_count + 1
+        WHERE id = ? AND EXISTS(SELECT 1 FROM bucket_list_references WHERE id=?)`).bind(id, refId),
+    ])
+    if (!reference.results.length) return c.json(missingItem, 404)
 
     const newItem = await c.env.DB.prepare('SELECT * FROM bucket_list_items WHERE id = ?')
       .bind(newItemId)
-      .first()
+      .first<{ is_public: number }>()
 
     // Create notification for owner (if not referencing own item)
-    if (sourceItem.owner_id && sourceItem.owner_id !== userId) {
+    if (newItem?.is_public === 1 && sourceItem.owner_id && sourceItem.owner_id !== userId) {
       const referencer = await c.env.DB.prepare(
         'SELECT display_name, username FROM users WHERE id = ?'
       )
@@ -1587,17 +1594,20 @@ bucketListRoutes.get(
       200: { description: '成功取得引用者列表' },
     },
   }),
+  optionalAuthMiddleware,
   async (c) => {
     const id = c.req.param('id')
+    const viewer = c.get('userId') ?? null
 
     const references = await c.env.DB.prepare(
-      `SELECT blr.*, b.name as referencer_name, b.avatar_url as referencer_avatar, b.slug as referencer_slug
-     FROM bucket_list_references blr
-     JOIN biographies b ON blr.target_biography_id = b.id
-     WHERE blr.source_item_id = ? AND b.visibility = 'public'
+      `SELECT blr.id, blr.source_item_id, blr.target_biography_id, blr.created_at,
+            blr.referencer_name, blr.referencer_avatar, blr.referencer_slug
+     FROM public_bucket_references blr
+     WHERE blr.source_item_id = ?
+       AND EXISTS (SELECT 1 ${source} WHERE bli.id=? AND ${readableItem})
      ORDER BY blr.created_at DESC`
     )
-      .bind(id)
+      .bind(id, id, viewer, viewer, viewer)
       .all()
 
     return c.json({

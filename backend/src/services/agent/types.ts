@@ -98,14 +98,29 @@ export interface ToolResult {
   metadata?: Record<string, unknown>
 }
 
+export type GoalBatchItem =
+  | {
+      operation_id: string
+      action: 'create'
+      title: string
+      target: string
+      goal_type: string
+      target_date: string | null
+      notes: string | null
+    }
+  | { operation_id: string; action: 'progress' | 'achieve'; goal_id: string }
+
 export interface ToolContext {
+  /** 只傳遞時間精度，不把原始對話交給工具。 */
+  goalYearOnly?: boolean
   /** 只送往當前使用者的獨立 SSE 事件，不進入模型或追蹤紀錄。 */
   onDraft?: (draft: import('@nobodyclimb/schemas').GoalDraftCard) => Promise<void>
-  /**
-   * 這次請求的草稿操作識別：client_request_id＋操作鍵（action 與目標，create 用標題），
-   * 同鍵第幾次出現。重送時即使模型改變呼叫順序，同一個變更仍得到相同 operation_id
-   */
-  draftOperations?: { prefix: string; seen: Record<string, number> }
+  /** 同一次送出的操作識別與本輪已使用的批次項目。 */
+  draftOperations?: {
+    prefix: string
+    seen: Record<string, number>
+    previousBatch?: Promise<GoalBatchItem[]>
+  }
   env: Env
   userId: string | null
   locale: string
@@ -130,6 +145,8 @@ export function isSmallModel(config: ModelConfig): boolean {
 }
 
 export interface Tool {
+  /** 包裝成工具的子助理會直接呼叫這些工具，缺少任一必要權限時不可註冊。 */
+  innerTools?: readonly string[]
   name: string
   tags: string[]
   alwaysLoad: boolean
@@ -137,6 +154,11 @@ export interface Tool {
   maxResultChars: number
   /** Cache TTL（秒），0 表示不快取 */
   cacheTTL: number
+  /**
+   * 快取範圍。預設 'user'：依使用者分開快取，避免把 A 的個人資料回給 B。
+   * 只有結果與登入者無關的公開資料工具才可設 'shared'（如路線搜尋、岩場、天氣）。
+   */
+  cacheScope?: 'user' | 'shared'
   parameters: Record<string, unknown>
   prompt(ctx: ToolContext): string
   execute(input: unknown, ctx: ToolContext): Promise<unknown>
@@ -218,6 +240,7 @@ export interface AgentOptions {
 }
 
 export interface ToolCallTrace {
+  outcome?: 'success' | 'error' | 'rejected'
   name: string
   durationMs: number
   resultCount?: number
@@ -235,7 +258,18 @@ export interface AgentTurnTrace {
   usedFallback: boolean
 }
 
+export interface SkillContextTrace {
+  estimated_tokens: number
+  entries: Array<{
+    index: number
+    mode: 'body' | 'summary' | 'omitted' | 'builtin'
+    reason?: 'missing' | 'unavailable' | 'body_limit' | 'section_limit'
+    omission?: 'summary_limit' | 'section_limit'
+  }>
+}
+
 export interface AgentResult {
+  routing?: import('./trace').RoutingTrace
   answer: string
   sources: Array<{
     /** 來源的真實 id，供下一輪追問找回文件 */
@@ -251,6 +285,7 @@ export interface AgentResult {
   toolCallCount: number
   perModelStats: ModelTokenUsage[]
   turnTraces?: AgentTurnTrace[]
+  skillContext?: SkillContextTrace
   costUSD?: number
   costTWD?: number
   /** post_loop gate 攔下回答時的紀錄（回答已被換成 fallback 訊息），供 admin log 追查原因 */
@@ -262,6 +297,4 @@ export interface AgentGuardTrace {
   reason: string
   /** 被攔下的原始回答長度（0 = 模型根本沒有正文，多半是 thinking 吃光預算） */
   original_answer_length: number
-  /** 原始回答前 300 字，判斷是外洩推理、重複還是空白 */
-  original_answer_preview: string
 }

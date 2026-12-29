@@ -15,10 +15,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  Flag,
   HelpCircle,
   Key,
   Lock,
   Mail,
+  ShieldCheck,
   UserCircle,
 } from 'lucide-react-native'
 import React, { useEffect, useState } from 'react'
@@ -36,6 +38,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NotificationPreferences, NotificationStats } from '@/components/profile'
+import { ClimberPrivacySettings } from '@/components/profile/ClimberPrivacySettings'
 import { ProtectedRoute } from '@/components/shared'
 import { Button, IconButton, Text } from '@/components/ui'
 import { userService } from '@/lib/userService'
@@ -391,12 +394,29 @@ export default function SettingsScreen() {
 
               <View style={styles.section}>
                 <Text variant="small" color="textMuted" style={styles.sectionTitle}>
+                  攀岩目標
+                </Text>
+                <SettingItem
+                  icon={<Flag size={20} color={SEMANTIC_COLORS.textMain} />}
+                  label="待確認的目標草稿"
+                  onPress={() => router.push('/profile/goal-drafts' as never)}
+                />
+              </View>
+
+              <View style={styles.section}>
+                <Text variant="small" color="textMuted" style={styles.sectionTitle}>
                   隱私
                 </Text>
+                {user?.id && <ClimberPrivacySettings key={user.id} userId={user.id} />}
                 <SettingItem
                   icon={<Eye size={20} color={SEMANTIC_COLORS.textMain} />}
                   label="人物誌隱私設定"
                   onPress={() => router.push('/profile/editor' as never)}
+                />
+                <SettingItem
+                  icon={<ShieldCheck size={20} color={SEMANTIC_COLORS.textMain} />}
+                  label="同意中心"
+                  onPress={() => router.push('/profile/consents')}
                 />
               </View>
             </>

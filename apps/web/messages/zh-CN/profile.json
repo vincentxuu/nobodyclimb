@@ -25,6 +25,53 @@
     "navBookmarks": "收藏",
     "navSettings": "设置",
     "navMyBiography": "我的人物志",
+    "consent": {
+      "title": "同意中心",
+      "settingsHint": "管理数据使用权限与分享链接",
+      "manageMemory": "查看或删除 AI 记忆",
+      "deleteConversation": "AI 记忆和对话需分开删除。打开AI 助理，从聊天记录选取一则，再点垃圾桶确认删除。",
+      "intro": "每一项都由你决定。同意后仍需另选分享对象与内容。撤回会停止相关分享，已保存的数据会保留。",
+      "grant": "同意",
+      "withdraw": "撤回同意",
+      "on": "已同意",
+      "off": "未同意",
+      "sharing": "正在分享",
+      "empty": "目前没有有效的分享链接。",
+      "recipient": "接收账号 {id}",
+      "expires": "到期时间 {date}",
+      "revoke": "停止分享",
+      "revokeLabel": "停止与 {id} 分享{resource}",
+      "loadError": "无法加载同意设置，请重试。",
+      "saveError": "无法确认变更结果，请先核对目前设置。",
+      "conflict": "其他设备已更新这项设置，请核对最新状态。",
+      "saving": "正在保存…",
+      "saved": "已更新设置。",
+      "health": {
+        "name": "健康数据",
+        "description": "允许保存伤况、疼痛回报与复健纪录。"
+      },
+      "pt": {
+        "name": "物理治疗师分享",
+        "description": "选择可分享的纪录类别。保存后仍需指定对象和内容，健康纪录另需同意使用健康数据。取消勾选并保存后，该类别的分享链接会立即失效。",
+        "save": "保存分享范围"
+      },
+      "location": {
+        "name": "位置回报",
+        "description": "允许向你指定的留守人回报进程位置。"
+      },
+      "reflection": {
+        "name": "攀岩心理纪录",
+        "description": "允许保存攀岩前后的自评与反思。"
+      },
+      "resource": {
+        "injury_summary": "就医摘要",
+        "pain_log": "疼痛回报",
+        "rehab_log": "复健纪录",
+        "ascent": "攀登纪录",
+        "trip": "进程",
+        "reflection": "反思"
+      }
+    },
     "settingsTitle": "账号设置",
     "tabProfile": "个人数据",
     "tabSecurity": "安全设置",
@@ -64,6 +111,24 @@
     "crag": "岩场",
     "allCrags": "全部岩场",
     "reset": "重设",
+    "climberPrivacy": {
+      "title": "攀登纪录隐私",
+      "description": "年龄段由你填写。未满 18 岁时，添加纪录预设为私密。变更设置不影响既有纪录。",
+      "age": "年龄段",
+      "unknown": "未填写",
+      "minor": "未满 18 岁",
+      "adult": "已满 18 岁",
+      "visibility": "添加纪录的可见范围",
+      "default": "使用系统预设 ({value})",
+      "private": "只有我",
+      "public": "公开",
+      "current": "目前已保存的可见范围为「{value}」。",
+      "save": "保存隐私设置",
+      "loadError": "无法加载隐私设置。",
+      "saveError": "保存失败，请确认目前设置。",
+      "conflict": "其他设备已变更设置，请核对最新内容。",
+      "saved": "隐私设置已更新。"
+    },
     "ascentsEmpty": "尚无攀爬纪录",
     "ascentsEmptyDesc": "前往路线页面记录你的攀爬吧！",
     "pagination": "第 {page} 页，共 {totalPages} 页",
@@ -263,13 +328,26 @@
     "toastMemoryDeleted": "记忆已删除",
     "toastQuotaExceeded": "今日 AI 配额已用完，明日重置",
     "toastRecommendationFailed": "推荐生成失败，请稍后再试",
-    "aiMemoryEmptyHint": "和 AI 助理聊天时，它会自动记住你的攀岩偏好和习惯。试试告诉它你喜欢的岩场或目标难度！",
+    "aiMemoryEmptyHint": "和 AI 助理聊天时，试试告诉它你喜欢的岩场或攀登类型。",
     "aiMemoryFilterAll": "全部 {count}",
     "aiMemoryFilterPreference": "偏好 {count}",
     "aiMemoryFilterBehavior": "行为 {count}",
     "aiMemoryFilterFact": "事实 {count}",
     "aiMemoryFilterEmpty": "此分类没有记忆",
-    "photoAlt": "照片"
+    "photoAlt": "照片",
+    "memoryKeyBodyDimensions": "身高与臂展",
+    "memoryKeyTransport": "交通偏好",
+    "memoryKeyDiet": "饮食偏好",
+    "memoryKeySession": "常见攀登方式",
+    "correctMemory": "修正",
+    "manualMemory": "已手动修正",
+    "manualMemoryHint": "保存后，AI 不会自动覆写这笔记忆。",
+    "toastMemoryCorrected": "记忆已修正",
+    "memoryConflict": "记忆已变更或删除，请核对最新数据。",
+    "memoryInvalid": "请确认内容符合这项偏好或事实，并避免提供敏感信息。",
+    "showMemorySource": "查看原始消息",
+    "hideMemorySource": "隐藏原始消息",
+    "memorySourceMissing": "找不到原始消息，可能已删除。"
   },
   "ProfileDashboard": {
     "title": "我的人物志",
@@ -617,6 +695,16 @@
     }
   },
   "ProfileGoals": {
+    "drafts": {
+      "title": "目标草稿",
+      "hint": "继续编辑后，原本的卡片会失效，卡片上未确认的修改不会带过来。只有按下确认才会更新目标。",
+      "resume": "继续编辑",
+      "expires": "{date} 到期",
+      "loadError": "无法加载草稿。",
+      "retry": "重新加载",
+      "stale": "这份草稿已过期或有变更，请核对最新清单。",
+      "failed": "无法打开草稿，请稍后再试。"
+    },
     "navLabel": "攀岩目标",
     "pageTitle": "攀岩目标",
     "pageSubtitle": "设置目标，追踪你的攀岩进度",

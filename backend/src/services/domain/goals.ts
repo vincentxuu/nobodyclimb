@@ -24,10 +24,12 @@ export interface GoalProgressSummary {
 export class GoalService {
   constructor(private db: D1Database) {}
 
-  async getActiveGoals(userId: string): Promise<UserGoal[]> {
+  async getActiveGoals(userId: string, includeAchieved = false): Promise<UserGoal[]> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC"
+        includeAchieved
+          ? "SELECT * FROM user_goals WHERE user_id = ? AND status IN ('active','achieved') ORDER BY created_at DESC"
+          : "SELECT * FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC"
       )
       .bind(userId)
       .all<UserGoal>()
@@ -110,7 +112,10 @@ export class GoalService {
     return (result.meta?.changes ?? 0) > 0
   }
 
-  async checkGoalProgress(userId: string): Promise<GoalProgressSummary> {
+  async checkGoalProgress(
+    userId: string,
+    includeGoal?: (goal: UserGoal) => boolean
+  ): Promise<GoalProgressSummary> {
     const [activeGoals, recentlyAchieved] = await Promise.all([
       this.getActiveGoals(userId),
       this.db
@@ -126,6 +131,7 @@ export class GoalService {
     const suggestions: string[] = []
 
     for (const goal of activeGoals) {
+      if (includeGoal && !includeGoal(goal)) continue
       const entry: UserGoal & { progressNote?: string } = { ...goal }
 
       if (goal.goal_type === 'grade') {
@@ -145,7 +151,11 @@ export class GoalService {
       enriched.push(entry)
     }
 
-    return { activeGoals: enriched, recentlyAchieved, suggestions }
+    return {
+      activeGoals: enriched,
+      recentlyAchieved: includeGoal ? recentlyAchieved.filter(includeGoal) : recentlyAchieved,
+      suggestions,
+    }
   }
 
   private async checkGradeProgress(

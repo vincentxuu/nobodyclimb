@@ -94,6 +94,8 @@ export const searchRoutesTool: Tool = {
   concurrencySafe: true,
   maxResultChars: 3000,
   cacheTTL: 3600,
+  // 公開資料，與登入者無關，可跨使用者共用快取
+  cacheScope: 'shared',
   parameters: {
     type: 'object',
     properties: {

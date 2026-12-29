@@ -1,4 +1,5 @@
 import { ToolRegistry } from '../registry'
+import { MAX_AGENT_TOOLS } from '../skills/tool-limits'
 import type { Tool, ToolContext, TurnRecord } from '../types'
 import { TOOL_MAP } from './index'
 
@@ -41,9 +42,10 @@ export async function createDBToolRegistry(
 
   const registry = new ToolRegistry()
   for (const name of activeToolNames) {
+    if (registry.size >= MAX_AGENT_TOOLS) break
     if (!enabledNames.has(name)) continue
     const tool = TOOL_MAP[name]
-    if (!tool) continue
+    if (!tool || tool.innerTools?.some((dependency) => !enabledNames.has(dependency))) continue
     const dbRecord = overrides.get(name)
     if (dbRecord?.description_override) {
       registry.registerTool(withDescriptionOverride(tool, dbRecord.description_override))

@@ -1,4 +1,5 @@
 import { FONT_SIZE, RADIUS, SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
+import { changedAscentMedia } from '@nobodyclimb/utils'
 import { Calendar, Instagram, Star, X, Youtube } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import {
@@ -14,7 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ImageUploader } from '@/components/editor/ImageUploader'
 import type { AscentType } from '@/lib/constants/ascent'
-import { uploadGalleryImage } from '@/lib/hooks/useGallery'
+import { useAscentPhotoUpload } from '@/lib/hooks/useAscentPhoto'
+import { AscentPhoto } from './AscentPhoto'
 import { AscentTypeSelect } from './AscentTypeSelect'
 
 interface AscentFormData {
@@ -77,6 +79,7 @@ function getInitialForm(ascent: AscentFormProps['ascent']): AscentFormData {
 
 export function AscentForm({ visible, ascent, onSubmit, onClose, loading }: AscentFormProps) {
   const [form, setForm] = useState<AscentFormData>(() => getInitialForm(ascent))
+  const { upload: handleUploadImage, uploading } = useAscentPhotoUpload()
   const [photos, setPhotos] = useState<ImageItem[]>(
     () => ascent.photos?.map((uri, index) => ({ id: `existing-${index}`, uri })) ?? []
   )
@@ -93,14 +96,6 @@ export function AscentForm({ visible, ascent, onSubmit, onClose, loading }: Asce
   if (!visible) return null
 
   const routeGrade = ascent.grade ?? ascent.route_grade
-
-  const handleUploadImage = async (uri: string) => {
-    const result = await uploadGalleryImage(uri)
-    if (!result.success || !result.data?.url) {
-      throw new Error('圖片上傳失敗')
-    }
-    return result.data.url
-  }
 
   const isUrl = (value?: string | null) => {
     if (!value?.trim()) return true
@@ -127,13 +122,14 @@ export function AscentForm({ visible, ascent, onSubmit, onClose, loading }: Asce
     }
     setError(null)
     onSubmit({
-      ...form,
+      ...changedAscentMedia(
+        form,
+        photos.map((photo) => photo.uri),
+        ascent
+      ),
       attempts_count: Math.max(1, form.attempts_count || 1),
       perceived_grade: form.perceived_grade?.trim() || null,
       notes: form.notes?.trim() || null,
-      photos: photos.map((photo) => photo.uri),
-      youtube_url: form.youtube_url?.trim() || null,
-      instagram_url: form.instagram_url?.trim() || null,
     })
   }
 
@@ -247,6 +243,7 @@ export function AscentForm({ visible, ascent, onSubmit, onClose, loading }: Asce
               images={photos}
               onChange={setPhotos}
               maxImages={5}
+              preview={AscentPhoto}
               uploadHandler={handleUploadImage}
             />
           </View>
@@ -287,9 +284,9 @@ export function AscentForm({ visible, ascent, onSubmit, onClose, loading }: Asce
             <Text style={styles.cancelText}>取消</Text>
           </Pressable>
           <Pressable
-            style={[styles.saveBtn, loading && styles.saveBtnDisabled]}
+            style={[styles.saveBtn, (loading || uploading) && styles.saveBtnDisabled]}
             onPress={handleSave}
-            disabled={loading}
+            disabled={loading || uploading}
           >
             {loading && (
               <ActivityIndicator size="small" color={WB_COLORS[0]} style={styles.spinner} />

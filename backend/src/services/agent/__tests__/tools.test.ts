@@ -114,7 +114,7 @@ describe('recallMemoryTool', () => {
       {
         id: '1',
         user_id: 'user-1',
-        memory_key: 'climbing_preference',
+        memory_key: 'preferred_style',
         memory_type: 'preference',
         content: '喜歡運攀',
         updated_at: '2026-01-01',
@@ -122,9 +122,17 @@ describe('recallMemoryTool', () => {
       {
         id: '2',
         user_id: 'user-1',
-        memory_key: 'goal',
+        memory_key: 'climbing_level',
         memory_type: 'fact',
-        content: '目標是完攀 5.12',
+        content: '5.12',
+        updated_at: '2026-01-01',
+      },
+      {
+        id: '3',
+        user_id: 'user-1',
+        memory_key: 'current_location',
+        memory_type: 'fact',
+        content: '運攀區 A',
         updated_at: '2026-01-01',
       },
     ])
@@ -134,6 +142,9 @@ describe('recallMemoryTool', () => {
       count: number
       totalMemories: number
     }
+    expect(result.memories).toEqual([
+      { key: 'preferred_style', type: 'preference', content: '喜歡運攀' },
+    ])
     expect(result.count).toBe(1)
     expect(result.totalMemories).toBe(2)
   })

@@ -11,6 +11,7 @@ import type { ChatMessageData } from '@/lib/chat/messages'
 import { formatChatError } from '@/lib/chat/messages'
 import { cn } from '@/lib/utils'
 import { dedupeRouteVideos } from './RouteVideo'
+import { SafetyCard } from './SafetyCard'
 import { SourceCard } from './SourceCard'
 
 // 浮動入口掛在全站，等有回答需要顯示時才載入 Markdown。
@@ -43,6 +44,7 @@ export const ChatMessage = memo(function ChatMessage({
     (s) => s?.title?.trim() && ['route', 'crag', 'video'].includes(s.type)
   )
   const isUser = message.role === 'user'
+  if (!isUser && message.safety !== undefined) return <SafetyCard notice={message.safety} />
   const hasToolProgress = !!message.toolProgress && message.toolProgress.length > 0
   const hasDrafts = !!message.drafts && message.drafts.length > 0
   // 工具執行中由 ToolActivity 的摺疊列負責 loading；其餘等待時間顯示狀態文字：

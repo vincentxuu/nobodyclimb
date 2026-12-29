@@ -1,4 +1,5 @@
-import type { ToolRegistry } from '../registry'
+import { type ToolRegistry } from '../registry'
+import { MAX_AGENT_TOOLS } from '../skills/tool-limits'
 import { adaptMCPTool } from './adapter'
 import type { MCPToolDefinition } from './client'
 import { WorkersMCPClient } from './client'
@@ -17,8 +18,11 @@ interface ToolSnapshotRow {
 export async function registerMCPTools(
   db: D1Database,
   registry: ToolRegistry,
-  env: Record<string, unknown>
+  env: Record<string, unknown>,
+  requiredTools: string[]
 ): Promise<void> {
+  const allowed = new Set(requiredTools.filter((name) => name.includes('__')))
+  if (!allowed.size || registry.size >= MAX_AGENT_TOOLS) return
   const { results } = await db
     .prepare(
       `SELECT ts.tool_name, ts.qualified_key, ts.description, ts.input_schema,
@@ -35,6 +39,12 @@ export async function registerMCPTools(
   const clientCache = new Map<string, WorkersMCPClient>()
 
   for (const row of results) {
+    if (registry.size >= MAX_AGENT_TOOLS) break
+    if (
+      !allowed.has(row.qualified_key) ||
+      row.qualified_key !== `${row.server_name}__${row.tool_name}`
+    )
+      continue
     if (!clientCache.has(row.server_name)) {
       const authToken = row.server_secret_ref
         ? ((env[row.server_secret_ref] as string) ?? undefined)

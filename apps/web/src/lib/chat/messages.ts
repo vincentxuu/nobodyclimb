@@ -1,4 +1,5 @@
 import type { GoalDraftCard } from '@nobodyclimb/schemas'
+import type { SafetyNotice } from '@nobodyclimb/types'
 import type {
   AIChatHistoryMessage,
   AIErrorCode,
@@ -37,6 +38,8 @@ export interface ChatMessageData {
   error?: ChatMessageError
   /** 目標變更草稿卡（SSE draft 事件）。票證只在記憶體中傳遞，不存入聊天歷史 */
   drafts?: GoalDraftCard[]
+  /** 僅供本輪顯示，null 表示收到格式錯誤的安全卡。 */
+  safety?: SafetyNotice | null
 }
 
 type ChatErrorTranslator = (
@@ -62,10 +65,19 @@ export const CHAT_HISTORY_LIMIT = 6
 // 組裝送給後端的 chat_history：排除串流中的訊息與沒有實際內容的錯誤 / 中斷提示。
 // 「已停止」「生成中斷」等字樣由 UI 依 status 顯示，不在 content 裡，所以不會進到歷史
 export function buildChatHistory(messages: ChatMessageData[]): AIChatHistoryMessage[] {
-  return messages
-    .filter((m) => !m.isStreaming && m.content.trim() !== '')
-    .slice(-CHAT_HISTORY_LIMIT)
-    .map((m) => ({ role: m.role, content: m.content }))
+  return (
+    messages
+      // 安全輪次的提問和回覆不送入後續歷史。先過濾再截取，避免切開同一輪的訊息。
+      .filter(
+        (m, index) =>
+          !m.isStreaming &&
+          m.content.trim() !== '' &&
+          m.safety === undefined &&
+          !(m.role === 'user' && messages[index + 1]?.safety !== undefined)
+      )
+      .slice(-CHAT_HISTORY_LIMIT)
+      .map((m) => ({ role: m.role, content: m.content }))
+  )
 }
 
 // =============================================
@@ -85,7 +97,14 @@ export interface RegenerateTarget {
 // 錯誤時後端可能沒有寫入這一輪，帶 regenerate 會取代到上一輪的回答
 export function getRegenerateTarget(messages: ChatMessageData[]): RegenerateTarget | null {
   const last = messages[messages.length - 1]
-  if (!last || last.role !== 'assistant' || last.isStreaming || last.status === 'error') return null
+  if (
+    !last ||
+    last.role !== 'assistant' ||
+    last.isStreaming ||
+    last.safety !== undefined ||
+    last.status === 'error'
+  )
+    return null
   let userIndex = -1
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === 'user') {

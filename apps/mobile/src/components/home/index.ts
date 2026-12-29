@@ -3,6 +3,7 @@
  */
 
 export { AboutSection } from './AboutSection'
+export { AssistantSection } from './AssistantSection'
 export { BiographySection } from './BiographySection'
 export { ExploreCragSection } from './ExploreCragSection'
 export { FeaturedPosts } from './FeaturedPosts'

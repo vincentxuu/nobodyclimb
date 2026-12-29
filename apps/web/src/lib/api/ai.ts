@@ -1,7 +1,9 @@
+import { matchesGoalDraftOutcome } from '@nobodyclimb/api-client'
 import type { GoalDraft, GoalDraftCard, GoalDraftConfirmation } from '@nobodyclimb/schemas'
-import { goalDraftCardSchema } from '@nobodyclimb/schemas'
+import { goalDraftCardSchema, goalPreviewCardSchema } from '@nobodyclimb/schemas'
 import type { AISource, AiLocale, AiQuota, PaginationInfo } from '@nobodyclimb/types'
-import { generateShortId } from '@nobodyclimb/utils'
+import { parseSafetyNotice, type SafetyNotice } from '@nobodyclimb/types'
+import { generateAIRequestId } from '@nobodyclimb/utils'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from './client'
 
@@ -19,6 +21,8 @@ export interface AIChatHistoryMessage {
 }
 
 export interface AIAskRequest {
+  /** 原始提問者，重試或換發登入憑證後仍須一致。 */
+  expected_user_id?: string
   query: string
   limit?: number
   include_sources?: boolean
@@ -35,6 +39,7 @@ export interface AIAskRequest {
 }
 
 export interface AIAskResponse {
+  safety?: SafetyNotice | null
   drafts?: GoalDraftCard[]
   answer: string
   sources: AISource[]
@@ -133,6 +138,7 @@ export interface SaveMessageRequest {
 // =============================================
 
 export interface AIStreamDoneEvent {
+  safety?: SafetyNotice | null
   query_id: string
   answer?: string
   sources: AISource[]
@@ -212,6 +218,18 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError'
 }
 
+// 安全卡一收到就結束這一輪，斷線時仍留得住固定訊息。若卡片不合法，也不回退顯示模型文字或工具。
+function safetyResult(raw: unknown) {
+  const safety = parseSafetyNotice(raw) ?? null
+  return {
+    safety,
+    answer: safety?.message ?? '',
+    query_id: '',
+    sources: [],
+    suggested_questions: [],
+  }
+}
+
 // SSE 串流問答：使用 fetch + ReadableStream 接收，支援 AbortController 取消
 // 使用者主動取消（abort）時靜默結束，不呼叫 onDone / onError
 export async function askAIStream(
@@ -240,7 +258,8 @@ export async function askAIStream(
       },
       body: JSON.stringify({
         ...request,
-        client_request_id: request.client_request_id ?? generateShortId(24),
+        supports_preview: true,
+        client_request_id: request.client_request_id ?? generateAIRequestId(),
       }),
       signal,
     })
@@ -287,12 +306,17 @@ export async function askAIStream(
             id?: string
             tool?: string
             status?: string
+            preview?: unknown
             input?: unknown
             output?: string
             is_error?: boolean
             duration_ms?: number
           } & Partial<AIStreamDoneEvent> & { code?: string; draft?: unknown }
-          if (event.type === 'token' && event.token !== undefined) {
+          if (settled) continue
+          if (event.type === 'safety' || (event.type === 'done' && event.safety !== undefined)) {
+            settled = true
+            onDone({ ...safetyResult(event.safety), quota_remaining: -1 })
+          } else if (event.type === 'token' && event.token !== undefined) {
             onToken(event.token)
           } else if (event.type === 'done') {
             settled = true
@@ -310,7 +334,10 @@ export async function askAIStream(
             })
           } else if (event.type === 'token_reset') {
             onReset?.()
-          } else if (event.type === 'draft' && onDraft) {
+          } else if (event.type === 'preview' && onDraft && !settled) {
+            const parsed = goalPreviewCardSchema.safeParse(event.preview)
+            if (parsed.success) onDraft(parsed.data)
+          } else if (event.type === 'draft' && onDraft && !settled) {
             // 草稿卡以 Zod schema 驗證，壞資料靜默略過；票證不 log
             const parsed = goalDraftCardSchema.safeParse(event.draft)
             if (parsed.success) onDraft(parsed.data)
@@ -336,10 +363,15 @@ export async function askAI(request: AIAskRequest, signal?: AbortSignal): Promis
   // AI 推理包含 embedding + 向量搜尋 + 多次 LLM，最多需要 60 秒
   const response = await apiClient.post<{ success: boolean; data: AIAskResponse }>(
     '/ai/ask',
-    { ...request, client_request_id: request.client_request_id ?? generateShortId(24) },
+    {
+      ...request,
+      supports_preview: true,
+      client_request_id: request.client_request_id ?? generateAIRequestId(),
+    },
     { timeout: 60000, signal }
   )
   const data = response.data.data
+  if (data.safety !== undefined) return safetyResult(data.safety)
   if (!Array.isArray(data.drafts)) return { ...data, drafts: undefined }
   const drafts = data.drafts.flatMap((item) => {
     const parsed = goalDraftCardSchema.safeParse(item)
@@ -556,27 +588,36 @@ export interface UserGoal {
   updated_at: string
 }
 
-export async function getGoals(): Promise<UserGoal[]> {
-  const res = await apiClient.get<{ success: boolean; data: UserGoal[] }>('/ai/goals')
+export async function getGoals(expected_user_id: string): Promise<UserGoal[]> {
+  const res = await apiClient.get<{ success: boolean; data: UserGoal[] }>('/goals', {
+    params: { expected_user_id, include_achieved: true },
+  })
   return res.data.data
 }
 
-export async function createGoal(goal: {
-  goal_type: string
-  title: string
-  target: string
-  target_date?: string
-}): Promise<UserGoal> {
-  const res = await apiClient.post<{ success: boolean; data: UserGoal }>('/ai/goals', goal)
+export async function createGoal(
+  goal: {
+    goal_type: string
+    title: string
+    target: string
+    target_date?: string
+  },
+  expected_user_id: string
+): Promise<UserGoal> {
+  const res = await apiClient.post<{ success: boolean; data: UserGoal }>('/goals', goal, {
+    params: { expected_user_id },
+  })
   return res.data.data
 }
 
-export async function achieveGoal(goalId: string): Promise<void> {
-  await apiClient.post(`/ai/goals/${goalId}/achieve`)
+export async function achieveGoal(goalId: string, expected_user_id: string): Promise<void> {
+  await apiClient.post(`/goals/${encodeURIComponent(goalId)}/achieve`, undefined, {
+    params: { expected_user_id },
+  })
 }
 
-export async function deleteGoal(goalId: string): Promise<void> {
-  await apiClient.delete(`/ai/goals/${goalId}`)
+export async function deleteGoal(goalId: string, expected_user_id: string): Promise<void> {
+  await apiClient.delete(`/goals/${encodeURIComponent(goalId)}`, { params: { expected_user_id } })
 }
 
 // =============================================
@@ -599,6 +640,21 @@ export async function confirmGoalDraft(
     request
   )
   return response.data.data
+}
+
+export function checkGoalDraftOutcome(
+  owner: string,
+  id: string,
+  action: 'undo' | 'discard',
+  error: unknown
+) {
+  return matchesGoalDraftOutcome(
+    apiClient,
+    owner,
+    id,
+    action === 'undo' ? 'undone' : 'discarded',
+    getApiErrorStatus(error)
+  )
 }
 
 export async function discardGoalDraft(draftId: string, approvalToken: string): Promise<void> {
@@ -680,18 +736,26 @@ export interface CoachingAnalysis {
   goals: CoachingGoal[]
 }
 
-export async function getCoachingAnalysis(): Promise<CoachingAnalysis> {
+export async function getCoachingAnalysis(
+  owner: string,
+  signal?: AbortSignal
+): Promise<CoachingAnalysis> {
+  if (!owner) {
+    throw new Error('coaching_owner_changed')
+  }
   const res = await apiClient.get<{ success: boolean; data: CoachingAnalysis }>(
     '/coaching/analysis',
-    { timeout: 30000 }
+    { params: { expected_user_id: owner }, signal, timeout: 30000 }
   )
   return res.data.data
 }
 
-export function useCoachingAnalysis() {
+export function useCoachingAnalysis(owner: string) {
   return useQuery({
-    queryKey: ['coaching-analysis'],
-    queryFn: getCoachingAnalysis,
+    queryKey: ['coaching-analysis', owner],
+    enabled: !!owner,
+    queryFn: ({ signal }) => getCoachingAnalysis(owner, signal),
+    placeholderData: () => undefined,
     staleTime: 5 * 60 * 1000,
     retry: 1,
   })

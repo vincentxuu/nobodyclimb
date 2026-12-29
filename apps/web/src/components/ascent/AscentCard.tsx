@@ -6,7 +6,6 @@ import {
   Calendar,
   CircleDot,
   Eye,
-  ImageOff,
   Instagram,
   Play,
   Repeat,
@@ -17,13 +16,13 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import { useState } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { getDateFnsLocale } from '@/lib/date-locale'
 import { ASCENT_TYPE_DISPLAY, UserRouteAscent } from '@/lib/types/ascent'
 import { cn } from '@/lib/utils'
+import { AscentPhoto } from './AscentPhoto'
 
 /**
  * 從 YouTube URL 中提取 video ID
@@ -72,12 +71,6 @@ export function AscentCard({
   const typeInfo = ASCENT_TYPE_DISPLAY[ascent.ascent_type]
   const locale = useLocale()
   const Icon = ICON_MAP[typeInfo.icon as keyof typeof ICON_MAP]
-  const [failedImages, setFailedImages] = useState<Set<number>>(new Set())
-
-  const handleImageError = (index: number) => {
-    setFailedImages((prev) => new Set(prev).add(index))
-  }
-
   // 提取 YouTube video ID
   const youtubeVideoId = ascent.youtube_url ? extractYoutubeVideoId(ascent.youtube_url) : null
 
@@ -177,19 +170,11 @@ export function AscentCard({
                     key={index}
                     className="relative h-14 w-14 overflow-hidden rounded-md bg-gray-100"
                   >
-                    {failedImages.has(index) ? (
-                      <div className="flex h-full w-full items-center justify-center text-gray-400">
-                        <ImageOff className="h-5 w-5" />
-                      </div>
-                    ) : (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={photo}
-                        alt={t('card.photoAlt', { index: index + 1 })}
-                        className="h-full w-full object-cover"
-                        onError={() => handleImageError(index)}
-                      />
-                    )}
+                    <AscentPhoto
+                      src={photo}
+                      alt={t('card.photoAlt', { index: index + 1 })}
+                      className="h-full w-full object-cover"
+                    />
                     {index === 3 && ascent.photos && ascent.photos.length > 4 && (
                       <div className="absolute inset-0 flex items-center justify-center bg-black/50 text-white text-xs font-medium">
                         +{ascent.photos.length - 4}

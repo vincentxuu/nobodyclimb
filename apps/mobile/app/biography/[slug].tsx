@@ -36,6 +36,7 @@ import {
 } from '@/components/biography/profile'
 import { IconButton, Text } from '@/components/ui'
 import { apiClient } from '@/lib/api'
+import { bucketQueryOptions, bucketViewer } from '@/lib/hooks/useBucketList'
 import { useAuthStore } from '@/store/authStore'
 
 // 類型定義
@@ -179,6 +180,14 @@ function toQuickFactsPerson(biography: Biography) {
 }
 
 export default function BiographyDetailScreen() {
+  const { slug } = useLocalSearchParams<{ slug: string }>()
+  const viewer = useAuthStore(bucketViewer)
+  return viewer === undefined ? null : (
+    <BiographyForViewer key={JSON.stringify([slug, viewer])} viewer={viewer} />
+  )
+}
+
+function BiographyForViewer({ viewer }: { viewer: string | null }) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -191,9 +200,11 @@ export default function BiographyDetailScreen() {
     isLoading: bioLoading,
     error: bioError,
   } = useQuery<Biography>({
-    queryKey: ['biography', 'slug', slug],
-    queryFn: async () => {
-      const response = await apiClient.get(`/biographies/slug/${slug}`)
+    ...bucketQueryOptions,
+    queryKey: ['biography', 'slug', slug, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get(`/biographies/slug/${slug}`, { signal })
+      if (viewer !== bucketViewer(useAuthStore.getState())) throw new Error('帳號已變更')
       const data = response.data?.data ?? response.data
       return data
     },
@@ -205,18 +216,24 @@ export default function BiographyDetailScreen() {
   // 取得一句話
   // 取得小故事
   const { data: stories = [] } = useQuery<Story[]>({
-    queryKey: ['stories', biographyId],
-    queryFn: async () => {
-      const response = await apiClient.get(`/content/biographies/${biographyId}/stories`)
+    ...bucketQueryOptions,
+    queryKey: ['stories', biographyId, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get(`/content/biographies/${biographyId}/stories`, {
+        signal,
+      })
+      if (viewer !== bucketViewer(useAuthStore.getState())) throw new Error('帳號已變更')
       return response.data?.data ?? response.data ?? []
     },
     enabled: !!biographyId,
   })
 
   const { data: adjacent } = useQuery<AdjacentResponse>({
-    queryKey: ['biography', 'adjacent', biographyId],
-    queryFn: async () => {
-      const response = await apiClient.get(`/biographies/${biographyId}/adjacent`)
+    ...bucketQueryOptions,
+    queryKey: ['biography', 'adjacent', biographyId, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get(`/biographies/${biographyId}/adjacent`, { signal })
+      if (viewer !== bucketViewer(useAuthStore.getState())) throw new Error('帳號已變更')
       return response.data?.data ?? response.data
     },
     enabled: !!biographyId,
@@ -224,9 +241,11 @@ export default function BiographyDetailScreen() {
 
   // 取得統計資料
   const { data: stats } = useQuery({
-    queryKey: ['biography-stats', biographyId],
-    queryFn: async () => {
-      const response = await apiClient.get(`/biographies/${biographyId}/stats`)
+    ...bucketQueryOptions,
+    queryKey: ['biography-stats', biographyId, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get(`/biographies/${biographyId}/stats`, { signal })
+      if (viewer !== bucketViewer(useAuthStore.getState())) throw new Error('帳號已變更')
       return response.data?.data ?? response.data
     },
     enabled: !!biographyId,

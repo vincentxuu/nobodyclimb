@@ -1,26 +1,38 @@
-import type { AIAskResponse, AISource, Env } from '../../types'
+import { z } from 'zod'
+import type { AIAskResponse, AISource, AiLocale, Env } from '../../types'
+import { hasPrivateText } from '../../utils/ai-privacy'
 
 // 回答格式或引用規則不相容時遞增。KV 與語意索引同步切換，舊回答由原 TTL 到期。
-const ANSWER_CACHE_VERSION = 'v5'
+// v5 可能含共用工具快取的跨帳號資料，v6 尚未套用本版隱私過濾。
+const ANSWER_CACHE_VERSION = 'v7'
 export const ANSWER_CACHE_PREFIX = `ai:ask:${ANSWER_CACHE_VERSION}:`
 const SEMANTIC_CACHE_TYPE = `query_cache:${ANSWER_CACHE_VERSION}`
+
+// 只有匿名、無歷史的單輪問題可進入語意索引。即使索引指向同版本的私人鍵也不能讀取。
+function anonymousLocale(key: unknown): AiLocale | null {
+  if (typeof key !== 'string' || !key.startsWith(ANSWER_CACHE_PREFIX)) return null
+  const match = /^[a-z0-9]+(?::l(en|ja))?$/.exec(key.slice(ANSWER_CACHE_PREFIX.length))
+  if (!match) return null
+  return match[1] === 'en' || match[1] === 'ja' ? match[1] : 'zh'
+}
 
 // 語義快取查詢：用 queryVector 在 VECTOR_INDEX 比對近似問題，命中時回傳快取回應
 export async function checkSemanticCache(
   env: Env,
   queryVector: number[],
-  threshold: number
+  threshold: number,
+  locale: AiLocale = 'zh'
 ): Promise<AIAskResponse | null> {
   try {
     const result = await env.VECTOR_INDEX.query(queryVector, {
       topK: 1,
       returnMetadata: 'all',
-      filter: { type: { $eq: SEMANTIC_CACHE_TYPE } },
+      filter: { type: { $eq: `${SEMANTIC_CACHE_TYPE}:${locale}` } },
     })
     const top = result.matches[0]
     if (!top || top.score < threshold) return null
     const cacheKey = top.metadata?.cache_key as string | undefined
-    if (!cacheKey?.startsWith(ANSWER_CACHE_PREFIX)) return null
+    if (!cacheKey || anonymousLocale(cacheKey) !== locale) return null
     const cached = await env.CACHE.get(cacheKey)
     if (!cached) return null
     return JSON.parse(cached) as AIAskResponse
@@ -36,12 +48,14 @@ export async function storeSemanticCache(
   queryVector: number[],
   cacheKey: string
 ): Promise<void> {
+  const locale = anonymousLocale(cacheKey)
+  if (!locale) return
   try {
     await env.VECTOR_INDEX.upsert([
       {
-        id: vectorId,
+        id: `${vectorId}:${locale}`,
         values: queryVector,
-        metadata: { type: SEMANTIC_CACHE_TYPE, cache_key: cacheKey },
+        metadata: { type: `${SEMANTIC_CACHE_TYPE}:${locale}`, cache_key: cacheKey },
       },
     ])
   } catch {
@@ -58,6 +72,92 @@ export function hashQuery(query: string): string {
     hash = hash & hash // 轉為 32-bit integer
   }
   return Math.abs(hash).toString(36)
+}
+
+// 只允許固定分類與非負整數。各段獨立驗證，排除未定義欄位，避免外部工具、個人技能和例外訊息帶入原文。
+const metric = z.number().int().nonnegative().safe()
+const privateSkills = z.object({
+  estimated_tokens: metric,
+  entries: z.array(
+    z.object({
+      index: metric,
+      mode: z.enum(['body', 'summary', 'omitted', 'builtin']),
+      reason: z.enum(['missing', 'unavailable', 'body_limit', 'section_limit']).optional(),
+      omission: z.enum(['summary_limit', 'section_limit']).optional(),
+    })
+  ),
+})
+const privateTurns = z.array(
+  z
+    .object({
+      turn: metric,
+      llmDurationMs: metric,
+      usedFallback: z.boolean(),
+      tools: z.array(
+        z.object({
+          name: z.string().transform((name) => (name === 'draft_goal_change' ? name : 'redacted')),
+          durationMs: metric,
+          outcome: z.enum(['success', 'error', 'rejected']).optional(),
+          cacheHit: z.boolean().optional(),
+        })
+      ),
+    })
+    .transform((turn) => ({ ...turn, provider: 'redacted', model: 'redacted' }))
+)
+const privateGuard = z.object({
+  reason: z.enum([
+    'too_short',
+    'tool_call_leak',
+    'thinking_leak',
+    'repetition',
+    'replaced',
+    'denied',
+  ]),
+  original_answer_length: metric,
+})
+
+function redactedTrace(raw?: string) {
+  const marker = '{"redacted":true}'
+  if (!raw) return marker
+  try {
+    const trace = JSON.parse(raw)
+    if (trace?.strategy !== 'agent' || !Array.isArray(trace.drafts)) return marker
+    const drafts = trace.drafts.flatMap((event: unknown) => {
+      if (
+        !event ||
+        typeof event !== 'object' ||
+        !('module' in event) ||
+        event.module !== 'goals' ||
+        !('draft_id' in event) ||
+        typeof event.draft_id !== 'string' ||
+        !/^[a-f0-9]{32}$/.test(event.draft_id) ||
+        !('delivery' in event) ||
+        (event.delivery !== 'queued' && event.delivery !== 'failed')
+      )
+        return []
+      return [{ module: 'goals', draft_id: event.draft_id, delivery: event.delivery }]
+    })
+    const path = trace.routing?.path
+    return JSON.stringify({
+      strategy: 'agent',
+      redacted: true,
+      skill_context: privateSkills.safeParse(trace.skill_context).data,
+      turn_traces: privateTurns.safeParse(trace.turn_traces).data,
+      guard: privateGuard.safeParse(trace.guard).data,
+      drafts,
+      routing: ['greeting', 'system', 'privacy', 'general_knowledge', 'direct', 'loop'].includes(
+        path
+      )
+        ? { path }
+        : undefined,
+      turn_count: Number.isSafeInteger(trace.turn_count) ? trace.turn_count : undefined,
+      tool_call_count: Number.isSafeInteger(trace.tool_call_count)
+        ? trace.tool_call_count
+        : undefined,
+    })
+  } catch {
+    return marker
+  }
 }
 
 // 記錄查詢日誌，回傳 query_id
@@ -82,11 +182,16 @@ export async function logQuery(
     isHighConsumption?: boolean
     cacheHit?: boolean
     hydeTriggered?: boolean
+    privateContext?: boolean
     pipelineTrace?: string
   }
 ): Promise<string> {
   const id = crypto.randomUUID()
   try {
+    const sources = JSON.stringify(params.sources)
+    const redact =
+      params.privateContext ||
+      [params.query, params.response, sources, params.pipelineTrace ?? ''].some(hasPrivateText)
     await db
       .prepare(`
       INSERT INTO ai_query_logs (id, user_id, query, response, sources, latency_ms, token_count, groundedness_score, auto_score, embedding_ms, retrieval_ms, generation_ms, query_type, model_used, retrieval_score, self_reflection_triggered, is_high_consumption, cache_hit, hyde_triggered, pipeline_trace)
@@ -95,9 +200,9 @@ export async function logQuery(
       .bind(
         id,
         params.userId,
-        params.query,
-        params.response,
-        JSON.stringify(params.sources),
+        redact ? '[redacted]' : params.query,
+        redact ? '[redacted]' : params.response,
+        redact ? '[]' : sources,
         params.latencyMs,
         params.tokenCount,
         params.groundednessScore ?? null,
@@ -112,7 +217,7 @@ export async function logQuery(
         params.isHighConsumption ? 1 : 0,
         params.cacheHit ? 1 : 0,
         params.hydeTriggered ? 1 : 0,
-        params.pipelineTrace ?? null
+        redact ? redactedTrace(params.pipelineTrace) : (params.pipelineTrace ?? null)
       )
       .run()
   } catch (error) {

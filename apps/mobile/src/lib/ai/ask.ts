@@ -6,8 +6,8 @@
  * （支援 `response.body.getReader()` 與 AbortSignal）。
  */
 import type { GoalDraftCard } from '@nobodyclimb/schemas'
-import type { AiQuota, ApiResponse } from '@nobodyclimb/types'
-import { generateShortId } from '@nobodyclimb/utils'
+import type { AiQuota, ApiResponse, SafetyNotice } from '@nobodyclimb/types'
+import { generateAIRequestId } from '@nobodyclimb/utils'
 import { apiClient } from '@/lib/api'
 import { tokenStorage } from '@/lib/tokenStorage'
 import { AIChatError, createErrorFromResponse } from './errors'
@@ -18,6 +18,7 @@ import {
   type AIStreamProgressEvent,
   type AIStreamSource,
   createSSEParser,
+  readSafetyNotice,
   reduceStreamText,
 } from './sse'
 
@@ -27,6 +28,8 @@ export interface AIChatHistoryMessage {
 }
 
 export interface AIAskRequest {
+  /** 原始提問者，重試或換發登入憑證後仍須一致。 */
+  expected_user_id?: string
   query: string
   include_sources: true
   chat_history?: AIChatHistoryMessage[]
@@ -40,6 +43,7 @@ export interface AIAskRequest {
 }
 
 export interface AIAskResult {
+  safety?: SafetyNotice
   answer: string
   sources: AIStreamSource[]
   queryId?: string
@@ -62,6 +66,7 @@ export interface AIAskStreamHandlers {
 }
 
 interface AIAskResponse {
+  safety?: unknown
   answer: string
   sources?: AIStreamSource[]
   query_id?: string
@@ -80,6 +85,10 @@ export class AIStreamUnavailableError extends Error {
     super('AI 串流不可用', { cause })
     this.name = 'AIStreamUnavailableError'
   }
+}
+
+function safetyResult(safety: SafetyNotice): AIAskResult {
+  return { safety, answer: safety.message, sources: [], suggestedQuestions: [], drafts: [] }
 }
 
 function toResult(
@@ -118,6 +127,8 @@ export async function askAIStream(
     throw new AIStreamUnavailableError(error)
   }
 
+  // 原生模組載入是非同步的，期間可能已登出或取消。不要讀取新帳號的憑證。
+  if (signal.aborted) throw new Error('已取消問答')
   const token = tokenStorage.getAccessToken()
   const response = await expoFetch(`${apiClient.defaults.baseURL}/ai/ask?stream=true`, {
     method: 'POST',
@@ -128,7 +139,8 @@ export async function askAIStream(
     },
     body: JSON.stringify({
       ...request,
-      client_request_id: request.client_request_id ?? generateShortId(24),
+      supports_preview: true,
+      client_request_id: request.client_request_id ?? generateAIRequestId(),
     }),
     signal,
   }).catch((error: unknown) => {
@@ -162,6 +174,8 @@ export async function askAIStream(
       const events = done ? parser.flush() : parser.push(decoder.decode(value, { stream: true }))
 
       for (const event of events) {
+        // 安全卡即為最終回覆。即使後續 done 遺失，也要保留卡片且不顯示其他內容。
+        if (event.type === 'safety') return safetyResult(event.safety)
         streamedText = reduceStreamText(streamedText, event)
         if (event.type === 'token') {
           handlers.onToken(event.token)
@@ -169,9 +183,10 @@ export async function askAIStream(
           handlers.onTokenReset()
         } else if (event.type === 'progress') {
           handlers.onProgress(event)
-        } else if (event.type === 'draft') {
-          drafts = upsertGoalDraft(drafts, event.draft)
-          handlers.onDraft?.(event.draft)
+        } else if (event.type === 'draft' || event.type === 'preview') {
+          const draft = event.type === 'preview' ? event.preview : event.draft
+          drafts = upsertGoalDraft(drafts, draft)
+          handlers.onDraft?.(draft)
         } else if (event.type === 'error') {
           throw new AIChatError(event.code, { serverMessage: event.message })
         } else {
@@ -199,13 +214,18 @@ export async function askAIOnce(request: AIAskRequest, signal: AbortSignal): Pro
     const response = await apiClient.post<ApiResponse<AIAskResponse>>(
       '/ai/ask',
       // 呼叫端（askAI / useAIAskStream）應已帶入本次送出的 id；這裡只是保底
-      { ...request, client_request_id: request.client_request_id ?? generateShortId(24) },
+      {
+        ...request,
+        supports_preview: true,
+        client_request_id: request.client_request_id ?? generateAIRequestId(),
+      },
       { timeout: 60000, signal }
     )
     const data = response.data.data
     if (!response.data.success || !data) {
       throw createErrorFromResponse(response.status, response.data)
     }
+    if (data.safety != null) return safetyResult(readSafetyNotice(data.safety))
     return {
       answer: data.answer,
       sources: data.sources ?? [],
@@ -239,7 +259,7 @@ export async function askAI(
   // 後端據此避免同一操作產生多張草稿
   const submission: AIAskRequest = {
     ...request,
-    client_request_id: request.client_request_id ?? generateShortId(24),
+    client_request_id: request.client_request_id ?? generateAIRequestId(),
   }
   try {
     return await askAIStream(submission, handlers, signal)

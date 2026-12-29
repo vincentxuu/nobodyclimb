@@ -32,6 +32,7 @@
     "expo-constants": "~18.0.6",
     "expo-crypto": "~15.0.9",
     "expo-dev-client": "~6.0.20",
+    "expo-file-system": "~19.0.21",
     "expo-haptics": "^56.0.3",
     "expo-image": "^3.0.11",
     "expo-image-manipulator": "^14.0.8",
@@ -73,6 +74,10 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/app/quiz/test[.]tsx$"
+    ],
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|native-base|react-native-svg|lucide-react-native|@nobodyclimb/.*)"
     ],

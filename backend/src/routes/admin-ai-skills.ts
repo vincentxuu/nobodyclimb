@@ -8,6 +8,8 @@ import {
   parseSkillMd,
   saveSkillContent,
 } from '../services/agent/skills/loader'
+import { SkillResolver, skillTriggers } from '../services/agent/skills/resolver'
+import { skillToolsSchema } from '../services/agent/skills/tool-limits'
 import { Env } from '../types'
 
 export const adminAiSkillsRoutes = new Hono<{ Bindings: Env }>()
@@ -40,7 +42,7 @@ const createSkillSchema = z.object({
   display_name: z.string().max(255).optional(),
   scope: z.enum(['personal', 'team', 'org', 'public']).optional().default('org'),
   description: z.string().min(1).max(1024),
-  allowed_tools: z.array(z.string()).optional().default([]),
+  allowed_tools: skillToolsSchema.optional().default([]),
   body: z.string().optional(),
   skill_md: z.string().optional(),
 })
@@ -167,7 +169,7 @@ adminAiSkillsRoutes.put('/skills/:id', validator('json', updateSkillSchema), asy
 const createVersionSchema = z.object({
   description: z.string().min(1).max(1024),
   body: z.string().optional(),
-  allowed_tools: z.array(z.string()).optional().default([]),
+  allowed_tools: skillToolsSchema.optional().default([]),
   metadata: z.record(z.unknown()).optional(),
   skill_md: z.string().optional(),
 })
@@ -293,10 +295,16 @@ adminAiSkillsRoutes.put(
 
     if (sets.length === 0) return c.json({ success: false, error: 'NoChanges' }, 400)
 
+    // 同一次更新驗證版本歸屬，釘選失敗時保留原本的版本及啟用設定。
+    const pin = body.pinned_version_id
+    const condition =
+      pin != null
+        ? ` AND EXISTS (SELECT 1 FROM skill_version sv WHERE sv.id=? AND sv.skill_id=skill_binding.skill_id AND sv.status='published')`
+        : ''
     const result = await c.env.DB.prepare(
-      `UPDATE skill_binding SET ${sets.join(', ')} WHERE skill_id = ? AND subject_type = ? AND subject_id = ?`
+      `UPDATE skill_binding SET ${sets.join(', ')} WHERE skill_id = ? AND subject_type = ? AND subject_id = ?${condition}`
     )
-      .bind(...values, skillId, body.subject_type, body.subject_id)
+      .bind(...values, skillId, body.subject_type, body.subject_id, ...(pin != null ? [pin] : []))
       .run()
 
     if (result.meta.changes === 0) {
@@ -355,9 +363,18 @@ adminAiSkillsRoutes.post('/skills/import', validator('json', importSkillSchema),
   }
 
   const slug = name.toLowerCase().replace(/[^a-z0-9-]/g, '-')
-  const allowedTools = Array.isArray(parsed.frontmatter['allowed-tools'])
-    ? parsed.frontmatter['allowed-tools']
-    : []
+  const parsedTools = skillToolsSchema.safeParse(parsed.frontmatter['allowed-tools'] ?? [])
+  if (!parsedTools.success) {
+    return c.json(
+      {
+        success: false,
+        error: 'InvalidSkillMd',
+        message: 'allowed-tools 最多 8 個工具，名稱不可空白或使用 manage_skill',
+      },
+      400
+    )
+  }
+  const allowedTools = parsedTools.data
 
   const skillId = `sk_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`
   const versionId = `skv_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`
@@ -426,30 +443,25 @@ adminAiSkillsRoutes.post(
   async (c) => {
     const { query } = c.req.valid('json')
 
-    const { results } = await c.env.DB.prepare(
-      `SELECT s.slug, sv.description
-     FROM skill_binding sb
-     JOIN skill s ON sb.skill_id = s.id
-     JOIN skill_version sv ON sv.id = s.latest_version_id
-     WHERE sb.subject_type = 'agent' AND sb.subject_id = 'default' AND sb.enabled = 1
-       AND sv.status = 'published'`
-    ).all()
-
-    const skills = (results ?? []).map((r) => {
-      const desc = r.description as string
-      const triggerMatch = desc.match(/當使用者[^。]*?([^。]+)觸發/)
-      const triggers = triggerMatch
-        ? triggerMatch[1]
-            .split(/[、，,]/)
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : []
-      const matchedTriggers = triggers.filter((t) => query.includes(t))
+    // 模擬已登入會員的預設綁定，不載入管理員個人技能，也不執行任何工具。
+    const resolver = new SkillResolver()
+    await resolver.load(c.env.DB)
+    const active = resolver.resolve(query, true)
+    const matched = new Set(
+      active.filter((item) => !resolver.isDefaultSkill(item.slug)).map((item) => item.slug)
+    )
+    const defaults = active
+      .filter((item) => resolver.isDefaultSkill(item.slug))
+      .map((item) => item.slug)
+    const skills = resolver.getAllSkills().map(({ slug, description, scope }) => {
+      const triggers = skillTriggers(description)
       return {
-        slug: r.slug as string,
+        slug,
+        description,
+        scope,
         triggers,
-        matched_triggers: matchedTriggers,
-        matched: matchedTriggers.length > 0,
+        matched_triggers: triggers.filter((word) => query.includes(word)),
+        matched: matched.has(slug),
       }
     })
 
@@ -457,6 +469,7 @@ adminAiSkillsRoutes.post(
       success: true,
       data: {
         query,
+        defaults,
         matched: skills.filter((s) => s.matched),
         all: skills,
       },
@@ -551,6 +564,7 @@ name: recommend
 description: 個人化路線推薦（根據攀登歷史和能力分析推薦下一條路線）。當使用者說推薦、建議、適合我、下一條時觸發。需登入。
 allowed-tools:
   - recommend_agent
+  - recommend
   - user_profile
 references:
   - references/recommend-rules.md

@@ -14,7 +14,8 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/ui'
 import type { AscentType } from '@/lib/constants/ascent'
 import { ASCENT_TYPE_COLORS, ASCENT_TYPE_LABELS } from '@/lib/constants/ascent'
-import { useCreateAscent, useRouteAscents } from '@/lib/hooks/useRouteAscents'
+import { ascentOwner, useCreateAscent } from '@/lib/hooks/useAscents'
+import { useRouteAscents } from '@/lib/hooks/useRouteAscents'
 import { useAuthStore } from '@/store/authStore'
 import { AscentForm, type AscentFormRef } from './AscentForm'
 
@@ -54,11 +55,11 @@ export function RouteAscentsSection({ routeId, routeName, routeGrade }: RouteAsc
   const { ascents, summary, isLoading } = useRouteAscents(routeId)
   const ascentFormRef = React.useRef<AscentFormRef>(null)
   const createAscent = useCreateAscent()
-  const { status } = useAuthStore()
-  const isLoggedIn = status === 'signIn'
+  const owner = useAuthStore(ascentOwner)
+  const isLoggedIn = !!owner
 
   const handleCreateAscent = async (data: {
-    ascent_type: string
+    ascent_type: AscentType
     ascent_date: string
     rating?: number
     notes?: string
@@ -222,6 +223,7 @@ export function RouteAscentsSection({ routeId, routeName, routeGrade }: RouteAsc
       </View>
       {isLoggedIn && (
         <AscentForm
+          key={owner}
           ref={ascentFormRef}
           routeId={routeId}
           routeName={routeName || ''}

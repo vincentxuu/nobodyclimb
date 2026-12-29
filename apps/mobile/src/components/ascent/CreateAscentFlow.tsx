@@ -5,7 +5,7 @@ import {
   SPACING,
   WB_COLORS,
 } from '@nobodyclimb/constants'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Calendar, Instagram, Star, Youtube } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import {
@@ -21,8 +21,10 @@ import {
 import { ImageUploader } from '@/components/editor/ImageUploader'
 import { apiClient } from '@/lib/api'
 import type { AscentType } from '@/lib/constants/ascent'
+import { useAscentPhotoUpload } from '@/lib/hooks/useAscentPhoto'
+import { useCreateAscent } from '@/lib/hooks/useAscents'
 import { useDebounce } from '@/lib/hooks/useDebounce'
-import { uploadGalleryImage } from '@/lib/hooks/useGallery'
+import { AscentPhoto } from './AscentPhoto'
 import { AscentTypeSelect } from './AscentTypeSelect'
 
 type Step = 'crag' | 'route' | 'form'
@@ -67,13 +69,14 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
   const [notes, setNotes] = useState('')
   const [youtubeUrl, setYoutubeUrl] = useState('')
   const [instagramUrl, setInstagramUrl] = useState('')
+  const { upload: handleUploadImage, uploading } = useAscentPhotoUpload()
   const [photos, setPhotos] = useState<ImageItem[]>([])
   const [formError, setFormError] = useState<string | null>(null)
 
   const debouncedCragQuery = useDebounce(cragQuery, 300)
   const debouncedRouteQuery = useDebounce(routeQuery, 200)
 
-  const qc = useQueryClient()
+  const createMutation = useCreateAscent()
 
   const cragsQuery = useQuery({
     queryKey: ['crags', 'search', debouncedCragQuery],
@@ -104,41 +107,7 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
     })
   }, [routesQuery.data, debouncedRouteQuery])
 
-  const createMutation = useMutation({
-    mutationFn: async () => {
-      const attempts = Math.max(1, Number.parseInt(attemptsCount, 10) || 1)
-      const { data } = await apiClient.post('/ascents', {
-        route_id: selectedRoute!.id,
-        ascent_type: ascentType,
-        ascent_date: ascentDate.trim(),
-        attempts_count: attempts,
-        rating,
-        perceived_grade: perceivedGrade.trim() || null,
-        notes: notes.trim() || null,
-        photos: photos.map((photo) => photo.uri),
-        youtube_url: youtubeUrl.trim() || null,
-        instagram_url: instagramUrl.trim() || null,
-        is_public: true,
-      })
-      return data.data
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['ascents'] })
-      qc.invalidateQueries({ queryKey: ['ascents', 'route', selectedRoute?.id] })
-      onSuccess()
-    },
-    onError: () => setFormError('新增失敗，請確認欄位後再試一次。'),
-  })
-
   const stepIndex = STEPS.indexOf(step)
-
-  const handleUploadImage = async (uri: string) => {
-    const result = await uploadGalleryImage(uri)
-    if (!result.success || !result.data?.url) {
-      throw new Error('圖片上傳失敗')
-    }
-    return result.data.url
-  }
 
   const isUrl = (value: string) => {
     if (!value.trim()) return true
@@ -164,7 +133,21 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
       return
     }
     setFormError(null)
-    createMutation.mutate()
+    createMutation.mutate(
+      {
+        route_id: selectedRoute!.id,
+        ascent_type: ascentType,
+        ascent_date: ascentDate.trim(),
+        attempts_count: Math.max(1, Number.parseInt(attemptsCount, 10) || 1),
+        rating,
+        perceived_grade: perceivedGrade.trim() || null,
+        notes: notes.trim() || null,
+        photos: photos.map((photo) => photo.uri),
+        youtube_url: youtubeUrl.trim() || null,
+        instagram_url: instagramUrl.trim() || null,
+      },
+      { onSuccess, onError: () => setFormError('新增失敗，請確認欄位後再試一次。') }
+    )
   }
 
   return (
@@ -348,6 +331,7 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
               images={photos}
               onChange={setPhotos}
               maxImages={5}
+              preview={AscentPhoto}
               uploadHandler={handleUploadImage}
             />
           </View>
@@ -380,12 +364,16 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
             </View>
           </View>
 
+          <Text style={styles.stepSub}>這筆紀錄會沿用帳號設定的公開範圍。</Text>
           {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
           {createMutation.isPending && <ActivityIndicator color={SEMANTIC_COLORS.success} />}
           <Pressable
-            style={[styles.saveBtn, createMutation.isPending && styles.saveBtnDisabled]}
+            style={[
+              styles.saveBtn,
+              (createMutation.isPending || uploading) && styles.saveBtnDisabled,
+            ]}
             onPress={handleCreate}
-            disabled={createMutation.isPending}
+            disabled={createMutation.isPending || uploading}
           >
             <Text style={styles.saveText}>新增記錄</Text>
           </Pressable>

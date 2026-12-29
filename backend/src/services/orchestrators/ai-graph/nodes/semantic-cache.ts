@@ -1,3 +1,4 @@
+import { privateTurn } from '../../../../utils/ai-privacy'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import { GraphState } from '../state'
 
@@ -15,13 +16,15 @@ export async function semanticCacheNode(state: GraphState): Promise<Partial<Grap
 
     const semanticCached = await queryService.checkSemanticCache(
       earlyQueryVector,
-      pipelineConfig.semantic_cache_threshold
+      pipelineConfig.semantic_cache_threshold,
+      state.request.locale
     )
 
     if (semanticCached) {
       // 記錄快取命中日誌
       queryService
         .logQuery({
+          privateContext: privateTurn(state.request.query, state.request.chat_history),
           userId: null,
           query: state.request.query,
           response: '',

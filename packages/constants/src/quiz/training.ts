@@ -1262,6 +1262,28 @@ export const TRAINING_PLANS: Record<PersonalityTypeCode, TrainingPlan> = {
 /**
  * 取得指定人格類型的訓練計畫
  */
-export function getTrainingPlan(code: PersonalityTypeCode): TrainingPlan {
-  return TRAINING_PLANS[code]
+export function getTrainingPlan(code: PersonalityTypeCode, allowCampus = false): TrainingPlan {
+  const plan = TRAINING_PLANS[code]
+  if (!plan || allowCampus) return plan
+
+  // 未確認成年時只保留原有的非校園板練習，不能更動共用模板或重新排序訓練日。
+  const restricted = /校[園园]板|campus|キャンパスボード/i
+  return {
+    ...plan,
+    weeks: plan.weeks.map((week) => ({
+      ...week,
+      days: week.days.map((day) => {
+        const exercises = day.exercises.filter(
+          (exercise) => !restricted.test(exercise.name) && !restricted.test(exercise.description)
+        )
+        const restrictedDay = restricted.test(day.title) || restricted.test(day.description)
+        return {
+          ...day,
+          title: restrictedDay ? (exercises[0]?.name ?? '') : day.title,
+          description: restrictedDay ? (exercises[0]?.description ?? '') : day.description,
+          exercises,
+        }
+      }),
+    })),
+  }
 }

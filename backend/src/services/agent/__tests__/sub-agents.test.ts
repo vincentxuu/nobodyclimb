@@ -249,7 +249,7 @@ describe('coachingSubAgent.gatherContext', () => {
         bind: () => ({
           all: async () => ({
             results: [
-              { title: '挑戰 5.12', target: '5.12a', current_progress: '5.11c', status: 'active' },
+              { title: '挑戰 5.12', target: '5.12a', current_value: '5.11c', status: 'active' },
             ],
           }),
           first: async () => null,

@@ -3,7 +3,10 @@ import createNextIntlPlugin from 'next-intl/plugin'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
-initOpenNextCloudflareForDev()
+// next/jest 也會載入設定，測試時啟動 Miniflare 會使 Jest 無法退出。
+if (process.env.NODE_ENV !== 'test') {
+  initOpenNextCloudflareForDev()
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts')

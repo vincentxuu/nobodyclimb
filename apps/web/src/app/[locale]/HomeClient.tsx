@@ -21,6 +21,14 @@ const FunFactSection = dynamic(
   { loading: () => null }
 )
 
+const AssistantScenariosSection = dynamic(
+  () =>
+    import('@/components/home/assistant-scenarios-section').then(
+      (mod) => mod.AssistantScenariosSection
+    ),
+  { loading: () => null }
+)
+
 const ExploreCragSection = dynamic(
   () => import('@/components/home/explore-crag-section').then((mod) => mod.ExploreCragSection),
   { loading: () => <SectionSkeleton /> }
@@ -47,6 +55,7 @@ export default function HomeClient() {
     <main>
       <FunFactSection />
       <HeroIntroSection />
+      <AssistantScenariosSection />
       <ExploreCragSection />
       <FeaturedStoriesSection />
       <BiographySection />

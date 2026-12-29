@@ -1,5 +1,17 @@
 import { D1Database } from '@cloudflare/workers-types'
 
+// 查詢中 b 為人物誌。匿名訪客以 NULL 綁定兩個參數，不能讀取社群或私密內容。
+export const VISIBLE_BIOGRAPHY_SQL = `(b.visibility IN ('public','anonymous')
+ OR (b.visibility='community' AND ? IS NOT NULL) OR b.user_id=?)`
+
+// 不覆寫管理員隱藏的內容。舊版客戶端只送文字時保留原值。
+const updatedHidden = `CASE WHEN is_hidden=1 AND (hidden_by IS NOT NULL OR hidden_at IS NOT NULL OR hidden_reason IS NOT NULL)
+ THEN is_hidden ELSE COALESCE(?,is_hidden) END`
+
+function hiddenFlag(visibility?: string) {
+  return visibility === undefined ? null : visibility === 'public' ? 0 : 1
+}
+
 /**
  * 故事內容項目
  */
@@ -39,12 +51,15 @@ export class BiographyContentRepository {
    * 批次獲取多個 biographies 的 one_liners 資料
    * 包含 core stories 和 one-liners
    */
-  async batchGetOneLiners(biographyIds: string[]): Promise<Map<string, OneLinersData>> {
+  async batchGetOneLiners(
+    biographyIds: string[],
+    userId?: string
+  ): Promise<Map<string, OneLinersData>> {
     if (biographyIds.length === 0) {
       return new Map()
     }
 
-    const placeholders = biographyIds.map(() => '?').join(',')
+    const ids = JSON.stringify(biographyIds)
 
     // 查詢 core stories (climbing_origin, climbing_meaning, advice_to_self)
     const coreStoriesQuery = `
@@ -54,7 +69,9 @@ export class BiographyContentRepository {
         content as answer,
         CASE WHEN is_hidden = 1 THEN 'private' ELSE 'public' END as visibility
       FROM biography_core_stories
-      WHERE biography_id IN (${placeholders})
+      WHERE biography_id IN (SELECT value FROM json_each(?))
+        AND EXISTS (SELECT 1 FROM biographies b WHERE b.id=biography_id
+          AND ${VISIBLE_BIOGRAPHY_SQL} AND (is_hidden=0 OR b.user_id=?))
         AND content IS NOT NULL
         AND TRIM(content) != ''
     `
@@ -67,7 +84,9 @@ export class BiographyContentRepository {
         answer,
         CASE WHEN is_hidden = 1 THEN 'private' ELSE 'public' END as visibility
       FROM biography_one_liners
-      WHERE biography_id IN (${placeholders})
+      WHERE biography_id IN (SELECT value FROM json_each(?))
+        AND EXISTS (SELECT 1 FROM biographies b WHERE b.id=biography_id
+          AND ${VISIBLE_BIOGRAPHY_SQL} AND (is_hidden=0 OR b.user_id=?))
         AND answer IS NOT NULL
         AND TRIM(answer) != ''
     `
@@ -75,7 +94,7 @@ export class BiographyContentRepository {
     const [coreStoriesResult, oneLinersResult] = await Promise.all([
       this.db
         .prepare(coreStoriesQuery)
-        .bind(...biographyIds)
+        .bind(ids, userId ?? null, userId ?? null, userId ?? null)
         .all<{
           biography_id: string
           question_id: string
@@ -84,7 +103,7 @@ export class BiographyContentRepository {
         }>(),
       this.db
         .prepare(oneLinersQuery)
-        .bind(...biographyIds)
+        .bind(ids, userId ?? null, userId ?? null, userId ?? null)
         .all<{
           biography_id: string
           question_id: string
@@ -124,12 +143,15 @@ export class BiographyContentRepository {
   /**
    * 批次獲取多個 biographies 的 stories 資料
    */
-  async batchGetStories(biographyIds: string[]): Promise<Map<string, StoriesData>> {
+  async batchGetStories(
+    biographyIds: string[],
+    userId?: string
+  ): Promise<Map<string, StoriesData>> {
     if (biographyIds.length === 0) {
       return new Map()
     }
 
-    const placeholders = biographyIds.map(() => '?').join(',')
+    const ids = JSON.stringify(biographyIds)
 
     const query = `
       SELECT
@@ -139,14 +161,16 @@ export class BiographyContentRepository {
         content as answer,
         CASE WHEN is_hidden = 1 THEN 'private' ELSE 'public' END as visibility
       FROM biography_stories
-      WHERE biography_id IN (${placeholders})
+      WHERE biography_id IN (SELECT value FROM json_each(?))
+        AND EXISTS (SELECT 1 FROM biographies b WHERE b.id=biography_id
+          AND ${VISIBLE_BIOGRAPHY_SQL} AND (is_hidden=0 OR b.user_id=?))
         AND content IS NOT NULL
         AND TRIM(content) != ''
     `
 
     const storiesResult = await this.db
       .prepare(query)
-      .bind(...biographyIds)
+      .bind(ids, userId ?? null, userId ?? null, userId ?? null)
       .all<{
         biography_id: string
         question_id: string
@@ -190,9 +214,18 @@ export class BiographyContentRepository {
     for (const [questionId, data] of Object.entries(oneLinersData)) {
       const answer = data?.answer
 
-      if (answer === undefined) continue
-
       const isCoreStory = CORE_STORY_FIELDS.has(questionId)
+      if (answer === undefined) {
+        if (data?.visibility !== undefined)
+          await this.updateVisibility(
+            isCoreStory ? 'biography_core_stories' : 'biography_one_liners',
+            biographyId,
+            questionId,
+            data.visibility,
+            now
+          )
+        continue
+      }
 
       if (isCoreStory) {
         // 處理 core stories
@@ -214,18 +247,28 @@ export class BiographyContentRepository {
         } else if (existing) {
           // 更新現有記錄
           await this.db
-            .prepare('UPDATE biography_core_stories SET content = ?, updated_at = ? WHERE id = ?')
-            .bind(answer.trim(), now, existing.id)
+            .prepare(
+              `UPDATE biography_core_stories SET content = ?, is_hidden=${updatedHidden}, updated_at = ? WHERE id = ?`
+            )
+            .bind(answer.trim(), hiddenFlag(data.visibility), now, existing.id)
             .run()
         } else {
           // 插入新記錄
           const id = this.generateId()
           await this.db
             .prepare(
-              `INSERT INTO biography_core_stories (id, biography_id, question_id, content, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)`
+              `INSERT INTO biography_core_stories (id, biography_id, question_id, content, is_hidden, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
             )
-            .bind(id, biographyId, questionId, answer.trim(), now, now)
+            .bind(
+              id,
+              biographyId,
+              questionId,
+              answer.trim(),
+              hiddenFlag(data.visibility) ?? 0,
+              now,
+              now
+            )
             .run()
         }
       } else {
@@ -246,18 +289,28 @@ export class BiographyContentRepository {
         } else if (existing) {
           // 更新現有記錄
           await this.db
-            .prepare('UPDATE biography_one_liners SET answer = ?, updated_at = ? WHERE id = ?')
-            .bind(answer.trim(), now, existing.id)
+            .prepare(
+              `UPDATE biography_one_liners SET answer = ?, is_hidden=${updatedHidden}, updated_at = ? WHERE id = ?`
+            )
+            .bind(answer.trim(), hiddenFlag(data.visibility), now, existing.id)
             .run()
         } else {
           // 插入新記錄
           const id = this.generateId()
           await this.db
             .prepare(
-              `INSERT INTO biography_one_liners (id, biography_id, question_id, answer, source, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'system', ?, ?)`
+              `INSERT INTO biography_one_liners (id, biography_id, question_id, answer, source, is_hidden, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'system', ?, ?, ?)`
             )
-            .bind(id, biographyId, questionId, answer.trim(), now, now)
+            .bind(
+              id,
+              biographyId,
+              questionId,
+              answer.trim(),
+              hiddenFlag(data.visibility) ?? 0,
+              now,
+              now
+            )
             .run()
         }
       }
@@ -279,7 +332,17 @@ export class BiographyContentRepository {
       for (const [questionId, data] of Object.entries(questions)) {
         const content = data?.answer
 
-        if (content === undefined) continue
+        if (content === undefined) {
+          if (data?.visibility !== undefined)
+            await this.updateVisibility(
+              'biography_stories',
+              biographyId,
+              questionId,
+              data.visibility,
+              now
+            )
+          continue
+        }
 
         const existing = await this.db
           .prepare('SELECT id FROM biography_stories WHERE biography_id = ? AND question_id = ?')
@@ -299,12 +362,13 @@ export class BiographyContentRepository {
           const characterCount = content.trim().length
           await this.db
             .prepare(
-              'UPDATE biography_stories SET content = ?, category_id = ?, character_count = ?, updated_at = ? WHERE id = ?'
+              `UPDATE biography_stories SET content = ?, category_id = ?, character_count = ?, is_hidden=${updatedHidden}, updated_at = ? WHERE id = ?`
             )
             .bind(
               content.trim(),
               categoryId === 'uncategorized' ? null : categoryId,
               characterCount,
+              hiddenFlag(data.visibility),
               now,
               existing.id
             )
@@ -315,8 +379,8 @@ export class BiographyContentRepository {
           const characterCount = content.trim().length
           await this.db
             .prepare(
-              `INSERT INTO biography_stories (id, biography_id, question_id, category_id, content, source, character_count, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'system', ?, ?, ?)`
+              `INSERT INTO biography_stories (id, biography_id, question_id, category_id, content, source, character_count, is_hidden, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'system', ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -325,6 +389,7 @@ export class BiographyContentRepository {
               categoryId === 'uncategorized' ? null : categoryId,
               content.trim(),
               characterCount,
+              hiddenFlag(data.visibility) ?? 0,
               now,
               now
             )
@@ -332,6 +397,20 @@ export class BiographyContentRepository {
         }
       }
     }
+  }
+
+  private async updateVisibility(
+    table: 'biography_core_stories' | 'biography_one_liners' | 'biography_stories',
+    biographyId: string,
+    questionId: string,
+    visibility: string,
+    now: string
+  ) {
+    await this.db
+      .prepare(`UPDATE ${table} SET is_hidden=${updatedHidden}, updated_at=?
+      WHERE biography_id=? AND question_id=?`)
+      .bind(hiddenFlag(visibility), now, biographyId, questionId)
+      .run()
   }
 
   /**

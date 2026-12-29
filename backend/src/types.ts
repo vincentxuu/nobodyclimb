@@ -175,6 +175,7 @@ export interface AIChatMessage {
 export type { AiLocale }
 
 export interface AIAskRequest {
+  supports_preview?: boolean
   session_id?: string
   /** 前端每次送出產生的識別碼；同一次送出重試時沿用，用來辨識草稿操作是否重複 */
   client_request_id?: string
@@ -241,9 +242,12 @@ export interface AIFeedbackRequest {
 // ============================================
 
 export interface Env {
+  // 僅在單次 /ask 內提供，讓各引擎登記抽取意願，存檔成功才執行。
+  requestMemoryExtraction?: () => void
   DB: D1Database
   CACHE: KVNamespace
   STORAGE: R2Bucket
+  ASCENT_PHOTOS?: R2Bucket
   AGENT_STORAGE: R2Bucket
   ACCESS_LOGS: AnalyticsEngineDataset
   CORS_ORIGIN: string

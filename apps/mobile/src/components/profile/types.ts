@@ -164,7 +164,7 @@ export const initialProfileData: ProfileData = {
   adviceForBeginners: '',
   advancedStories: initialAdvancedStories,
   socialLinks: initialSocialLinks,
-  isPublic: true,
+  isPublic: false,
   avatarUrl: null,
   coverImageUrl: null,
 }

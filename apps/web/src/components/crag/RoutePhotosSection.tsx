@@ -4,6 +4,7 @@ import { Camera, ChevronLeft, ChevronRight, LogIn, Plus, X } from 'lucide-react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
+import { AscentPhoto } from '@/components/ascent/AscentPhoto'
 import { RouteMediaForm } from '@/components/crag/RouteMediaForm'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/use-toast'
@@ -21,11 +22,26 @@ interface RoutePhotosSectionProps {
 
 interface PhotoItem {
   url: string
-  source: 'static' | 'user'
+  source: 'static' | 'user' | 'ascent'
   caption?: string
   username?: string
   displayName?: string
   storyId?: string
+}
+
+function RoutePhoto({
+  photo,
+  alt,
+  className,
+}: {
+  photo: PhotoItem
+  alt: string
+  className: string
+}) {
+  if (photo.source === 'ascent')
+    return <AscentPhoto src={photo.url} alt={alt} className={className} />
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={photo.url} alt={alt} className={className} />
 }
 
 export function RoutePhotosSection({
@@ -102,7 +118,7 @@ export function RoutePhotosSection({
     ...userAscents.flatMap((ascent) =>
       (ascent.photos || []).map((url) => ({
         url,
-        source: 'user' as const,
+        source: 'ascent' as const,
         caption: ascent.notes || undefined,
         username: ascent.username,
         displayName: ascent.display_name || undefined,
@@ -194,13 +210,12 @@ export function RoutePhotosSection({
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
             {allPhotos.slice(0, 10).map((photo, index) => (
               <button
-                key={`${photo.source}-${photo.storyId || index}`}
+                key={`${photo.source}-${photo.storyId}-${index}`}
                 onClick={() => openLightbox(index)}
                 className="relative aspect-square overflow-hidden rounded-lg bg-gray-100 transition hover:opacity-90"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={photo.url}
+                <RoutePhoto
+                  photo={photo}
                   alt={t('photoAlt', { index: index + 1 })}
                   className="h-full w-full object-cover"
                 />
@@ -250,14 +265,13 @@ export function RoutePhotosSection({
             className="flex max-h-[90vh] max-w-[90vw] flex-col items-center"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={allPhotos[currentPhotoIndex].url}
+            <RoutePhoto
+              photo={allPhotos[currentPhotoIndex]}
               alt={t('photoAlt', { index: currentPhotoIndex + 1 })}
               className="max-h-[80vh] max-w-full object-contain"
             />
             {/* 照片資訊 */}
-            {allPhotos[currentPhotoIndex].source === 'user' && (
+            {allPhotos[currentPhotoIndex].source !== 'static' && (
               <div className="mt-4 text-center text-white">
                 {allPhotos[currentPhotoIndex].caption && (
                   <p className="text-sm">{allPhotos[currentPhotoIndex].caption}</p>

@@ -1,6 +1,10 @@
-import { Hono } from 'hono'
-import { describeRoute } from 'hono-openapi'
+import { isAscentPhotoRef } from '@nobodyclimb/utils'
+import { Hono, type MiddlewareHandler } from 'hono'
+import { describeRoute, validator } from 'hono-openapi'
+import { z } from 'zod'
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
+import { ASCENT_DEFAULT_SQL } from '../repositories/climber-privacy'
+import { cleanupAscentPhotos } from '../services/domain/ascent-photos'
 import { GoalService } from '../services/domain/goals'
 import { RecommendationService } from '../services/domain/recommendation'
 import { Env, UserRouteAscent } from '../types'
@@ -12,8 +16,92 @@ import {
   toBool,
   VALID_ASCENT_TYPES,
 } from '../utils/id'
+import { ascentPhotoRoutes } from './ascent-photos'
 
 export const ascentsRoutes = new Hono<{ Bindings: Env }>()
+
+ascentsRoutes.route('/photos', ascentPhotoRoutes)
+
+const photoConflict = {
+  success: false,
+  error: 'PhotoUnavailable',
+  message: '照片已失效或已用於其他紀錄，請重新選取',
+}
+async function saveAscent(db: D1Database, statements: D1PreparedStatement[]) {
+  try {
+    const [write] = await db.batch(statements)
+    return write
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('ascent_photo_not_available') ||
+        String(error.cause).includes('ascent_photo_not_available'))
+    )
+      return null
+    throw error
+  }
+}
+
+const activeAccount = 'EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1)'
+const forbidden = { success: false, error: 'Forbidden', message: '無法存取此攀登紀錄' }
+
+// JWT 到期前帳號可能已停權。寫入時也在同一條 SQL 重新確認權限。
+// 舊版客戶端未傳發起帳號。新版可阻擋切換登入後才送達的私人請求。
+const ownerQuery = validator(
+  'query',
+  z.object({ expected_user_id: z.string().optional() }),
+  (result, c) => {
+    if (!result.success) return c.json(forbidden, 403)
+  }
+)
+const requireActiveAccount: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  const expected = c.req.query('expected_user_id')
+  if (expected !== undefined && expected !== c.get('userId')) return c.json(forbidden, 403)
+  const active = await c.env.DB.prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1')
+    .bind(c.get('userId'))
+    .first()
+  if (!active) return c.json(forbidden, 403)
+  await next()
+}
+
+// 舊版客戶端固定送 true，只有使用者逐筆選擇公開才可覆蓋私密預設。
+const visibilityInput = validator(
+  'json',
+  z
+    .object({
+      is_public: z.boolean().optional(),
+      visibility_confirmed: z.boolean().optional(),
+      photos: z
+        .array(
+          z
+            .string()
+            .min(1)
+            .max(4096)
+            .refine((value) => isAscentPhotoRef(value) || /^https?:\/\//i.test(value))
+        )
+        .max(5)
+        .refine((items) => new Set(items).size === items.length)
+        .optional(),
+    })
+    .passthrough(),
+  (result, c) => {
+    if (!result.success)
+      return c.json(
+        { success: false, error: 'Bad Request', message: '公開設定或照片格式錯誤' },
+        400
+      )
+  }
+)
+
+function refreshPublicStats(db: D1Database, routeId: string) {
+  return db
+    .prepare(`UPDATE routes SET
+ (ascent_count,community_rating_avg,community_rating_count)=(
+ SELECT COUNT(*), AVG(rating), COUNT(rating) FROM user_route_ascents WHERE route_id=? AND is_public=1)
+ WHERE id=? AND changes() > 0`)
+    .bind(routeId, routeId)
+}
 
 // ============================================
 // GET /ascents - 取得當前使用者的攀爬記錄
@@ -28,9 +116,12 @@ ascentsRoutes.get(
     responses: {
       200: { description: '成功取得攀爬記錄列表' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號已停權或無權存取' },
     },
   }),
   authMiddleware,
+  ownerQuery,
+  requireActiveAccount,
   async (c) => {
     const userId = c.get('userId')
     const { page, limit, offset } = parsePagination(c.req.query('page'), c.req.query('limit'))
@@ -128,9 +219,12 @@ ascentsRoutes.get(
     responses: {
       200: { description: '成功取得攀爬統計資料' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號已停權或無權存取' },
     },
   }),
   authMiddleware,
+  ownerQuery,
+  requireActiveAccount,
   async (c) => {
     const userId = c.get('userId')
     const year = c.req.query('year') // 可選的年份篩選
@@ -282,6 +376,7 @@ ascentsRoutes.get(
   }),
   optionalAuthMiddleware,
   async (c) => {
+    c.header('Cache-Control', 'private, no-store')
     const id = c.req.param('id')
     const userId = c.get('userId')
 
@@ -292,6 +387,7 @@ ascentsRoutes.get(
        r.grade as route_grade,
        r.crag_id,
        c.name as crag_name,
+       u.is_active AS owner_active,
        u.username,
        u.display_name,
        u.avatar_url
@@ -309,14 +405,15 @@ ascentsRoutes.get(
     }
 
     // 檢查隱私設定
-    if (!ascent.is_public && ascent.user_id !== userId) {
+    const { owner_active, ...record } = ascent
+    if (!ascent.is_public && (ascent.user_id !== userId || owner_active !== 1)) {
       return c.json({ success: false, error: 'Forbidden', message: 'This ascent is private' }, 403)
     }
 
     return c.json({
       success: true,
       data: {
-        ...ascent,
+        ...record,
         photos: safeJsonParse<string[]>(ascent.photos as string, []),
         is_public: toBool(ascent.is_public as number),
       },
@@ -338,12 +435,17 @@ ascentsRoutes.post(
       201: { description: '成功新增攀爬記錄' },
       400: { description: '請求參數錯誤，缺少必要欄位或路線不存在' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號已停權或無權存取' },
     },
   }),
   authMiddleware,
+  ownerQuery,
+  requireActiveAccount,
+  visibilityInput,
   async (c) => {
     const userId = c.get('userId')
-    const body = await c.req.json<Partial<UserRouteAscent>>()
+    const visibility = c.req.valid('json')
+    const body = visibility as Omit<Partial<UserRouteAscent>, 'is_public'> & { is_public?: boolean }
 
     // 驗證必要欄位
     if (!body.route_id) {
@@ -386,49 +488,38 @@ ascentsRoutes.post(
 
     const id = generateId()
 
-    await c.env.DB.prepare(
+    const explicit =
+      visibility.is_public === false
+        ? 0
+        : visibility.is_public && visibility.visibility_confirmed
+          ? 1
+          : null
+    const insert = c.env.DB.prepare(
       `INSERT INTO user_route_ascents (
        id, user_id, route_id, ascent_type, ascent_date,
        attempts_count, rating, perceived_grade, notes,
        photos, youtube_url, instagram_url, is_public
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?,${ASCENT_DEFAULT_SQL}) WHERE ${activeAccount} RETURNING id`
+    ).bind(
+      id,
+      userId,
+      body.route_id,
+      body.ascent_type,
+      body.ascent_date,
+      body.attempts_count || 1,
+      body.rating || null,
+      body.perceived_grade || null,
+      body.notes || null,
+      body.photos ? JSON.stringify(body.photos) : null,
+      body.youtube_url || null,
+      body.instagram_url || null,
+      explicit,
+      userId,
+      userId
     )
-      .bind(
-        id,
-        userId,
-        body.route_id,
-        body.ascent_type,
-        body.ascent_date,
-        body.attempts_count || 1,
-        body.rating || null,
-        body.perceived_grade || null,
-        body.notes || null,
-        body.photos ? JSON.stringify(body.photos) : null,
-        body.youtube_url || null,
-        body.instagram_url || null,
-        body.is_public !== undefined ? (body.is_public ? 1 : 0) : 1
-      )
-      .run()
-
-    // 更新路線統計 - 使用增量更新 ascent_count
-    const isPublic = body.is_public !== undefined ? body.is_public : true
-    if (isPublic) {
-      await c.env.DB.prepare('UPDATE routes SET ascent_count = ascent_count + 1 WHERE id = ?')
-        .bind(body.route_id)
-        .run()
-    }
-
-    // rating 需要重新計算平均值
-    if (body.rating) {
-      await c.env.DB.prepare(
-        `UPDATE routes SET
-         community_rating_avg = (SELECT AVG(rating) FROM user_route_ascents WHERE route_id = ? AND rating IS NOT NULL),
-         community_rating_count = (SELECT COUNT(*) FROM user_route_ascents WHERE route_id = ? AND rating IS NOT NULL)
-       WHERE id = ?`
-      )
-        .bind(body.route_id, body.route_id, body.route_id)
-        .run()
-    }
+    const write = await saveAscent(c.env.DB, [insert, refreshPublicStats(c.env.DB, body.route_id)])
+    if (!write) return c.json(photoConflict, 409)
+    if (!write.results.length) return c.json(forbidden, 403)
 
     // 取得完整記錄
     const ascent = await c.env.DB.prepare(
@@ -436,10 +527,11 @@ ascentsRoutes.post(
      FROM user_route_ascents a
      JOIN routes r ON a.route_id = r.id
      JOIN crags c ON r.crag_id = c.id
-     WHERE a.id = ?`
+     WHERE a.id = ? AND a.user_id = ? AND ${activeAccount}`
     )
-      .bind(id)
+      .bind(id, userId, userId)
       .first()
+    if (!ascent) return c.json(forbidden, 403)
 
     // 非同步觸發 AI 推薦（不阻塞回應）
     const recommendationService = new RecommendationService(c.env)
@@ -493,17 +585,21 @@ ascentsRoutes.put(
     },
   }),
   authMiddleware,
+  ownerQuery,
+  requireActiveAccount,
+  visibilityInput,
   async (c) => {
     const id = c.req.param('id')
     const userId = c.get('userId')
-    const body = await c.req.json<Partial<UserRouteAscent>>()
+    const visibility = c.req.valid('json')
+    const body = visibility as Omit<Partial<UserRouteAscent>, 'is_public'> & { is_public?: boolean }
 
     // 確認記錄存在且屬於當前使用者
     const existing = await c.env.DB.prepare(
-      'SELECT id, user_id, route_id FROM user_route_ascents WHERE id = ?'
+      'SELECT id, user_id, route_id, is_public FROM user_route_ascents WHERE id = ?'
     )
       .bind(id)
-      .first<{ id: string; user_id: string; route_id: string }>()
+      .first<{ id: string; user_id: string; route_id: string; is_public: number }>()
 
     if (!existing) {
       return c.json({ success: false, error: 'Not Found', message: 'Ascent not found' }, 404)
@@ -543,8 +639,17 @@ ascentsRoutes.put(
     }
 
     if (body.is_public !== undefined) {
-      updates.push('is_public = ?')
-      values.push(body.is_public ? 1 : 0)
+      if (body.is_public && !existing.is_public && !visibility.visibility_confirmed) {
+        return c.json(
+          { success: false, error: 'Bad Request', message: '請確認是否公開此紀錄' },
+          400
+        )
+      }
+      // 舊客戶端編輯公開紀錄時可能連同原值送出，不得覆寫剛由其他分頁改為私密的設定。
+      if (!body.is_public || visibility.visibility_confirmed) {
+        updates.push('is_public = ?')
+        values.push(body.is_public ? 1 : 0)
+      }
     }
 
     if (updates.length === 0) {
@@ -552,32 +657,29 @@ ascentsRoutes.put(
     }
 
     updates.push("updated_at = datetime('now')")
-    values.push(id)
+    values.push(id, userId, existing.route_id, userId)
 
-    await c.env.DB.prepare(`UPDATE user_route_ascents SET ${updates.join(', ')} WHERE id = ?`)
-      .bind(...values)
-      .run()
-
-    // 更新路線統計
-    await c.env.DB.prepare(
-      `UPDATE routes SET
-       ascent_count = (SELECT COUNT(*) FROM user_route_ascents WHERE route_id = ? AND is_public = 1),
-       community_rating_avg = (SELECT AVG(rating) FROM user_route_ascents WHERE route_id = ? AND rating IS NOT NULL),
-       community_rating_count = (SELECT COUNT(*) FROM user_route_ascents WHERE route_id = ? AND rating IS NOT NULL)
-     WHERE id = ?`
-    )
-      .bind(existing.route_id, existing.route_id, existing.route_id, existing.route_id)
-      .run()
+    const write = await saveAscent(c.env.DB, [
+      c.env.DB.prepare(
+        `UPDATE user_route_ascents SET ${updates.join(', ')} WHERE id = ? AND user_id = ? AND route_id = ? AND ${activeAccount} RETURNING id`
+      ).bind(...values),
+      refreshPublicStats(c.env.DB, existing.route_id),
+    ])
+    if (!write) return c.json(photoConflict, 409)
+    if (!write.results.length) return c.json(forbidden, 403)
+    if (body.photos !== undefined && c.env.ASCENT_PHOTOS)
+      c.executionCtx.waitUntil(cleanupAscentPhotos(c.env, id))
 
     const ascent = await c.env.DB.prepare(
       `SELECT a.*, r.name as route_name, r.grade as route_grade, c.name as crag_name
      FROM user_route_ascents a
      JOIN routes r ON a.route_id = r.id
      JOIN crags c ON r.crag_id = c.id
-     WHERE a.id = ?`
+     WHERE a.id = ? AND a.user_id = ? AND ${activeAccount}`
     )
-      .bind(id)
+      .bind(id, userId, userId)
       .first()
+    if (!ascent) return c.json(forbidden, 403)
 
     return c.json({
       success: true,
@@ -607,20 +709,20 @@ ascentsRoutes.delete(
     },
   }),
   authMiddleware,
+  ownerQuery,
+  requireActiveAccount,
   async (c) => {
     const id = c.req.param('id')
     const userId = c.get('userId')
 
     const existing = await c.env.DB.prepare(
-      'SELECT id, user_id, route_id, is_public, rating FROM user_route_ascents WHERE id = ?'
+      'SELECT id, user_id, route_id FROM user_route_ascents WHERE id = ?'
     )
       .bind(id)
       .first<{
         id: string
         user_id: string
         route_id: string
-        is_public: number
-        rating: number | null
       }>()
 
     if (!existing) {
@@ -634,29 +736,15 @@ ascentsRoutes.delete(
       )
     }
 
-    await c.env.DB.prepare('DELETE FROM user_route_ascents WHERE id = ?').bind(id).run()
+    const [write] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `DELETE FROM user_route_ascents WHERE id = ? AND user_id = ? AND route_id = ? AND ${activeAccount} RETURNING id`
+      ).bind(id, userId, existing.route_id, userId),
+      refreshPublicStats(c.env.DB, existing.route_id),
+    ])
+    if (!write.results.length) return c.json(forbidden, 403)
 
-    // 更新路線統計 - 使用增量更新
-    if (existing.is_public) {
-      await c.env.DB.prepare(
-        'UPDATE routes SET ascent_count = MAX(0, ascent_count - 1) WHERE id = ?'
-      )
-        .bind(existing.route_id)
-        .run()
-    }
-
-    // 如果有 rating 則重新計算平均值
-    if (existing.rating !== null) {
-      await c.env.DB.prepare(
-        `UPDATE routes SET
-         community_rating_avg = (SELECT AVG(rating) FROM user_route_ascents WHERE route_id = ? AND rating IS NOT NULL),
-         community_rating_count = (SELECT COUNT(*) FROM user_route_ascents WHERE route_id = ? AND rating IS NOT NULL)
-       WHERE id = ?`
-      )
-        .bind(existing.route_id, existing.route_id, existing.route_id)
-        .run()
-    }
-
+    if (c.env.ASCENT_PHOTOS) c.executionCtx.waitUntil(cleanupAscentPhotos(c.env, id))
     return c.json({ success: true, message: 'Ascent deleted successfully' })
   }
 )

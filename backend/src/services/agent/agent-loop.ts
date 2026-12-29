@@ -23,6 +23,7 @@ import { truncateProgressOutput } from './types'
 // ---------------------------------------------------------------------------
 
 interface EngineConfig {
+  gradeNotice?: () => string | undefined
   provider: AIProvider
   registry: ToolRegistry
   ctx: ToolContext
@@ -32,6 +33,7 @@ interface EngineConfig {
 }
 
 export interface ToolCallTrace {
+  outcome: 'success' | 'error' | 'rejected'
   name: string
   durationMs: number
   resultCount?: number
@@ -70,6 +72,7 @@ export const FINAL_ANSWER_PROMPT =
 const TOOL_CALL_TEXT_PATTERN = /^\[呼叫工具:/
 
 interface EngineResult {
+  fixedGoalNotice?: true
   answer: string
   turnCount: number
   toolCallCount: number
@@ -174,7 +177,7 @@ export async function runAgentLoop(
       cbState = callResult.circuitBreakerState
     } catch (err) {
       // LLM call 失敗 → 結束 loop
-      endSpan(turnSpan, { output: { error: String(err) }, level: 'ERROR' })
+      endSpan(turnSpan, { output: { error: 'generation_failed' }, level: 'ERROR' })
       throw err
     }
     const callDuration = Date.now() - callStart
@@ -187,8 +190,8 @@ export async function runAgentLoop(
     logGeneration(turnSpan, {
       name: 'orchestrator-call',
       model: usedModel,
-      input: messages[messages.length - 1],
-      output: response.content ?? `[${response.toolCalls.length} tool calls]`,
+      input: { message_count: messages.length },
+      output: `chars=${response.content?.length ?? 0}`,
       usage: {
         promptTokens: response.usage.input,
         completionTokens: response.usage.output,
@@ -260,7 +263,7 @@ export async function runAgentLoop(
       }
 
       // 後續輪次沒有 tool calls → 最終答案
-      endSpan(turnSpan, { output: { answer: trimmedContent } })
+      endSpan(turnSpan, { output: { answer_length: trimmedContent.length } })
       return {
         answer: trimmedContent,
         turnCount: turn,
@@ -302,6 +305,7 @@ export async function runAgentLoop(
       llmDurationMs: callDuration,
       tools: toolResults.map((r) => ({
         name: r.toolName,
+        outcome: r.isError ? 'error' : r.metadata?.rejected === true ? 'rejected' : 'success',
         durationMs: r.durationMs,
         resultCount:
           typeof r.metadata?.resultCount === 'number' ? r.metadata.resultCount : undefined,
@@ -313,6 +317,29 @@ export async function runAgentLoop(
       usedFallback,
       reasoningChars,
     })
+
+    // 單一目標已排入回應，不再把成功結果送回模型改寫。其他工具、重試及失敗維持完整流程。
+    const notice = config.gradeNotice?.()
+    if (
+      notice &&
+      turn === 1 &&
+      response.toolCalls.length === 1 &&
+      toolResults.length === 1 &&
+      toolResults[0].toolName === 'draft_goal_change' &&
+      !toolResults[0].isError &&
+      toolResults[0].metadata?.rejected === false
+    ) {
+      endSpan(turnSpan, { output: { tool_calls: 1, tool_results: 1 } })
+      throwIfAborted(opts.signal)
+      return {
+        answer: notice,
+        fixedGoalNotice: true,
+        turnCount: turn,
+        toolCallCount: totalToolCalls,
+        turnTraces,
+        sources: mergeSources(collectedSources),
+      }
+    }
 
     // tool 結果以 role: 'tool' 寫入歷史，與 tool call id 配對；不支援 tool 訊息的模型由 provider 攤平成純文字。
     // 「直接回答、以使用者聲明為準」的規定已移到 system prompt，不再混進工具結果裡。
@@ -393,10 +420,10 @@ export async function runAgentLoop(
       name: 'orchestrator-final-answer',
       startTime: new Date(finalCallStart),
       model: ctx.models.orchestrator.model,
-      input: finalMessages[finalMessages.length - 1],
-      output: finalContent,
+      input: { message_count: finalMessages.length },
+      output: `chars=${finalContent.length}`,
     })
-    endSpan(finalSpan, { output: { answer: finalContent } })
+    endSpan(finalSpan, { output: { answer_length: finalContent.length } })
     return {
       answer: finalContent,
       turnCount: turn + 1,
@@ -405,7 +432,7 @@ export async function runAgentLoop(
       sources: mergeSources(collectedSources),
     }
   } catch (err) {
-    endSpan(finalSpan, { output: { error: String(err) }, level: 'ERROR' })
+    endSpan(finalSpan, { output: { error: 'generation_failed' }, level: 'ERROR' })
     throw err
   }
 }
@@ -646,6 +673,21 @@ async function executeTools(
   return results
 }
 
+/**
+ * 工具快取鍵。KV 快取是所有使用者共用的，個人化工具（user_profile 輸入常是 {}）
+ * 若只用輸入當鍵，會把前一位使用者的資料回給下一位；因此預設帶使用者 ID，
+ * 公開資料工具明確標 cacheScope: 'shared' 才共用。語系也會影響輸出，一律帶上。
+ */
+export function buildToolCacheKey(
+  tool: Pick<Tool, 'cacheScope'>,
+  namespace: string,
+  input: unknown,
+  ctx: Pick<ToolContext, 'userId' | 'locale'>
+): string {
+  const scope = tool.cacheScope === 'shared' ? 'shared' : `u:${ctx.userId ?? 'anon'}`
+  return `${namespace}:${scope}:l:${ctx.locale}:${hashForCache(JSON.stringify(input))}`
+}
+
 async function executeSingleTool(
   tc: { id: string; name: string; input: unknown },
   tool: Tool,
@@ -655,13 +697,13 @@ async function executeSingleTool(
   parentSpan: ReturnType<typeof startSpan>,
   onProgress?: (event: ProgressEvent) => Promise<void>
 ): Promise<ToolExecutionResult> {
-  const toolSpan = startSpan(parentSpan, `tool:${tc.name}`, tc.input)
+  const toolSpan = startSpan(parentSpan, `tool:${tc.name}`)
   const startTime = Date.now()
 
   // Tool 不在 registry 中（已被移除或不存在）
   if (!registry.getTool(tc.name)) {
     const errorMsg = `工具 ${tc.name} 不可用`
-    endSpan(toolSpan, { output: { error: errorMsg }, level: 'WARNING' })
+    endSpan(toolSpan, { output: { error: 'tool_failed' }, level: 'WARNING' })
     return {
       toolCallId: tc.id,
       toolName: tc.name,
@@ -675,8 +717,7 @@ async function executeSingleTool(
   // 公開路線搜尋的 v1 快取只有文字，缺少回答所需的站內與影片連結。
   const cacheRoutes = tc.name === 'search_routes'
   const namespace = cacheRoutes ? 'search_routes:v2' : tc.name
-  const cacheKey =
-    tool.cacheTTL > 0 ? `${namespace}:${hashForCache(JSON.stringify(tc.input))}` : null
+  const cacheKey = tool.cacheTTL > 0 ? buildToolCacheKey(tool, namespace, tc.input, ctx) : null
   if (cacheKey) {
     const cached = await ctx.cache.get<string | ToolResult>(cacheKey)
     if (cached !== null) {
@@ -757,7 +798,11 @@ async function executeSingleTool(
     }
 
     endSpan(toolSpan, {
-      output: { contentLength: content.length, ...formatted.metadata },
+      output: {
+        contentLength: content.length,
+        resultCount: formatted.metadata?.resultCount,
+        rejected: formatted.metadata?.rejected === true,
+      },
       metadata: { latency_ms: latencyMs, cache_hit: false },
     })
 
@@ -798,7 +843,7 @@ async function executeSingleTool(
       }).catch(() => {})
     }
 
-    endSpan(toolSpan, { output: { error: errorMsg }, level: 'ERROR' })
+    endSpan(toolSpan, { output: { error: 'tool_failed' }, level: 'ERROR' })
 
     return {
       toolCallId: tc.id,

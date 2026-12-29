@@ -238,8 +238,8 @@ export const biographyService = {
       try {
         await apiClient.post('/biographies', {
           name: '攀岩者',
-          is_public: 1,
-          visibility: 'public',
+          is_public: 0,
+          visibility: 'private',
         })
         const response = await apiClient.put('/biographies/me', data)
         return { success: true, data: response.data }

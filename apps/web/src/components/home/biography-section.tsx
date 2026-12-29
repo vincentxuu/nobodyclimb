@@ -12,12 +12,7 @@ import { useBiographyQuestionText } from '@/lib/hooks/useBiographyQuestions'
 import { useBiographyTagText } from '@/lib/hooks/useBiographyTagText'
 import { Biography } from '@/lib/types'
 import { getDisplayNameForVisibility, getDisplayTags } from '@/lib/utils/biography'
-import {
-  cacheHomeBiographies,
-  getCachedHomeBiographies,
-  isHomeBiographiesCacheExpired,
-  ONE_LINER_QUESTIONS,
-} from '@/lib/utils/biography-cache'
+import { clearLegacyBiographyCache, ONE_LINER_QUESTIONS } from '@/lib/utils/biography-cache'
 import { getDefaultAvatarUrl, getDefaultCoverUrl, isSvgUrl } from '@/lib/utils/image'
 
 interface ClimberCardProps {
@@ -236,31 +231,17 @@ export function BiographySection() {
     if (hasFetched.current) return
     hasFetched.current = true
 
-    // 優先使用緩存數據（stale-while-revalidate 模式）
-    const cached = getCachedHomeBiographies()
-    if (cached && cached.length > 0) {
-      setBiographies(cached)
-      setLoading(false)
-
-      // 如果緩存未過期，不需要重新請求
-      if (!isHomeBiographiesCacheExpired()) {
-        return
-      }
-      // 緩存過期，在背景靜默更新
-    }
-
+    clearLegacyBiographyCache()
     try {
       const response = await biographyService.getFeaturedBiographies(3)
       if (response.success && response.data) {
-        setBiographies(response.data)
-        cacheHomeBiographies(response.data)
+        setBiographies(response.data.filter((person) => person.visibility === 'public'))
+      } else {
+        setError(t('loadBiographiesError'))
       }
     } catch (err) {
       console.error('Failed to load biographies:', err)
-      // 如果有緩存數據，使用緩存數據而不顯示錯誤
-      if (!cached || cached.length === 0) {
-        setError(t('loadBiographiesError'))
-      }
+      setError(t('loadBiographiesError'))
     } finally {
       setLoading(false)
     }

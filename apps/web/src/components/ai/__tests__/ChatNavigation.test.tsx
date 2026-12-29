@@ -1,15 +1,27 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { renderToString } from 'react-dom/server.node'
 import { ChatClient } from '@/app/[locale]/chat/ChatClient'
-import { expandChatUrl, takeExpandedDraft } from '@/lib/chat/expand'
+import {
+  clearExpansionOnAccountChange,
+  expandChatUrl,
+  restoreExpandedCards,
+  takeExpandedDraft,
+} from '@/lib/chat/expand'
+import type { ChatMessageData } from '@/lib/chat/messages'
 import { ChatWidget } from '../ChatWidget'
 
+let mockUser: { id: string } | null = { id: 'u1' }
 const mockPool = ['試問']
 const mockPush = jest.fn()
 const mockAsk = jest.fn()
+const mockConfirm = jest.fn()
 const mockMessages = jest.fn()
 const mockSessions = jest.fn()
-jest.mock('@/i18n/navigation', () => ({ Link: 'a', useRouter: () => ({ push: mockPush }) }))
+jest.mock('@/i18n/navigation', () => ({
+  Link: 'a',
+  usePathname: () => window.location.pathname,
+  useRouter: () => ({ push: mockPush }),
+}))
 jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
@@ -17,14 +29,34 @@ jest.mock('next-intl', () => ({
   useLocale: () => 'zh',
   useTranslations: () => Object.assign((key: string) => key, { raw: () => mockPool }),
 }))
-jest.mock('@/store/authStore', () => ({
-  useAuthStore: (select: (s: { user: { id: string } }) => unknown) =>
-    select({ user: { id: 'u1' } }),
-}))
+jest.mock('@/store/authStore', () => {
+  const getState = () => {
+    const user = mockUser
+    return { user, status: user ? 'signIn' : 'signOut', isLoading: false }
+  }
+  return {
+    useAuthStore: Object.assign(
+      (select: (s: ReturnType<typeof getState>) => unknown) => select(getState()),
+      { getState }
+    ),
+  }
+})
+
 jest.mock('@/components/rank/RankBadge', () => ({ RankBadge: () => null }))
-jest.mock('../ChatMessage', () => ({
-  ChatMessage: ({ message }: { message: { content: string } }) => <p>{message.content}</p>,
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
 }))
+jest.mock('../ChatMessage', () => {
+  const { GoalDraftCards } = jest.requireActual('../goal-draft-cards')
+  return {
+    ChatMessage: ({ message }: { message: ChatMessageData }) => (
+      <>
+        <p>{message.content}</p>
+        {message.drafts && <GoalDraftCards drafts={message.drafts} />}
+      </>
+    ),
+  }
+})
 jest.mock('@/components/ai-elements/suggestion', () => ({
   Suggestions: 'div',
   Suggestion: ({ suggestion, onClick }: { suggestion: string; onClick: (q: string) => void }) => (
@@ -35,6 +67,7 @@ jest.mock('@/components/ai-elements/suggestion', () => ({
 }))
 jest.mock('@/lib/api/ai', () => ({
   getMyQuota: async () => null,
+  confirmGoalDraft: (...args: unknown[]) => mockConfirm(...args),
   getChatSessionsPage: () => mockSessions(),
   getChatMessages: (id: string) => mockMessages(id),
   createChatSession: async () => ({ id: 'created' }),
@@ -42,11 +75,40 @@ jest.mock('@/lib/api/ai', () => ({
   askAIStream: async (
     { query }: { query: string },
     _token: unknown,
-    done: (event: unknown) => void
-  ) => done(mockAsk(query)),
+    done: (event: unknown) => void,
+    _error: unknown,
+    _signal: unknown,
+    _progress: unknown,
+    _reset: unknown,
+    onDraft: (draft: unknown) => void
+  ) => {
+    const { drafts, ...response } = mockAsk(query)
+    drafts?.forEach(onDraft)
+    done(response)
+  },
 }))
 
+it('個人頁小窗避開手機底部導覽，離開個人頁恢復原位', () => {
+  const initial = window.location.href
+  try {
+    window.history.replaceState(null, '', '/profile/consents')
+    const view = render(<ChatWidget />)
+    const launcher = () => screen.getByRole('button', { name: 'openWidget' })
+    expect(launcher()).toHaveClass('bottom-20', 'md:bottom-6')
+    window.history.replaceState(null, '', '/profile/goals')
+    view.rerender(<ChatWidget />)
+    expect(launcher()).toHaveClass('bottom-20')
+    window.history.replaceState(null, '', '/chat')
+    view.rerender(<ChatWidget />)
+    expect(launcher()).toHaveClass('bottom-6')
+    expect(launcher()).not.toHaveClass('bottom-20')
+  } finally {
+    window.history.replaceState(null, '', initial)
+  }
+})
+
 beforeEach(() => {
+  mockUser = { id: 'u1' }
   jest.clearAllMocks()
   window.history.replaceState(null, '', '/')
   mockSessions.mockResolvedValue({
@@ -98,6 +160,7 @@ it('小窗另開新對話後展開，全頁不載回舊串；草稿只在記憶�
   expect(mockSessions).toHaveBeenCalledTimes(1)
   expect(mockMessages).toHaveBeenCalledTimes(1)
   fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await screen.findByRole('button', { name: 'expand' })
   expect(
     screen
       .getAllByRole('textbox')
@@ -146,6 +209,109 @@ it('草稿不可跨帳號交接或重複讀取', () => {
   const id = new URL(expandChatUrl('s1', 'u1', 'draft'), window.location.href).searchParams.get(
     'expand'
   )!
-  expect(takeExpandedDraft(id, 'u2')).toBe('')
-  expect(takeExpandedDraft(id, 'u1')).toBe('')
+  expect(takeExpandedDraft(id, 'u2', 's1')).toBeUndefined()
+  expect(takeExpandedDraft(id, 'u1', 's1')).toBeUndefined()
+})
+
+it('小窗編輯後展開保留草稿卡，重新開啟同一連結不會取回票證', async () => {
+  const draft = {
+    id: 'd1',
+    operation_id: 'op1',
+    module: 'goals',
+    approval_token: 'private-ticket',
+    payload: { action: 'create', goal_type: 'grade', title: '難度', target: '5.12a' },
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  }
+  mockAsk.mockReturnValue({ answer: '請確認', query_id: 'q1', sources: [], drafts: [draft] })
+  render(<ChatWidget />)
+  fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await screen.findByText('之前的回答')
+  fireEvent.click(screen.getByRole('button', { name: '再問' }))
+  fireEvent.change(await screen.findByDisplayValue('5.12a'), { target: { value: '5.12b' } })
+  fireEvent.click(screen.getByRole('button', { name: 'expand' }))
+  const url = mockPush.mock.calls[0][0]
+  expect(url).not.toContain('private-ticket')
+  expect(url).not.toContain('5.12b')
+  mockMessages.mockResolvedValue([
+    { id: 'stored', role: 'assistant', content: '請確認', query_id: 'q1' },
+  ])
+  window.history.replaceState(null, '', url)
+  const page = render(<ChatClient />)
+  expect(await screen.findByDisplayValue('5.12b')).toBeEnabled()
+  mockConfirm.mockResolvedValue({ goal_id: 'g1', undo_token: 'private-undo' })
+  fireEvent.click(screen.getByRole('button', { name: 'drafts.confirm' }))
+  await screen.findByRole('button', { name: 'drafts.undo' })
+  expect(mockConfirm).toHaveBeenCalledWith('d1', {
+    approval_token: 'private-ticket',
+    payload: { ...draft.payload, target: '5.12b' },
+  })
+  page.unmount()
+  window.history.replaceState(null, '', url)
+  render(<ChatClient />)
+  await screen.findByText('請確認')
+  expect(screen.queryByDisplayValue('5.12b')).toBeNull()
+})
+
+it('不同對話、切換帳號後返回皆不可取得原交接', () => {
+  const expand = () =>
+    new URL(expandChatUrl('s1', 'u1', '秘密'), location.href).searchParams.get('expand')!
+  expect(takeExpandedDraft(expand(), 'u1', 's2')).toBeUndefined()
+  const id = expand()
+  clearExpansionOnAccountChange('u2')
+  expect(takeExpandedDraft(id, 'u1', 's1')).toBeUndefined()
+})
+
+it('只附加於唯一、已完成、同一 queryId 的回答', () => {
+  const answer: ChatMessageData = { id: 'a', role: 'assistant', content: '確認', queryId: 'q1' }
+  const cards = new Map([['q1', []]])
+  const history: ChatMessageData[] = [answer, { ...answer, id: 'b' }, { ...answer, queryId: 'q2' }]
+  expect(restoreExpandedCards(history, cards)).toStrictEqual(history)
+  for (const msg of [
+    { ...answer, status: 'stopped' },
+    { ...answer, role: 'user' },
+  ] as const) {
+    expect(restoreExpandedCards([msg], cards)).toStrictEqual([msg])
+  }
+})
+
+it.each([false, true])('歷史載入中切換帳號不顯示前一人的標題，經過登出 %s', async (logout) => {
+  const view = render(<ChatWidget />)
+  fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await screen.findByText('之前的回答')
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'A 未送出的內容' } })
+  let release!: () => void
+  mockSessions.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve({
+            sessions: [{ id: 'a', title: 'A 私人歷史', updated_at: 1 }],
+            pagination: { total_pages: 3 },
+          })
+      })
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'history' }))
+  expect(release).toBeDefined()
+  if (logout) {
+    mockUser = null
+    view.rerender(<ChatWidget />)
+  }
+  mockSessions.mockResolvedValue({
+    sessions: [{ id: 'b', title: 'B 的歷史', updated_at: 1 }],
+    pagination: { total_pages: 1 },
+  })
+  mockMessages.mockResolvedValue([{ id: 'b1', role: 'assistant', content: 'B 的回答' }])
+  mockUser = { id: 'u2' }
+  view.rerender(<ChatWidget />)
+  await act(async () => {
+    release()
+  })
+  expect(screen.queryByText('A 私人歷史')).toBeNull()
+  expect(screen.queryByText('之前的回答')).toBeNull()
+  expect(screen.queryByDisplayValue('A 未送出的內容')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await screen.findByText('B 的回答')
+  fireEvent.click(screen.getByRole('button', { name: 'history' }))
+  await screen.findByText('B 的歷史')
+  expect(screen.queryByText('A 私人歷史')).toBeNull()
 })

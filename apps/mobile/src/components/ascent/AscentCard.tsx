@@ -9,6 +9,7 @@ import { Instagram, MapPin, Pencil, Star, Trash2, Youtube } from 'lucide-react-n
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AscentType } from '@/lib/constants/ascent'
 import { ASCENT_TYPE_COLORS, ASCENT_TYPE_LABELS } from '@/lib/constants/ascent'
+import { AscentPhoto } from './AscentPhoto'
 
 interface Ascent {
   id: string
@@ -24,6 +25,7 @@ interface Ascent {
   rating?: number
   perceived_grade?: string | null
   notes?: string
+  photos?: string[]
   youtube_url?: string | null
   instagram_url?: string | null
 }
@@ -108,6 +110,14 @@ export function AscentCard({ ascent, onEdit, onDelete }: AscentCardProps) {
         </Text>
       ) : null}
 
+      {!!ascent.photos?.length && (
+        <View style={styles.photos}>
+          {ascent.photos.slice(0, 5).map((uri, i) => (
+            <AscentPhoto key={`${i}-${uri}`} uri={uri} style={styles.photo} />
+          ))}
+        </View>
+      )}
+
       {ascent.youtube_url || ascent.instagram_url ? (
         <View style={styles.mediaRow}>
           {ascent.youtube_url ? (
@@ -135,6 +145,8 @@ export function AscentCard({ ascent, onEdit, onDelete }: AscentCardProps) {
 }
 
 const styles = StyleSheet.create({
+  photos: { flexDirection: 'row', gap: SPACING.xs },
+  photo: { flex: 1, aspectRatio: 1, maxWidth: SPACING.xl * 2, borderRadius: BORDER_RADIUS.sm },
   card: {
     backgroundColor: WB_COLORS[5],
     borderRadius: BORDER_RADIUS.md,

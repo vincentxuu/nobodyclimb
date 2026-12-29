@@ -8,6 +8,7 @@ import type { PersonalityTypeCode } from '@nobodyclimb/types'
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
 import { authMiddleware } from '../middleware/auth'
+import { isAdult, isCampusBoard } from '../services/agent/safety'
 import { analyzeWeaknessesStructured } from '../services/agent/sub-agents/weakness-analysis'
 import { gradeToNumeric } from '../services/core/climbing-schema'
 import type { Env } from '../types'
@@ -35,11 +36,16 @@ coachingRoutes.get(
     responses: {
       200: { description: '成功取得教練分析' },
       401: { description: '未授權' },
+      403: { description: '帳號已切換' },
     },
   }),
   authMiddleware,
   async (c) => {
     const userId = c.get('userId')
+    c.header('Cache-Control', 'private, no-store')
+    const expected = c.req.query('expected_user_id')
+    if (expected !== undefined && expected !== userId)
+      return c.json({ success: false, error: 'Account Changed', message: '帳號已切換' }, 403)
     const db = c.env.DB
 
     const [user, recentAscents, stats, typeDistribution] = await Promise.all([
@@ -141,7 +147,11 @@ coachingRoutes.get(
     }
 
     // Weaknesses
+    const adult = await isAdult(c.env.DB, userId)
+    const allowed = (text: string) => adult || !isCampusBoard(text)
     const weaknesses = analyzeWeaknessesStructured(trainingData, personalityTypeCode)
+      .filter((item) => allowed(item.description))
+      .map((item) => ({ ...item, exercises: item.exercises.filter(allowed) }))
 
     // Level recommendation
     const levelRec = TRAINING_BY_LEVEL.find((l) => l.level === levelKey)
@@ -150,7 +160,7 @@ coachingRoutes.get(
       const exercises = levelRec.recommendedExerciseIds
         .map((id) => {
           const ex = getExerciseById(id)
-          if (!ex) return null
+          if (!ex || !allowed(id) || !allowed(ex.nameZh)) return null
           return {
             nameZh: ex.nameZh,
             reps: ex.reps,
@@ -164,8 +174,8 @@ coachingRoutes.get(
       levelRecommendation = {
         label: levelRec.labelZh,
         daysPerWeek: levelRec.daysPerWeek,
-        focusAreas: [...levelRec.focusAreas],
-        avoid: [...levelRec.avoid],
+        focusAreas: levelRec.focusAreas.filter(allowed),
+        avoid: levelRec.avoid.filter(allowed),
         exercises,
       }
     }
@@ -210,20 +220,20 @@ coachingRoutes.get(
     try {
       const goalsResult = await db
         .prepare(
-          "SELECT title, target, current_progress, status FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 5"
+          "SELECT title, target, current_value, status FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC,id DESC LIMIT 5"
         )
         .bind(userId)
         .all<{
           title: string
           target: string
-          current_progress: string | null
+          current_value: string | null
           status: string
         }>()
 
       goals = (goalsResult.results ?? []).map((g) => ({
         title: g.title,
         target: g.target,
-        currentProgress: g.current_progress,
+        currentProgress: g.current_value,
         status: g.status,
       }))
     } catch {

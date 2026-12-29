@@ -275,7 +275,11 @@ export interface TokenUsageInfo {
 // Pipeline steps 可存取的 QueryService 方法子集
 export interface QueryServiceStepMethods {
   // 快取
-  checkSemanticCache(queryVector: number[], threshold: number): Promise<AIAskResponse | null>
+  checkSemanticCache(
+    queryVector: number[],
+    threshold: number,
+    locale?: AIAskRequest['locale']
+  ): Promise<AIAskResponse | null>
   storeSemanticCache(vectorId: string, queryVector: number[], cacheKey: string): Promise<void>
   hashQuery(query: string): string
   // Query 處理
@@ -492,6 +496,7 @@ export interface QueryServiceStepMethods {
   }>
   // 日誌
   logQuery(params: {
+    privateContext?: boolean
     userId: string | null
     query: string
     response: string

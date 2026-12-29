@@ -24,11 +24,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useToast } from '@/components/ui/Toast'
 import { ASCENT_TYPE_LABELS, type AscentType } from '@/lib/constants/ascent'
 import {
+  ascentOwner,
   useDeleteAscent,
   useMyAscentStats,
   useMyAscents,
   useUpdateAscent,
 } from '@/lib/hooks/useAscents'
+
+import { useAuthStore } from '@/store/authStore'
 
 interface Ascent {
   id: string
@@ -66,6 +69,11 @@ const AscentsListSeparator = () => <View style={{ height: SPACING.sm }} />
 const PAGE_SIZE = 10
 
 export default function AscentsPage() {
+  const owner = useAuthStore(ascentOwner)
+  return owner ? <PrivateAscents key={owner} /> : null
+}
+
+function PrivateAscents() {
   const router = useRouter()
   const toast = useToast()
   const [page, setPage] = useState(1)

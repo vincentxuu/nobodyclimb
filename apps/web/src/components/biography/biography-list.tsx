@@ -11,13 +11,10 @@ import { useBiographyQuestionText } from '@/lib/hooks/useBiographyQuestions'
 import { useBiographyTagText } from '@/lib/hooks/useBiographyTagText'
 import { Biography } from '@/lib/types'
 import { getDisplayNameForVisibility, getDisplayTags } from '@/lib/utils/biography'
-import {
-  cacheBiographyList,
-  getCachedBiographyList,
-  isBiographyListCacheExpired,
-  ONE_LINER_QUESTIONS,
-} from '@/lib/utils/biography-cache'
+import { clearLegacyBiographyCache, ONE_LINER_QUESTIONS } from '@/lib/utils/biography-cache'
 import { getDefaultAvatarUrl, getDefaultCoverUrl, isSvgUrl } from '@/lib/utils/image'
+
+import { useAuthStore } from '@/store/authStore'
 
 // 解析 basic_info_data JSON，優先使用其中的值
 interface BasicInfoData {
@@ -242,7 +239,12 @@ interface BiographyListProps {
   onLoadMoreChange?: (_loadMore: () => void) => void
 }
 
-export function BiographyList({ searchTerm, onTotalChange, onLoadMoreChange }: BiographyListProps) {
+export function BiographyList(props: BiographyListProps) {
+  const { user } = useAuthStore()
+  return <ViewerList key={JSON.stringify([user?.id, props.searchTerm])} {...props} />
+}
+
+function ViewerList({ searchTerm, onTotalChange, onLoadMoreChange }: BiographyListProps) {
   const t = useTranslations('BiographyPage')
   const [biographies, setBiographies] = useState<Biography[]>([])
   const [loading, setLoading] = useState(true)
@@ -250,35 +252,21 @@ export function BiographyList({ searchTerm, onTotalChange, onLoadMoreChange }: B
   const [error, setError] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
-  const initialLoadDone = useRef(false)
-  const prevSearchTerm = useRef(searchTerm)
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    clearLegacyBiographyCache()
+    return () => {
+      active.current = false
+    }
+  }, [])
 
   // 從 API 加載數據
   const loadBiographies = useCallback(
-    async (page: number, append: boolean = false, useCache: boolean = false) => {
-      // 僅在首次載入且沒有搜索詞時使用緩存
-      if (useCache && page === 1 && !searchTerm && !initialLoadDone.current) {
-        const cached = getCachedBiographyList()
-        if (cached && cached.data.length > 0) {
-          setBiographies(cached.data)
-          const hasMoreData = cached.pagination.page < cached.pagination.total_pages
-          setHasMore(hasMoreData)
-          setCurrentPage(1)
-          onTotalChange?.(cached.pagination.total, hasMoreData)
-          setLoading(false)
-
-          // 如果緩存未過期，標記完成並返回
-          if (!isBiographyListCacheExpired()) {
-            initialLoadDone.current = true
-            return
-          }
-          // 緩存過期，在背景靜默更新
-        }
-      }
-
+    async (page: number, append = false) => {
       if (append) {
         setLoadingMore(true)
-      } else if (!useCache) {
+      } else {
         setLoading(true)
       }
       setError(null)
@@ -286,55 +274,29 @@ export function BiographyList({ searchTerm, onTotalChange, onLoadMoreChange }: B
       try {
         const response = await biographyService.getBiographies(page, 20, searchTerm || undefined)
 
+        if (!active.current) return
         if (response.success) {
           setBiographies((prev) => (append ? [...prev, ...response.data] : response.data))
           const hasMoreData = response.pagination.page < response.pagination.total_pages
           setHasMore(hasMoreData)
           setCurrentPage(page)
           onTotalChange?.(response.pagination.total, hasMoreData)
-
-          // 緩存首頁無搜索的數據
-          if (page === 1 && !searchTerm) {
-            cacheBiographyList(response.data, response.pagination)
-          }
         } else {
-          // 如果有緩存數據且 API 失敗，使用緩存
-          const cached = getCachedBiographyList()
-          if (cached && cached.data.length > 0 && !append && !searchTerm) {
-            setBiographies(cached.data)
-            const hasMoreData = cached.pagination.page < cached.pagination.total_pages
-            setHasMore(hasMoreData)
-            onTotalChange?.(cached.pagination.total, hasMoreData)
-          } else {
-            setError(t('loadError'))
-            if (!append) {
-              setBiographies([])
-            }
-            setHasMore(false)
-            onTotalChange?.(0, false)
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load biographies:', err)
-        // 如果有緩存數據且 API 失敗，使用緩存
-        const cached = getCachedBiographyList()
-        if (cached && cached.data.length > 0 && !append && !searchTerm) {
-          setBiographies(cached.data)
-          const hasMoreData = cached.pagination.page < cached.pagination.total_pages
-          setHasMore(hasMoreData)
-          onTotalChange?.(cached.pagination.total, hasMoreData)
-        } else {
-          setError(t('loadErrorAlt'))
-          if (!append) {
-            setBiographies([])
-          }
+          setError(t('loadError'))
+          setBiographies([])
           setHasMore(false)
           onTotalChange?.(0, false)
         }
+      } catch (err) {
+        if (!active.current) return
+        console.error('Failed to load biographies:', err)
+        setError(t('loadErrorAlt'))
+        setBiographies([])
+        setHasMore(false)
+        onTotalChange?.(0, false)
       } finally {
         setLoading(false)
         setLoadingMore(false)
-        initialLoadDone.current = true
       }
     },
     [searchTerm, onTotalChange]
@@ -355,17 +317,8 @@ export function BiographyList({ searchTerm, onTotalChange, onLoadMoreChange }: B
   // 搜索時重新加載
   useEffect(() => {
     const debounceTimer = setTimeout(() => {
-      // 檢查搜索詞是否真的改變了，避免重複請求
-      const isSearchTermChanged = prevSearchTerm.current !== searchTerm
-      prevSearchTerm.current = searchTerm
-
-      if (isSearchTermChanged || !initialLoadDone.current) {
-        setCurrentPage(1)
-        // 首次載入時使用緩存
-        loadBiographies(1, false, !initialLoadDone.current && !searchTerm)
-      }
+      loadBiographies(1)
     }, 300)
-
     return () => clearTimeout(debounceTimer)
   }, [searchTerm, loadBiographies])
 

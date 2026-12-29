@@ -1,5 +1,6 @@
 import { D1Database } from '@cloudflare/workers-types'
 import { Biography } from '../types'
+import { VISIBLE_BIOGRAPHY_SQL } from './biography-content-repository'
 
 /**
  * Biography 基本資訊（從 basic_info_data JSON 解析）
@@ -53,55 +54,26 @@ export interface BiographyQueryOptions {
 export class BiographyRepository {
   constructor(private db: D1Database) {}
 
-  /**
-   * 根據用戶身份產生 visibility WHERE 子句
-   */
-  private getVisibilityWhereClause(userId: string | undefined, tableAlias: string = 'b'): string {
-    const prefix = tableAlias ? `${tableAlias}.` : ''
-
-    if (userId) {
-      // 登入用戶：可看 public、community、anonymous，以及自己的 private
-      return `(
-        ${prefix}visibility = 'public' OR
-        ${prefix}visibility = 'community' OR
-        ${prefix}visibility = 'anonymous' OR
-        (${prefix}visibility = 'private' AND ${prefix}user_id = '${userId}')
-      )`
-    } else {
-      // 未登入用戶：只能看 public 和 anonymous
-      return `(
-        ${prefix}visibility = 'public' OR
-        ${prefix}visibility = 'anonymous'
-      )`
+  // 列表和筆數共用相同的權限及搜尋參數。
+  private filters({ userId, isFeatured, searchTerm }: BiographyQueryOptions) {
+    const clauses = [VISIBLE_BIOGRAPHY_SQL]
+    const params: (number | string | null)[] = [userId ?? null, userId ?? null]
+    if (isFeatured !== undefined) {
+      clauses.push('b.is_featured = ?')
+      params.push(isFeatured ? 1 : 0)
     }
+    if (searchTerm) {
+      clauses.push('(b.name LIKE ? OR b.bio LIKE ? OR b.slug LIKE ?)')
+      const term = `%${searchTerm}%`
+      params.push(term, term, term)
+    }
+    return { whereClause: clauses.join(' AND '), params }
   }
 
-  /**
-   * 查詢 biographies 列表
-   */
   async findMany(options: BiographyQueryOptions): Promise<BiographyListItem[]> {
-    const { page = 1, limit = 20, userId, isFeatured, searchTerm } = options
-
+    const { page = 1, limit = 20 } = options
     const offset = (page - 1) * limit
-    const visibilityClause = this.getVisibilityWhereClause(userId, 'b')
-
-    // 建構 WHERE 條件
-    const conditions = [visibilityClause]
-
-    if (isFeatured !== undefined) {
-      conditions.push(`b.is_featured = ${isFeatured ? 1 : 0}`)
-    }
-
-    if (searchTerm) {
-      conditions.push(`(
-        b.name LIKE '%${searchTerm}%' OR
-        b.bio LIKE '%${searchTerm}%' OR
-        b.slug LIKE '%${searchTerm}%'
-      )`)
-    }
-
-    const whereClause = conditions.join(' AND ')
-
+    const { whereClause, params } = this.filters(options)
     const query = `
       SELECT
         b.id,
@@ -123,7 +95,10 @@ export class BiographyRepository {
       LIMIT ? OFFSET ?
     `
 
-    const result = await this.db.prepare(query).bind(limit, offset).all<BiographyListItem>()
+    const result = await this.db
+      .prepare(query)
+      .bind(...params, limit, offset)
+      .all<BiographyListItem>()
 
     return result.results || []
   }
@@ -132,34 +107,17 @@ export class BiographyRepository {
    * 計算符合條件的 biographies 總數
    */
   async count(options: BiographyQueryOptions): Promise<number> {
-    const { userId, isFeatured, searchTerm } = options
-
-    const visibilityClause = this.getVisibilityWhereClause(userId, 'b')
-
-    // 建構 WHERE 條件
-    const conditions = [visibilityClause]
-
-    if (isFeatured !== undefined) {
-      conditions.push(`b.is_featured = ${isFeatured ? 1 : 0}`)
-    }
-
-    if (searchTerm) {
-      conditions.push(`(
-        b.name LIKE '%${searchTerm}%' OR
-        b.bio LIKE '%${searchTerm}%' OR
-        b.slug LIKE '%${searchTerm}%'
-      )`)
-    }
-
-    const whereClause = conditions.join(' AND ')
-
+    const { whereClause, params } = this.filters(options)
     const query = `
       SELECT COUNT(*) as count
       FROM biographies b
       WHERE ${whereClause}
     `
 
-    const result = await this.db.prepare(query).first<{ count: number }>()
+    const result = await this.db
+      .prepare(query)
+      .bind(...params)
+      .first<{ count: number }>()
     return result?.count || 0
   }
 
@@ -167,8 +125,6 @@ export class BiographyRepository {
    * 根據 ID 查詢單筆 biography
    */
   async findById(id: string, userId?: string): Promise<Biography | null> {
-    const visibilityClause = this.getVisibilityWhereClause(userId, 'b')
-
     const query = `
       SELECT
         b.*,
@@ -179,10 +135,13 @@ export class BiographyRepository {
       FROM biographies b
       LEFT JOIN users u ON b.user_id = u.id
       LEFT JOIN user_ranks ur ON b.user_id = ur.user_id
-      WHERE b.id = ? AND ${visibilityClause}
+      WHERE b.id = ? AND ${VISIBLE_BIOGRAPHY_SQL}
     `
 
-    const result = await this.db.prepare(query).bind(id).first<Biography>()
+    const result = await this.db
+      .prepare(query)
+      .bind(id, userId ?? null, userId ?? null)
+      .first<Biography>()
 
     return result || null
   }
@@ -191,8 +150,6 @@ export class BiographyRepository {
    * 根據 slug 查詢單筆 biography
    */
   async findBySlug(slug: string, userId?: string): Promise<Biography | null> {
-    const visibilityClause = this.getVisibilityWhereClause(userId, 'b')
-
     const query = `
       SELECT
         b.*,
@@ -203,10 +160,13 @@ export class BiographyRepository {
       FROM biographies b
       LEFT JOIN users u ON b.user_id = u.id
       LEFT JOIN user_ranks ur ON b.user_id = ur.user_id
-      WHERE b.slug = ? AND ${visibilityClause}
+      WHERE b.slug = ? AND ${VISIBLE_BIOGRAPHY_SQL}
     `
 
-    const result = await this.db.prepare(query).bind(slug).first<Biography>()
+    const result = await this.db
+      .prepare(query)
+      .bind(slug, userId ?? null, userId ?? null)
+      .first<Biography>()
 
     return result || null
   }

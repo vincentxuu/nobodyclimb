@@ -54,6 +54,7 @@ export interface SkillInvocation {
 }
 
 export interface ResolvedSkill {
+  scope: string
   skillId: string
   slug: string
   displayName: string | null

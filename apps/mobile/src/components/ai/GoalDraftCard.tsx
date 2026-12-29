@@ -11,17 +11,21 @@ import {
   WB_COLORS,
 } from '@nobodyclimb/constants'
 import type { GoalDraft, GoalDraftCard as GoalDraftCardType } from '@nobodyclimb/schemas'
+import { reviewGoalGradeEdit } from '@nobodyclimb/schemas'
 import { Flag, Target, TrendingUp, Undo2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, TextInput, useColorScheme, View } from 'react-native'
 import { Button, Text } from '@/components/ui'
 import {
+  checkGoalDraftOutcome,
   confirmGoalDraft,
   discardGoalDraft,
   getGoalDraftErrorOutcome,
   isGoalDraftExpired,
   undoGoalDraft,
 } from '@/lib/ai/goalDrafts'
+import { useAuthStore } from '@/store/authStore'
+import { PreviewDiffCard } from './PreviewDiffCard'
 
 type CardStatus =
   | 'pending'
@@ -115,10 +119,12 @@ function isValidTargetDate(value: string): boolean {
 }
 
 export function GoalDraftCard({
+  ownsSession,
   draft,
   state,
   onStateChange,
 }: {
+  ownsSession: () => boolean
   draft: GoalDraftCardType
   state?: GoalDraftState
   onStateChange?: (id: string, state: GoalDraftState) => void
@@ -135,6 +141,8 @@ export function GoalDraftCard({
   const { goalType, title, target, notes, targetDate, currentValue } = fields
   // 狀態切換一律帶著已編輯的欄位；本地與父層同步更新（父層未回灌 state 時仍可運作）
   const transition = (next: GoalDraftState) => {
+    // 舊畫面可在帳號切換後才收到回應，不再交付票證或通知父層重讀。
+    if (!ownsSession()) return
     const merged: GoalDraftState = { fields, ...next }
     setLocalState(merged)
     onStateChange?.(draft.id, merged)
@@ -155,15 +163,20 @@ export function GoalDraftCard({
   const isPending = status === 'pending'
   const isExpired = expired || timeExpired
   const isBusy = status === 'confirming' || status === 'discarding' || status === 'undoing'
+  const isDraft = isPending || status === 'confirming' || status === 'discarding'
+  const showDraftHint = isDraft && !isExpired
   const isEditable = isPending && !isExpired
+  const review = isEditable
+    ? reviewGoalGradeEdit(payload, { goal_type: goalType, target, title, notes })
+    : null
 
   // 固定到期時刻即可；過期後不再排程。
   useEffect(() => {
-    if (!isEditable) return
+    if (!showDraftHint) return
     const remaining = Date.parse(draft.expires_at) - Date.now()
     const timer = setTimeout(() => setTimeExpired(true), Math.max(0, remaining))
     return () => clearTimeout(timer)
-  }, [draft.expires_at, isEditable])
+  }, [draft.expires_at, showDraftHint])
 
   const theme = {
     container: isDark ? WB_COLORS[90] : WB_COLORS[5],
@@ -214,7 +227,7 @@ export function GoalDraftCard({
   }
 
   async function handleConfirm() {
-    if (busyRef.current || !isEditable) return
+    if (!ownsSession() || busyRef.current || !isEditable) return
     const nextPayload = buildPayload()
     if (!nextPayload) return
     busyRef.current = true
@@ -228,6 +241,7 @@ export function GoalDraftCard({
         confirmedTitle: title.trim(),
       })
     } catch (error) {
+      if (!ownsSession()) return
       handleDraftError(error, 'confirm')
     } finally {
       busyRef.current = false
@@ -245,8 +259,14 @@ export function GoalDraftCard({
     setErrorMessage(outcome.kind === 'expired' ? null : outcome.message)
   }
 
+  // 只在原帳號仍有效時核對結果。查不到時仍依第一次失敗的狀態提示。
+  async function completed(action: 'undo' | 'discard', error: unknown) {
+    const owner = useAuthStore.getState().user?.id
+    return !!owner && ownsSession() && checkGoalDraftOutcome(owner, draft.id, action, error)
+  }
+
   async function handleDiscard() {
-    if (busyRef.current || !isEditable) return
+    if (!ownsSession() || busyRef.current || !isEditable) return
     busyRef.current = true
     setErrorMessage(null)
     transition({ status: 'discarding' })
@@ -254,14 +274,16 @@ export function GoalDraftCard({
       await discardGoalDraft(draft.id, draft.approval_token)
       transition({ status: 'discarded' })
     } catch (error) {
-      handleDraftError(error, 'discard')
+      if (!ownsSession()) return
+      if (await completed('discard', error)) transition({ status: 'discarded' })
+      else if (ownsSession()) handleDraftError(error, 'discard')
     } finally {
       busyRef.current = false
     }
   }
 
   async function handleUndo() {
-    if (busyRef.current || !undoToken) return
+    if (!ownsSession() || busyRef.current || !undoToken) return
     busyRef.current = true
     setErrorMessage(null)
     transition({ status: 'undoing', confirmedTitle, undoToken })
@@ -269,6 +291,12 @@ export function GoalDraftCard({
       await undoGoalDraft(draft.id, undoToken)
       transition({ status: 'undone', confirmedTitle })
     } catch (error) {
+      if (!ownsSession()) return
+      if (await completed('undo', error)) {
+        transition({ status: 'undone', confirmedTitle })
+        return
+      }
+      if (!ownsSession()) return
       const outcome = getGoalDraftErrorOutcome(error, 'undo')
       if (outcome.kind === 'retry') {
         transition({ status: 'confirmed', confirmedTitle, undoToken })
@@ -325,7 +353,14 @@ export function GoalDraftCard({
 
   return (
     <View
-      style={[styles.container, { backgroundColor: theme.container, borderColor: theme.border }]}
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.container,
+          borderColor: showDraftHint ? theme.inputBorder : theme.border,
+          borderStyle: showDraftHint ? 'dashed' : 'solid',
+        },
+      ]}
     >
       <View style={styles.header}>
         <ActionIcon size={16} color={theme.text} />
@@ -339,7 +374,18 @@ export function GoalDraftCard({
         </Text>
       </View>
 
-      {status === 'pending' || status === 'confirming' || status === 'discarding' ? (
+      {showDraftHint && (
+        <View style={styles.field}>
+          <Text variant="small" fontWeight="600" style={{ color: theme.text }}>
+            ✦ 草稿 · 確認後才生效
+          </Text>
+          <Text variant="caption" style={{ color: theme.muted }}>
+            {action === 'create' ? '依據你在對話中提出的目標' : '依據你的要求與原目標紀錄'}
+          </Text>
+        </View>
+      )}
+
+      {isDraft ? (
         <>
           {action === 'create' && (
             <>
@@ -386,6 +432,15 @@ export function GoalDraftCard({
               {renderField('目標內容', target, setTarget, '目標內容', {
                 placeholder: '例如：5.11c',
               })}
+              {review?.title && (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  variant="small"
+                  style={{ color: theme.text }}
+                >
+                  目標名稱仍提到原本的難度，請確認是否要修改。
+                </Text>
+              )}
               {renderField('目標日期', targetDate, setTargetDate, '目標日期', {
                 placeholder: 'YYYY-MM-DD（可留空）',
                 autoCapitalize: 'none',
@@ -394,13 +449,32 @@ export function GoalDraftCard({
                 placeholder: '可留空',
                 multiline: true,
               })}
+              {review?.notes && (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  variant="small"
+                  style={{ color: theme.text }}
+                >
+                  備註仍提到原本的難度，請確認是否要修改。
+                </Text>
+              )}
             </>
           )}
 
+          {draft.preview && !isExpired && (
+            <PreviewDiffCard preview={draft.preview} currentValue={currentValue} />
+          )}
+
           {action === 'progress' &&
-            renderField('目前進度', currentValue, setCurrentValue, '目前進度', {
-              placeholder: '例如：5.10d',
-            })}
+            renderField(
+              draft.preview ? '新進度' : '目前進度',
+              currentValue,
+              setCurrentValue,
+              draft.preview ? '新進度' : '目前進度',
+              {
+                placeholder: '例如：5.10d',
+              }
+            )}
 
           {isExpired ? (
             <Text variant="small" fontWeight="600" style={{ color: theme.text }}>

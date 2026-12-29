@@ -1,7 +1,7 @@
+import { canCacheAnswer, privateTurn } from '../../../../utils/ai-privacy'
 import { checkOutput } from '../../../../utils/guardrails'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import { limitRouteRecommendations } from '../../../core/recommendation-count'
-import { extractMemoriesFromQuery } from '../../../domain/memory'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
 import {
   buildHybridCandidateSources,
@@ -96,6 +96,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
       }
 
       const queryId = await queryService.logQuery({
+        privateContext: privateTurn(state.request.query, state.request.chat_history),
         userId: state.userId ?? null,
         query,
         response: answer,
@@ -117,9 +118,10 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
 
       const sources: import('../../../../types').AISource[] = []
       const gkResponse = { answer, sources, query_id: queryId, suggested_questions }
-      await state.env.CACHE.put(state.cacheKey, JSON.stringify(gkResponse), {
-        expirationTtl: state.cacheTtl,
-      })
+      if (canCacheAnswer(state.request, gkResponse))
+        await state.env.CACHE.put(state.cacheKey, JSON.stringify(gkResponse), {
+          expirationTtl: state.cacheTtl,
+        })
 
       // Circuit Breaker：LLM generation 成功
       if (state.circuitBreaker) {
@@ -128,12 +130,7 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
 
       // 非同步記憶體萃取
       if (state.userId && state.waitUntilCtx) {
-        const gkGatewayOpts = state.env.AI_GATEWAY_SLUG
-          ? { gateway: { id: state.env.AI_GATEWAY_SLUG } }
-          : undefined
-        state.waitUntilCtx.waitUntil(
-          extractMemoriesFromQuery(query, state.userId, state.env.DB, state.env.AI, gkGatewayOpts)
-        )
+        state.env.requestMemoryExtraction?.()
       }
 
       endSpan(span, { output: { answerLength: answer.length, queryType: 'general-knowledge' } })

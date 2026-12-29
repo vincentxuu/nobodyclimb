@@ -2,15 +2,22 @@
 
 import { CredentialResponse, GoogleLogin } from '@react-oauth/google'
 import { ArrowRight, Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react'
-import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
+import { useEffect, useRef, useState } from 'react'
 import { PageTransition } from '@/components/shared/page-transition'
 import { Button } from '@/components/ui/button'
-import { Link } from '@/i18n/navigation'
+import { Link, useRouter } from '@/i18n/navigation'
 import { GOOGLE_CLIENT_ID } from '@/lib/constants'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { useAuthStore } from '@/store/authStore'
+
+// 僅接受「我的攀岩」入口，語系前綴由 router 加上。
+function loginDestination(locale: string) {
+  const callback = new URLSearchParams(window.location.search).get('callbackUrl')
+  return callback === '/profile/ascents' || callback === `/${locale}/profile/ascents`
+    ? '/profile/ascents'
+    : '/'
+}
 
 /**
  * 登入頁面組件
@@ -21,12 +28,14 @@ export default function LoginPage() {
   const { signIn, signInWithGoogle, isLoading } = useAuth()
   const { status } = useAuthStore()
 
-  // 已登入用戶自動重導向到首頁
+  const locale = useLocale()
+  // 登入狀態可能先於 Google 新用戶資訊更新，登入期間由回呼決定目的地。
+  const authenticating = useRef(false)
   useEffect(() => {
-    if (status === 'signIn') {
-      router.replace('/')
+    if (status === 'signIn' && !authenticating.current) {
+      router.replace(loginDestination(locale))
     }
-  }, [status, router])
+  }, [status, router, locale])
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -39,13 +48,17 @@ export default function LoginPage() {
     setError('')
 
     try {
+      if (authenticating.current) return
+      authenticating.current = true
       const result = await signIn(email, password)
       if (result.success) {
-        router.push('/')
+        router.replace(loginDestination(locale))
       } else {
+        authenticating.current = false
         setError(result.error || t('loginFailed'))
       }
     } catch (err) {
+      authenticating.current = false
       console.error('登入失敗', err)
       setError(t('loginError'))
     }
@@ -59,18 +72,19 @@ export default function LoginPage() {
         return
       }
 
+      if (authenticating.current) return
+      authenticating.current = true
       const result = await signInWithGoogle(credentialResponse.credential)
       if (result.success) {
-        // 新用戶跳轉到 profile-setup，舊用戶跳轉到首頁
-        if (result.isNewUser) {
-          router.push('/auth/profile-setup/basic-info')
-        } else {
-          router.push('/')
-        }
+        router.replace(
+          result.isNewUser ? '/auth/profile-setup/basic-info' : loginDestination(locale)
+        )
       } else {
+        authenticating.current = false
         setError(result.error || t('googleLoginFailed'))
       }
     } catch (err) {
+      authenticating.current = false
       console.error('Google登入失敗', err)
       setError(t('googleLoginError'))
     }

@@ -8,6 +8,7 @@ import { storyPromptService } from '@/lib/api/services'
 import { getAccessToken } from '@/lib/utils/tokenStorage'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { watchAccountChange } from './account-change'
 
 /** 建立人物誌提示的 sessionStorage key */
 const BIOGRAPHY_PROMPT_KEY = 'nobodyclimb_biography_prompt_shown'
@@ -21,6 +22,7 @@ const BIOGRAPHY_PROMPT_KEY = 'nobodyclimb_biography_prompt_shown'
 export function AuthInitializer() {
   const t = useTranslations('Common')
   const status = useAuthStore((state) => state.status)
+  const ownerId = useAuthStore((state) => state.user?.id)
   const hydrate = useAuthStore((state) => state.hydrate)
   const story = useTranslations('BiographyEditor')
   const previousStatus = useRef(status)
@@ -38,6 +40,18 @@ export function AuthInitializer() {
 
     initAuth()
   }, [hydrate])
+
+  useEffect(() => {
+    if (status !== 'signIn' || !ownerId) return
+    return watchAccountChange(
+      () => useAuthStore.getState().user?.id,
+      () => {
+        // 只清除此頁。呼叫 signOut 會把另一頁剛登入的帳號一起登出。
+        useAuthStore.setState({ user: null, status: 'signOut' })
+        window.location.reload()
+      }
+    )
+  }, [status, ownerId])
 
   // 重新整理與換頁後的 idle → signIn 是還原登入，不要打斷正在瀏覽的使用者。
   useEffect(() => {

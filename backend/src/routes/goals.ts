@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import { describeRoute } from 'hono-openapi'
+import { describeRoute, validator } from 'hono-openapi'
+import { z } from 'zod'
 import { authMiddleware } from '../middleware/auth'
 import { GoalService } from '../services/domain/goals'
 import type { Env } from '../types'
@@ -10,21 +11,42 @@ export const goalsRoutes = new Hono<{ Bindings: Env }>()
 // 目標草稿的確認、捨棄、復原由目標模組負責（PRD §5.1，不走通用 AI 草稿端點）
 goalsRoutes.route('/drafts', goalDraftRoutes)
 
+// 使用新版目標頁時重新核對畫面帳號，避免換帳號後重送舊請求。舊版仍使用 JWT 的本人身分。
+const checkGoalOwner = validator(
+  'query',
+  z.object({
+    expected_user_id: z.string().min(1).optional(),
+    include_achieved: z.enum(['true', 'false']).optional(),
+  }),
+  (result, c) => {
+    c.header('Cache-Control', 'private, no-store')
+    if (!result.success)
+      return c.json({ success: false, error: 'Invalid Request', message: '請確認查詢參數' }, 400)
+    const expected = result.data.expected_user_id
+    if (expected !== undefined && expected !== c.get('userId'))
+      return c.json(
+        { success: false, error: 'Account Changed', message: '帳號已變更，請重新整理' },
+        403
+      )
+  }
+)
+
 goalsRoutes.get(
   '/',
   describeRoute({
     tags: ['Goals'],
-    summary: '取得使用者的 active 目標',
+    summary: '取得本人進行中的目標，可選擇包含已達成目標',
     responses: {
       200: { description: '成功取得目標列表' },
       401: { description: '未授權' },
     },
   }),
   authMiddleware,
+  checkGoalOwner,
   async (c) => {
     const userId = c.get('userId')
     const service = new GoalService(c.env.DB)
-    const goals = await service.getActiveGoals(userId)
+    const goals = await service.getActiveGoals(userId, c.req.query('include_achieved') === 'true')
     return c.json({ success: true, data: goals })
   }
 )
@@ -40,6 +62,7 @@ goalsRoutes.get(
     },
   }),
   authMiddleware,
+  checkGoalOwner,
   async (c) => {
     const userId = c.get('userId')
     const service = new GoalService(c.env.DB)
@@ -60,6 +83,7 @@ goalsRoutes.post(
     },
   }),
   authMiddleware,
+  checkGoalOwner,
   async (c) => {
     const userId = c.get('userId')
     const body = await c.req.json<{
@@ -107,6 +131,7 @@ goalsRoutes.post(
     },
   }),
   authMiddleware,
+  checkGoalOwner,
   async (c) => {
     const goalId = c.req.param('id')
     const userId = c.get('userId')
@@ -131,6 +156,7 @@ goalsRoutes.delete(
     },
   }),
   authMiddleware,
+  checkGoalOwner,
   async (c) => {
     const goalId = c.req.param('id')
     const userId = c.get('userId')

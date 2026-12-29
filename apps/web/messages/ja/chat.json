@@ -1,5 +1,11 @@
 {
   "Chat": {
+    "safety": {
+      "emergency": "緊急時の連絡先",
+      "see_doctor": "医療機関の受診をおすすめします",
+      "info": "安全に関するお知らせ",
+      "unavailable": "安全に関するお知らせを表示できません。もう一度お試しください。"
+    },
     "title": "NobodyClimb AI",
     "watchVideo": "YouTube で見る",
     "watchRouteVideo": "「{route}」を YouTube で見る",
@@ -11,6 +17,8 @@
     "confirmClear": "会話を削除しますか？",
     "confirm": "確認",
     "cancel": "キャンセル",
+    "clearFailed": "削除を確認できませんでした。履歴を確認するか、もう一度お試しください。",
+    "clearing": "会話を削除中…",
     "clearChat": "会話を削除",
     "newChat": "新しい会話",
     "history": "チャット履歴",
@@ -109,6 +117,11 @@
       "recommend_agent": "パーソナライズ推薦"
     },
     "drafts": {
+      "pendingNotice": "下書き · 確認後に反映されます",
+      "reviewGradeTitle": "目標名に変更前のグレードが残っています。必要に応じて修正してください。",
+      "reviewGradeNotes": "メモに変更前のグレードが残っています。必要に応じて修正してください。",
+      "createBasis": "チャットで伝えた目標をもとに作成",
+      "changeBasis": "ご要望と保存済みの目標をもとに作成",
       "action": {
         "create": "目標を作成",
         "progress": "目標の進捗を更新",
@@ -128,6 +141,15 @@
         "currentValue": "現在の進捗",
         "goalType": "目標の種類"
       },
+      "preview": {
+        "from": "現在",
+        "to": "変更後",
+        "empty": "未設定",
+        "active": "進行中",
+        "achieved": "達成済み",
+        "edit": "新しい進捗を編集",
+        "constraint": "目標が進行中で、変更されていない場合のみ反映できます。"
+      },
       "achieveHint": "確認すると、この目標は達成済みとして記録されます。",
       "confirm": "確認",
       "confirming": "確認中…",
@@ -145,7 +167,7 @@
         "action": "操作に失敗しました。後ほどもう一度お試しください",
         "alreadyHandled": "この下書きは別の場所で処理済みか、目標が変更されています。必要であれば AI に作り直してもらってください。",
         "expired": "この下書きは期限切れです。AI に作り直してもらってください。",
-        "notFound": "この下書きまたは関連する目標は存在しません。",
+        "notFound": "このカードは無効です。「クライミング目標」で最新の状態を確認してください。",
         "conflict": "目標がその後変更されたか、すでに処理済みのため元に戻せません。",
         "undoExpired": "元に戻せる期限を過ぎたため、この変更は元に戻せません。"
       }

@@ -5,14 +5,11 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
-  Clock,
   Download,
   GitBranch,
   Globe,
-  Hash,
   Layers,
   Loader2,
-  Lock,
   Pin,
   Plus,
   Search,
@@ -21,7 +18,6 @@ import {
   User,
   Users,
   X,
-  Zap,
 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import {
@@ -502,21 +498,20 @@ function ImportDialog({
 
 function TriggerTestPanel() {
   const [query, setQuery] = useState('')
-  const [matched, setMatched] = useState<Array<{
-    slug: string
-    description: string
-    scope: string
-  }> | null>(null)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof testSkillTrigger>> | null>(null)
+  const [failed, setFailed] = useState(false)
+  const matched = result?.matched ?? null
   const [loading, setLoading] = useState(false)
 
   const handleTest = async () => {
-    if (!query.trim()) return
+    if (!query.trim() || loading) return
+    setFailed(false)
+    setResult(null)
     setLoading(true)
     try {
-      const result = await testSkillTrigger(query)
-      setMatched(result.matched)
+      setResult(await testSkillTrigger(query.trim()))
     } catch {
-      setMatched([])
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -524,16 +519,23 @@ function TriggerTestPanel() {
 
   return (
     <div className="rounded-xl border border-wb-20 bg-white p-5">
-      <h2 className="mb-3 text-sm font-semibold text-wb-100">Trigger 測試</h2>
+      <h2 className="mb-1 text-sm font-semibold text-wb-100">技能觸發測試</h2>
+      <p className="mb-3 text-xs text-wb-70">模擬已登入會員的共用技能，不包含個人技能。</p>
       <div className="flex gap-2">
         <input
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          disabled={loading}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setResult(null)
+            setFailed(false)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') handleTest()
           }}
-          placeholder="輸入查詢測試哪些 skill 會被觸發..."
-          className="flex-1 rounded-lg border border-wb-20 bg-white px-3 py-2 text-sm text-wb-80 placeholder:text-wb-30 outline-hidden focus:border-wb-50"
+          aria-label="測試提問"
+          placeholder="輸入測試提問"
+          className="min-w-0 flex-1 rounded-lg border border-wb-20 bg-white px-3 py-2 text-sm text-wb-80 placeholder:text-wb-60 outline-hidden focus:border-wb-50"
         />
         <button
           onClick={handleTest}
@@ -544,10 +546,21 @@ function TriggerTestPanel() {
           測試
         </button>
       </div>
+      {failed && (
+        <p role="alert" className="mt-3 text-xs text-red-700">
+          測試失敗，請稍後重試。
+        </p>
+      )}
       {matched !== null && (
         <div className="mt-3">
           {matched.length === 0 ? (
-            <p className="text-xs text-wb-40">沒有 skill 被觸發（會 fallback 載入全部）</p>
+            <p className="text-xs text-wb-70">
+              {result?.defaults?.length
+                ? `未命中情境技能，僅載入預設技能 ${result.defaults.join('、')}`
+                : result?.defaults
+                  ? '沒有可載入的共用技能。'
+                  : '未命中情境技能。'}
+            </p>
           ) : (
             <div className="space-y-1">
               {matched.map((s) => (

@@ -10,6 +10,7 @@ import type { AIWeekPlan } from '../../schemas/ai-training'
 import { AIWeekPlanSchema } from '../../schemas/ai-training'
 import type { Env } from '../../types'
 import { generateId } from '../../utils/id'
+import { isAdult, isCampusBoard } from '../agent/safety'
 import { buildThinkingParams } from '../core/model-params'
 
 const TRAINING_PLAN_MODEL = '@cf/google/gemma-3-12b-it'
@@ -45,6 +46,18 @@ export class RateLimitError extends Error {
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
+
+// 舊計畫可能含有目前不適用的練習。先解析再檢查，避免 JSON 跳脫字元繞過判斷。
+export function readTrainingPlan(content: unknown, allowCampus: boolean): AIWeekPlan | null {
+  try {
+    const raw = typeof content === 'string' ? JSON.parse(content) : content
+    const parsed = AIWeekPlanSchema.safeParse(raw)
+    if (!parsed.success || (!allowCampus && isCampusBoard(JSON.stringify(parsed.data)))) return null
+    return parsed.data
+  } catch {
+    return null
+  }
+}
 
 export class AITrainingService {
   private env: Env
@@ -179,18 +192,20 @@ export class AITrainingService {
   // Template & exercise helpers
   // -------------------------------------------------------------------------
 
-  getBaseTemplate(typeCode: PersonalityTypeCode, weekNumber: number) {
-    const plan = getTrainingPlan(typeCode)
+  getBaseTemplate(typeCode: PersonalityTypeCode, weekNumber: number, allowCampus = false) {
+    const plan = getTrainingPlan(typeCode, allowCampus)
     return plan.weeks.find((w) => w.weekNumber === weekNumber) ?? null
   }
 
-  getRelevantExercises(typeCode: PersonalityTypeCode): ExerciseProtocol[] {
+  getRelevantExercises(typeCode: PersonalityTypeCode, allowCampus = false): ExerciseProtocol[] {
     const mapping = getTrainingSchoolMapping(typeCode)
     const antiStyle = ANTI_STYLE_PROTOCOLS.find((p) => p.id === mapping.antiStyleProtocolId)
     if (!antiStyle) return []
 
     const exerciseIds = [...antiStyle.emphasisExerciseIds, ...antiStyle.maintenanceExerciseIds]
-    return EXERCISE_PROTOCOLS.filter((e) => exerciseIds.includes(e.id))
+    return EXERCISE_PROTOCOLS.filter(
+      (e) => exerciseIds.includes(e.id) && (allowCampus || e.category !== 'campus_board')
+    )
   }
 
   // -------------------------------------------------------------------------
@@ -351,6 +366,12 @@ days 陣列必須剛好 3 個元素。`,
     weekNumber: number,
     force: boolean
   ): Promise<GeneratePlanResult> {
+    const allowCampus = await isAdult(this.env.DB, userId)
+    const template = this.getBaseTemplate(typeCode, weekNumber, allowCampus)
+    if (!template) {
+      throw new Error(`找不到 ${typeCode} 第 ${weekNumber} 週的訓練計畫模板`)
+    }
+
     // 1. Check cache (skip if force)
     if (!force) {
       const cached = await this.env.DB.prepare(
@@ -364,8 +385,13 @@ days 陣列必須剛好 3 個元素。`,
         }>()
 
       if (cached) {
+        const plan = readTrainingPlan(cached.plan_content, allowCampus)
+        // 重新核對年齡段，不重播先前成年狀態下取得的內容，也不覆寫歷史。
+        if (!plan) {
+          return { plan: this.templateToAIPlan(template), source: 'template', difficulty_level: 2 }
+        }
         return {
-          plan: JSON.parse(cached.plan_content) as AIWeekPlan,
+          plan,
           source: 'cache',
           difficulty_level: cached.difficulty_level,
         }
@@ -382,10 +408,6 @@ days 陣列必須剛好 3 個元素。`,
 
     // 4. Fallback to raw template if insufficient data
     if (ascentSummary.totalAscents < 5) {
-      const template = this.getBaseTemplate(typeCode, weekNumber)
-      if (!template) {
-        throw new Error(`找不到 ${typeCode} 第 ${weekNumber} 週的訓練計畫模板`)
-      }
       const plan = this.templateToAIPlan(template)
       const id = generateId()
       await this.upsertPlan(id, userId, typeCode, weekNumber, 2, plan, 'template', null, null, null)
@@ -416,11 +438,7 @@ days 陣列必須剛好 3 個元素。`,
     )
 
     // 8. Get base template and exercises
-    const template = this.getBaseTemplate(typeCode, weekNumber)
-    if (!template) {
-      throw new Error(`找不到 ${typeCode} 第 ${weekNumber} 週的訓練計畫模板`)
-    }
-    const exercises = this.getRelevantExercises(typeCode)
+    const exercises = this.getRelevantExercises(typeCode, allowCampus)
 
     // 9. Build prompt
     const messages = this.buildPrompt(
@@ -443,7 +461,12 @@ days 陣列必須剛好 3 個元素。`,
       const parsed = JSON.parse(aiResponse.response)
       const validated = AIWeekPlanSchema.safeParse(parsed)
 
-      if (validated.success) {
+      // 模型可能自行加回受限練習。產生期間若設定改變，仍以最新狀態為準。
+      if (
+        validated.success &&
+        (!isCampusBoard(JSON.stringify(validated.data)) ||
+          (allowCampus && (await isAdult(this.env.DB, userId))))
+      ) {
         const id = generateId()
         await this.upsertPlan(
           id,
@@ -461,14 +484,20 @@ days 陣列必須剛好 3 個元素。`,
       }
 
       // 11. Validation failed → fallback to template
-      console.error('AI 回應驗證失敗，使用模板', validated.error.issues)
-    } catch (err) {
+      if (!validated.success) console.error('AI 回應驗證失敗，使用模板')
+    } catch {
       // 12. AI call threw → fallback to template
-      console.error('AI 呼叫失敗，使用模板', err)
+      console.error('AI 呼叫失敗，使用模板')
     }
 
     // Fallback: use raw template
-    const fallbackPlan = this.templateToAIPlan(template)
+    const fallbackTemplate = this.getBaseTemplate(
+      typeCode,
+      weekNumber,
+      allowCampus && (await isAdult(this.env.DB, userId))
+    )
+    if (!fallbackTemplate) throw new Error('找不到訓練計畫模板')
+    const fallbackPlan = this.templateToAIPlan(fallbackTemplate)
     const id = generateId()
     await this.upsertPlan(
       id,

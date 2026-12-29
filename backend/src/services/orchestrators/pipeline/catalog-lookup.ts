@@ -1,4 +1,5 @@
 import type { AISource } from '../../../types'
+import { privateTurn } from '../../../utils/ai-privacy'
 import { formatRouteLength, routeTypeLabel } from '../../core/documents'
 import { detectRouteClosure, ROUTE_CLOSURE_LABELS } from '../../core/route-closure'
 import { VALID_YOUTUBE_ID_SQL } from '../../core/route-video'
@@ -249,6 +250,7 @@ export async function answerFromCatalog(ctx: PipelineContext, raw: string): Prom
   ctx.trace.query_parsing = { tool, params, query_type: 'sql', catalog_lookup: true }
   ctx.trace.retrieval = { candidates_after_filter: sources.length }
   const queryId = await ctx.queryService.logQuery({
+    privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
     userId: ctx.userId ?? null,
     query: ctx.request.query,
     response: answer,

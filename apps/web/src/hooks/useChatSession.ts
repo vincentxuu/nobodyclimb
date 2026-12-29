@@ -1,6 +1,6 @@
 'use client'
 
-import { generateShortId } from '@nobodyclimb/utils'
+import { generateAIRequestId } from '@nobodyclimb/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AIAskRequest,
@@ -29,10 +29,11 @@ import {
   getRegenerateTarget,
   mapStoredMessages,
 } from '@/lib/chat/messages'
+import { ownsChat, useChatOwner } from '@/lib/chat/owner'
+import { onSessionDeleted, publishSessionDeleted } from '@/lib/chat/session-deletion'
 import { normalizeSuggestions } from '@/lib/chat/suggestions'
 import { DRAIN_INTERVAL_MS, getDrainBatchSize } from '@/lib/chat/token-queue'
 import { upsertGoalDraft, upsertToolProgress } from '@/lib/chat/tool-progress'
-import { useAuthStore } from '@/store/authStore'
 
 const ENABLE_STREAMING = process.env.NEXT_PUBLIC_ENABLE_AI_STREAMING === 'true'
 
@@ -47,10 +48,12 @@ interface UseChatSessionOptions {
   initialSessionId?: string | null
   /** 使用者已明確開啟新對話，不自動載入最近的 session */
   startFresh?: boolean
+  restoreInitialMessages?: (messages: ChatMessageData[]) => ChatMessageData[]
 }
 
 interface AnswerResult {
   drafts?: ChatMessageData['drafts']
+  safety?: ChatMessageData['safety']
   answer?: string
   sources: AISource[]
   queryId: string
@@ -77,8 +80,9 @@ export function useChatSession({
   enabled = true,
   initialSessionId = null,
   startFresh = false,
+  restoreInitialMessages,
 }: UseChatSessionOptions) {
-  const userId = useAuthStore((s) => s.user?.id)
+  const userId = useChatOwner()
   const isAuthenticated = userId != null
 
   const [messages, setMessages] = useState<ChatMessageData[]>([])
@@ -110,6 +114,9 @@ export function useChatSession({
   localeRef.current = locale
   const isAuthenticatedRef = useRef(isAuthenticated)
   isAuthenticatedRef.current = isAuthenticated
+  const deletingRef = useRef<string | null>(null)
+  const [clearing, setClearing] = useState(false)
+  const [clearFailed, setClearFailed] = useState(false)
   const sessionIdRef = useRef<string | null>(null)
   // ref 確保多次快速點擊時 guard 是同步的
   const busyRef = useRef(false)
@@ -121,12 +128,13 @@ export function useChatSession({
   const abortControllerRef = useRef<AbortController | null>(null)
   const tokenQueueRef = useRef<string[]>([])
   const drainTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // 停止時要把佇列剩餘的字補進哪一則訊息
-  const activeMessageIdRef = useRef<string | null>(null)
+  // 交付正文前停止，後端不寫入這一輪，畫面也還原到送出或重新生成之前。
+  const activeRunRef = useRef<{ messageId: string; previous: ChatMessageData[] } | null>(null)
   // 使用者按過「新對話 / 清除」後，重開 widget 不可再自動載回最近的 session（否則空白對話會被換掉）
   const userResetRef = useRef(false)
 
   const updateSessionId = useCallback((id: string | null) => {
+    setClearFailed(false)
     sessionIdRef.current = id
     setSessionId(id)
   }, [])
@@ -164,16 +172,29 @@ export function useChatSession({
       runIdRef.current++
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
-      const messageId = activeMessageIdRef.current
-      activeMessageIdRef.current = null
-      // 後端會把中斷前已產生的內容存進 session，這裡也把還沒吐完的字補上，兩邊一致
-      flushTokenQueue(markStopped ? messageId : null)
-      if (markStopped && messageId) {
-        patchMessage(messageId, (m) => ({ ...m, isStreaming: false, status: 'stopped' }))
+      const active = activeRunRef.current
+      activeRunRef.current = null
+      // 先補進已收到的文字，再用更新後的訊息判斷是否有交付內容。
+      flushTokenQueue(markStopped && active ? active.messageId : null)
+      if (markStopped && active) {
+        setMessages((current) => {
+          const answer = current.at(-1)
+          if (!answer || answer.id !== active.messageId) return current
+          if (!answer.content.trim() && !answer.drafts?.length) return active.previous
+          return [
+            ...current.slice(0, -1),
+            {
+              ...answer,
+              isStreaming: false,
+              status: 'stopped',
+              toolProgress: answer.toolProgress?.filter((step) => step.status === 'done'),
+            },
+          ]
+        })
       }
       setBusy(false)
     },
-    [flushTokenQueue, patchMessage, setBusy]
+    [flushTokenQueue, setBusy]
   )
 
   const stop = useCallback(() => {
@@ -200,7 +221,9 @@ export function useChatSession({
       } else if (error.status === 429) {
         // rate_limited / token_quota_exceeded：回應沒有完整配額，向後端重取
         getMyQuota()
-          .then(setQuota)
+          .then((next) => {
+            if (ownsChat(userId)) setQuota(next)
+          })
           .catch(() => {})
       } else if (error.code === 'session_not_found') {
         // session 已被刪除或不屬於目前使用者：丟掉，下次送出時會建立新的
@@ -213,7 +236,7 @@ export function useChatSession({
         error: messageError,
       }))
     },
-    [patchMessage, updateSessionId]
+    [patchMessage, updateSessionId, userId]
   )
 
   // 送出與重新生成共用的請求流程；呼叫前 busy 已鎖定、訊息列表已含佔位的 assistant 訊息
@@ -227,10 +250,10 @@ export function useChatSession({
       clientRequestId: string
     ): Promise<void> => {
       const runId = ++runIdRef.current
-      const isStale = () => runIdRef.current !== runId
+      const isStale = () => runIdRef.current !== runId || !ownsChat(userId)
       const abortController = new AbortController()
       abortControllerRef.current = abortController
-      activeMessageIdRef.current = assistantId
+      activeRunRef.current = { messageId: assistantId, previous: messagesRef.current }
 
       // regenerate 旗標只在這一輪之前就有 session 時才帶：剛建立的空 session 沒有可取代的回答
       const replaceLastAnswer = regenerate && !!sessionIdRef.current
@@ -254,6 +277,7 @@ export function useChatSession({
         chat_history: chatHistory.length > 0 ? chatHistory : undefined,
         locale: localeRef.current,
         client_request_id: clientRequestId,
+        expected_user_id: userId,
         ...(sid ? { session_id: sid } : {}),
         ...(regenerate ? { no_cache: true } : {}),
         ...(replaceLastAnswer ? { regenerate: true } : {}),
@@ -261,11 +285,26 @@ export function useChatSession({
 
       const finish = () => {
         abortControllerRef.current = null
-        activeMessageIdRef.current = null
+        // 安全卡等終止事件之後，不再接受任何遲到的進度或草稿。
+        runIdRef.current++
+        activeRunRef.current = null
         setBusy(false)
       }
 
       const finalize = (result: AnswerResult) => {
+        if (result.safety !== undefined) {
+          // 不保留先前串流的文字、來源、工具結果、草稿與票證。
+          flushTokenQueue(null)
+          patchMessage(assistantId, () => ({
+            id: assistantId,
+            role: 'assistant',
+            content: '',
+            safety: result.safety,
+            isStreaming: false,
+          }))
+          finish()
+          return
+        }
         patchMessage(assistantId, (m) => ({
           ...m,
           isStreaming: false,
@@ -288,6 +327,7 @@ export function useChatSession({
           finalize({
             answer: data.answer,
             drafts: data.drafts,
+            safety: data.safety,
             sources: data.sources,
             queryId: data.query_id,
             suggestedQuestions: data.suggested_questions ?? [],
@@ -331,6 +371,7 @@ export function useChatSession({
           setQuota((prev) => applyQuotaRemaining(prev, doneEvent.quota_remaining))
           finalize({
             answer: doneEvent.answer,
+            safety: doneEvent.safety,
             sources: doneEvent.sources,
             queryId: doneEvent.query_id,
             suggestedQuestions: doneEvent.suggested_questions ?? [],
@@ -365,13 +406,13 @@ export function useChatSession({
         }
       )
     },
-    [flushTokenQueue, handleRequestError, patchMessage, setBusy, updateSessionId]
+    [flushTokenQueue, handleRequestError, patchMessage, setBusy, updateSessionId, userId]
   )
 
   const send = useCallback(
     (query: string) => {
       const trimmed = query.trim()
-      if (!trimmed || busyRef.current) return
+      if (!trimmed || busyRef.current || deletingRef.current) return
 
       // 未登入：顯示引導卡片，不送出
       if (!isAuthenticatedRef.current) {
@@ -379,6 +420,7 @@ export function useChatSession({
         return
       }
 
+      if (!ownsChat(userId)) return
       setBusy(true)
       // 使用者已開始對話，進行中的 session 載入結果不可再覆蓋訊息
       loadSeqRef.current++
@@ -390,14 +432,14 @@ export function useChatSession({
       }
       const placeholder = createPlaceholder()
       setMessages((prev) => [...prev, userMessage, placeholder])
-      void runQuery(trimmed, history, placeholder.id, false, generateShortId(24))
+      void runQuery(trimmed, history, placeholder.id, false, generateAIRequestId())
     },
-    [runQuery, setBusy]
+    [runQuery, setBusy, userId]
   )
 
   // 重新生成最後一則 AI 回應：與一般送出走同一條路徑（串流時會顯示工具過程）
   const regenerate = useCallback(() => {
-    if (busyRef.current) return
+    if (!ownsChat(userId) || busyRef.current || deletingRef.current) return
     const target = getRegenerateTarget(messagesRef.current)
     if (!target) return
 
@@ -405,44 +447,69 @@ export function useChatSession({
     loadSeqRef.current++
     const placeholder = createPlaceholder()
     setMessages([...target.kept, placeholder])
-    void runQuery(target.query, target.before, placeholder.id, true, generateShortId(24))
-  }, [runQuery, setBusy])
+    void runQuery(target.query, target.before, placeholder.id, true, generateAIRequestId())
+  }, [runQuery, setBusy, userId])
 
   // 開新對話（保留舊對話在歷史）；session 等第一次送出時才建立，避免留下空對話
   const newChat = useCallback(() => {
     resetConversation()
   }, [resetConversation])
 
-  // 清除對話：刪除目前 session
+  // 只在已掛載的帳號內記住已刪除的 id，避免較早取得的清單或訊息覆蓋刪除。
+  const deletedIds = useRef(new Set<string>())
+  useEffect(() => {
+    deletedIds.current = new Set()
+    if (!userId) return
+    return onSessionDeleted(userId, (sid) => {
+      deletedIds.current.add(sid)
+      setSessions((prev) => prev.filter((s) => s.id !== sid))
+      if (sessionIdRef.current === sid) resetConversation()
+    })
+  }, [userId, resetConversation])
+
+  // 清除對話：等待伺服器確認後才清空，晚到的回應不得清掉另一個對話。
   const clearChat = useCallback(async () => {
+    if (!userId || !ownsChat(userId) || busyRef.current || deletingRef.current) return
     const sid = sessionIdRef.current
-    resetConversation()
-    if (!sid) return
+    if (!sid) return resetConversation()
+    deletingRef.current = sid
+    setClearing(true)
+    setClearFailed(false)
     try {
       await deleteChatSession(sid)
-      setSessions((prev) => prev.filter((s) => s.id !== sid))
+      publishSessionDeleted(userId, sid)
     } catch {
-      // 靜默失敗：畫面已清空，舊對話仍留在歷史
-    }
-  }, [resetConversation])
-
-  const loadSessionsPage = useCallback(async (page: number) => {
-    setIsLoadingSessions(true)
-    try {
-      const result = await getChatSessionsPage(page, SESSIONS_PAGE_SIZE)
-      sessionsPageRef.current = page
-      setSessions((prev) => {
-        if (page === 1) return result.sessions
-        const seen = new Set(prev.map((s) => s.id))
-        return [...prev, ...result.sessions.filter((s) => !seen.has(s.id))]
-      })
-      setHasMoreSessions(page < result.pagination.total_pages)
-    } catch {
-      // 靜默失敗，保留已載入的列表
+      if (sessionIdRef.current === sid) setClearFailed(true)
     } finally {
-      setIsLoadingSessions(false)
+      deletingRef.current = null
+      setClearing(false)
     }
-  }, [])
+  }, [userId, resetConversation])
+
+  const loadSessionsPage = useCallback(
+    async (page: number) => {
+      if (!ownsChat(userId)) return
+      const removed = deletedIds.current
+      setIsLoadingSessions(true)
+      try {
+        const result = await getChatSessionsPage(page, SESSIONS_PAGE_SIZE)
+        if (!ownsChat(userId) || removed !== deletedIds.current) return
+        const visible = result.sessions.filter((s) => !removed.has(s.id))
+        sessionsPageRef.current = page
+        setSessions((prev) => {
+          if (page === 1) return visible
+          const seen = new Set(prev.map((s) => s.id))
+          return [...prev, ...visible.filter((s) => !seen.has(s.id))]
+        })
+        setHasMoreSessions(page < result.pagination.total_pages)
+      } catch {
+        // 靜默失敗，保留已載入的列表
+      } finally {
+        if (removed === deletedIds.current) setIsLoadingSessions(false)
+      }
+    },
+    [userId]
+  )
 
   // 歷史面板：重新載入第一頁 / 載入下一頁
   const loadSessions = useCallback(() => loadSessionsPage(1), [loadSessionsPage])
@@ -454,10 +521,12 @@ export function useChatSession({
   // 切換 session；回傳是否成功，讓 UI 決定要不要關閉歷史面板
   const switchSession = useCallback(
     async (targetId: string): Promise<boolean> => {
+      if (!ownsChat(userId)) return false
       const seq = ++loadSeqRef.current
       try {
         const stored = await getChatMessages(targetId)
-        if (loadSeqRef.current !== seq) return false
+        if (!ownsChat(userId) || loadSeqRef.current !== seq || deletedIds.current.has(targetId))
+          return false
         cancelRun(false)
         updateSessionId(targetId)
         setMessages(mapStoredMessages(stored))
@@ -466,15 +535,34 @@ export function useChatSession({
         return false
       }
     },
-    [cancelRun, updateSessionId]
+    [cancelRun, updateSessionId, userId]
   )
+
+  // 登出或直接切換帳號都要清掉前一個帳號的訊息與票證。
+  const previousUser = useRef(userId)
+  const messagesOwner = previousUser.current
+  useEffect(() => {
+    const previous = previousUser.current
+    previousUser.current = userId
+    if (previous == null || previous === userId) return
+    resetConversation()
+    userResetRef.current = false
+    messagesRef.current = []
+    sessionsPageRef.current = 0
+    setHasMoreSessions(false)
+    setIsLoadingSessions(false)
+    setSessions([])
+    setQuota(null)
+  }, [userId, resetConversation])
 
   // 初始載入：指定的 session，否則最近一個 session；同時取得配額
   useEffect(() => {
-    if (!enabled || !isAuthenticated) return
+    if (!enabled || !isAuthenticated || !ownsChat(userId)) return
 
     getMyQuota()
-      .then(setQuota)
+      .then((next) => {
+        if (ownsChat(userId)) setQuota(next)
+      })
       .catch(() => {})
 
     if (sessionIdRef.current || messagesRef.current.length > 0 || userResetRef.current) return
@@ -486,29 +574,33 @@ export function useChatSession({
         const latest = await getChatSessionsPage(1, 1)
         targetId = latest.sessions[0]?.id ?? null
       }
-      if (!targetId || loadSeqRef.current !== seq) return
+      if (
+        !ownsChat(userId) ||
+        !targetId ||
+        loadSeqRef.current !== seq ||
+        deletedIds.current.has(targetId)
+      )
+        return
       const stored = await getChatMessages(targetId)
       // 若使用者已搶先送出訊息或切到別的對話，不覆蓋既有 state
-      if (loadSeqRef.current !== seq) return
+      if (!ownsChat(userId) || loadSeqRef.current !== seq || deletedIds.current.has(targetId))
+        return
       updateSessionId(targetId)
-      setMessages(mapStoredMessages(stored))
+      const history = mapStoredMessages(stored)
+      setMessages(restoreInitialMessages?.(history) ?? history)
     }
     load().catch(() => {
       // API 失敗或指定的 session 不存在：從空對話開始，送出時再建立 session
     })
-  }, [enabled, isAuthenticated, initialSessionId, startFresh, updateSessionId])
-
-  // 登出或直接切換帳號都要清掉前一個帳號的訊息與票證。
-  const previousUser = useRef(userId)
-  useEffect(() => {
-    const previous = previousUser.current
-    previousUser.current = userId
-    if (previous == null || previous === userId) return
-    resetConversation()
-    userResetRef.current = false
-    setSessions([])
-    setQuota(null)
-  }, [userId, resetConversation])
+  }, [
+    enabled,
+    userId,
+    isAuthenticated,
+    initialSessionId,
+    startFresh,
+    updateSessionId,
+    restoreInitialMessages,
+  ])
 
   // 卸載：只停掉畫面更新，不中止請求，讓後端把這一輪跑完並寫入 session
   useEffect(() => {
@@ -523,15 +615,16 @@ export function useChatSession({
   // 重新生成按鈕只能出現在 getRegenerateTarget 會接受的那一則上（整個列表最後一則、且是完成的 assistant 回答）
   const canRegenerate = !isBusy && getRegenerateTarget(messages) !== null
 
+  const current = messagesOwner === userId
   return {
-    messages: previousUser.current === userId ? messages : [],
-    suggestedQuestions,
-    sessionId,
-    canRegenerate,
-    sessions,
-    hasMoreSessions,
-    isLoadingSessions,
-    quota,
+    messages: current ? messages : [],
+    suggestedQuestions: current ? suggestedQuestions : [],
+    sessionId: current ? sessionId : null,
+    canRegenerate: current && canRegenerate,
+    sessions: current ? sessions : [],
+    hasMoreSessions: current && hasMoreSessions,
+    isLoadingSessions: current && isLoadingSessions,
+    quota: current ? quota : null,
     isAuthenticated,
     /** 有請求進行中（串流或非串流） */
     isBusy,
@@ -542,6 +635,8 @@ export function useChatSession({
     regenerate,
     newChat,
     clearChat,
+    clearFailed,
+    clearing,
     loadSessions,
     loadMoreSessions,
     switchSession,

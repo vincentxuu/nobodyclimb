@@ -199,13 +199,13 @@ quizRoutes.get(
       )
     const userId = c.get('userId') || null
     const ranking = await c.env.DB.prepare(
-      `SELECT u.id as user_id, u.display_name, u.avatar_url, COUNT(a.id) as ascent_count, MAX(a.perceived_grade) as highest_grade FROM users u JOIN user_route_ascents a ON u.id = a.user_id WHERE u.personality_type = ? GROUP BY u.id ORDER BY ascent_count DESC, highest_grade DESC LIMIT 50`
+      `SELECT u.id as user_id, u.display_name, u.avatar_url, COUNT(a.id) as ascent_count, MAX(a.perceived_grade) as highest_grade FROM users u JOIN user_route_ascents a ON u.id = a.user_id WHERE a.is_public = 1 AND u.personality_type = ? GROUP BY u.id ORDER BY ascent_count DESC, highest_grade DESC LIMIT 50`
     )
       .bind(type)
       .all()
     const rows = ranking.results ?? []
     const totalRow = await c.env.DB.prepare(
-      `SELECT COUNT(DISTINCT u.id) as cnt FROM users u JOIN user_route_ascents a ON u.id = a.user_id WHERE u.personality_type = ?`
+      `SELECT COUNT(DISTINCT u.id) as cnt FROM users u JOIN user_route_ascents a ON u.id = a.user_id WHERE a.is_public = 1 AND u.personality_type = ?`
     )
       .bind(type)
       .first<{ cnt: number }>()

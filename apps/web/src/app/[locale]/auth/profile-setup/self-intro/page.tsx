@@ -1,16 +1,15 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import React, { useEffect, useState } from 'react'
 import { PageTransition } from '@/components/shared/page-transition'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/use-toast'
+import { useRouter } from '@/i18n/navigation'
 import { biographyService } from '@/lib/api/services'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { useBiographyStoryText } from '@/lib/hooks/useBiographyStoryText'
 import { useQuestions } from '@/lib/hooks/useQuestions'
-import { cn } from '@/lib/utils'
 
 // 核心故事問題 ID（固定）
 const CORE_STORY_IDS = {
@@ -34,7 +33,7 @@ export default function SelfIntroPage() {
 
   const [formData, setFormData] = useState<OneLinerFormData>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isPublic, setIsPublic] = useState(true)
+  const [isPublic, setIsPublic] = useState(false)
 
   // 從 API 取得核心故事問題
   const questionsToShow = questionsData?.coreStories || []
@@ -164,33 +163,15 @@ export default function SelfIntroPage() {
 
           {/* 公開分享選項 */}
           <div className="flex items-center space-x-3 pt-4">
-            <button
-              type="button"
-              onClick={() => setIsPublic(!isPublic)}
-              className={cn(
-                'h-5 w-5 rounded border-2 flex items-center justify-center transition-colors',
-                isPublic
-                  ? 'bg-primary border-primary text-white'
-                  : 'bg-white border-gray-300 hover:border-primary'
-              )}
-            >
-              {isPublic && (
-                <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
-                  <path
-                    d="M2 6L5 9L10 3"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
-            <label
-              htmlFor="isPublic"
-              className="text-gray-700 cursor-pointer select-none"
-              onClick={() => setIsPublic(!isPublic)}
-            >
+            <input
+              id="isPublic"
+              type="checkbox"
+              checked={isPublic}
+              disabled={isSubmitting}
+              onChange={(event) => setIsPublic(event.target.checked)}
+              className="h-5 w-5"
+            />
+            <label htmlFor="isPublic" className="text-gray-700 cursor-pointer select-none">
               {t('makeProfilePublic')}
             </label>
           </div>

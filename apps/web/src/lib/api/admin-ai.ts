@@ -455,6 +455,35 @@ export interface AILogDetail {
     }>
     // React Agent 策略
     strategy?: string
+    routing?: { skills?: string[] }
+    redacted?: boolean
+    guard?: { reason: string } | null
+    drafts?: Array<{ module: 'goals'; draft_id: string; delivery: 'queued' | 'failed' }>
+    draft_history?: Array<{
+      draft_id: string
+      action?: 'create' | 'progress' | 'achieve'
+      created_at?: string
+      confirmed_at?: string | null
+      discarded_at?: string | null
+      undone_at?: string | null
+      edit_summary?: {
+        changed_fields: Array<
+          'goal_type' | 'title' | 'target' | 'notes' | 'target_date' | 'current_value'
+        >
+        editable_count: number
+      } | null
+      status: 'pending' | 'confirmed' | 'discarded' | 'undone'
+      expires_at: string
+    }> | null
+    skill_context?: {
+      estimated_tokens: number
+      entries: Array<{
+        index: number
+        mode: 'body' | 'summary' | 'omitted' | 'builtin'
+        reason?: 'missing' | 'unavailable' | 'body_limit' | 'section_limit'
+        omission?: 'summary_limit' | 'section_limit'
+      }>
+    }
     turn_count?: number
     tool_call_count?: number
     per_model_stats?: Array<{
@@ -475,6 +504,7 @@ export interface AILogDetail {
       tools: Array<{
         name: string
         durationMs: number
+        outcome?: 'success' | 'error' | 'rejected'
         resultCount?: number
         cacheHit?: boolean
         trace?: {
@@ -1372,12 +1402,16 @@ export async function exportSkill(id: string): Promise<string> {
   return res.data.data.content
 }
 
-export async function testSkillTrigger(
-  query: string
-): Promise<{ matched: Array<{ slug: string; description: string; scope: string }> }> {
+export async function testSkillTrigger(query: string): Promise<{
+  defaults?: string[]
+  matched: Array<{ slug: string; description: string; scope: string }>
+}> {
   const res = await apiClient.post<{
     success: boolean
-    data: { matched: Array<{ slug: string; description: string; scope: string }> }
+    data: {
+      defaults?: string[]
+      matched: Array<{ slug: string; description: string; scope: string }>
+    }
   }>('/admin/ai/skills/test-trigger', { query })
   return res.data.data
 }

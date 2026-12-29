@@ -2,9 +2,8 @@
 
 import { Filter, ListTodo, Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useState } from 'react'
-import { bucketListService } from '@/lib/api/services'
-import { BucketListItem } from '@/lib/types'
+import { useState } from 'react'
+import { usePublicBucketList } from '@/hooks/api/useBucketList'
 import { cn } from '@/lib/utils'
 import { BucketListCard } from './bucket-list-card'
 
@@ -22,27 +21,8 @@ export function BucketListSection({
   className,
 }: BucketListSectionProps) {
   const t = useTranslations('BiographyEditor')
-  const [items, setItems] = useState<BucketListItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const { items, isLoading } = usePublicBucketList(biographyId)
   const [filter, setFilter] = useState<FilterStatus>('all')
-
-  const loadItems = useCallback(async () => {
-    setIsLoading(true)
-    try {
-      const response = await bucketListService.getBucketList(biographyId)
-      if (response.success && response.data) {
-        setItems(response.data)
-      }
-    } catch (error) {
-      console.error('Failed to load bucket list:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [biographyId])
-
-  useEffect(() => {
-    loadItems()
-  }, [loadItems])
 
   const filteredItems = items.filter((item) => {
     if (filter === 'all') return true

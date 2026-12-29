@@ -56,6 +56,7 @@ import { FadeIn, SlideUp } from '@/components/animations'
 import { Button, IconButton, Text } from '@/components/ui'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { api } from '@/lib/api'
+import { bucketQueryOptions, bucketViewer } from '@/lib/hooks/useBucketList'
 import { useAuthStore } from '@/store/authStore'
 
 // 分類配置
@@ -233,10 +234,16 @@ const milestoneStyles = StyleSheet.create({
 })
 
 export default function BucketListDetailScreen() {
-  const router = useRouter()
   const { id } = useLocalSearchParams<{ id: string }>()
+  const viewer = useAuthStore(bucketViewer)
+  return viewer === undefined ? null : (
+    <ItemDetail key={JSON.stringify([id, viewer])} id={id} viewer={viewer} />
+  )
+}
+
+function ItemDetail({ id, viewer }: { id: string; viewer: string | null }) {
+  const router = useRouter()
   const queryClient = useQueryClient()
-  const { user } = useAuthStore()
 
   const [commentText, setCommentText] = useState('')
   const [isSubmittingComment, setIsSubmittingComment] = useState(false)
@@ -253,8 +260,13 @@ export default function BucketListDetailScreen() {
     error: itemError,
     refetch: refetchItem,
   } = useQuery<BucketListItemResponse>({
-    queryKey: ['bucket-list-item', id],
-    queryFn: () => api.get(`/bucket-list/${id}`),
+    ...bucketQueryOptions,
+    queryKey: ['bucket-list-item', id, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await api.get<BucketListItemResponse>(`/bucket-list/item/${id}`, { signal })
+      if (bucketViewer(useAuthStore.getState()) !== viewer) throw new Error('帳號已變更')
+      return response.data
+    },
     enabled: !!id,
   })
 
@@ -268,8 +280,15 @@ export default function BucketListDetailScreen() {
 
   // 獲取作者資訊
   const { data: biographyResponse } = useQuery<BiographyResponse>({
-    queryKey: ['biography', item?.biography_id],
-    queryFn: () => api.get(`/biography/${item!.biography_id}`),
+    ...bucketQueryOptions,
+    queryKey: ['biography', item?.biography_id, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await api.get<BiographyResponse>(`/biographies/${item!.biography_id}`, {
+        signal,
+      })
+      if (bucketViewer(useAuthStore.getState()) !== viewer) throw new Error('帳號已變更')
+      return response.data
+    },
     enabled: !!item?.biography_id,
   })
 
@@ -277,8 +296,13 @@ export default function BucketListDetailScreen() {
 
   // 獲取留言
   const { data: commentsResponse, refetch: refetchComments } = useQuery<CommentsResponse>({
-    queryKey: ['bucket-list-comments', id],
-    queryFn: () => api.get(`/bucket-list/${id}/comments`),
+    ...bucketQueryOptions,
+    queryKey: ['bucket-list-comments', id, viewer],
+    queryFn: async ({ signal }) => {
+      const response = await api.get<CommentsResponse>(`/bucket-list/${id}/comments`, { signal })
+      if (bucketViewer(useAuthStore.getState()) !== viewer) throw new Error('帳號已變更')
+      return response.data
+    },
     enabled: !!id,
   })
 
@@ -293,7 +317,7 @@ export default function BucketListDetailScreen() {
 
   // 提交留言
   const handleSubmitComment = useCallback(async () => {
-    if (!commentText.trim() || !id) return
+    if (!commentText.trim() || !id || viewer !== bucketViewer(useAuthStore.getState())) return
 
     setIsSubmittingComment(true)
     try {
@@ -306,7 +330,7 @@ export default function BucketListDetailScreen() {
     } finally {
       setIsSubmittingComment(false)
     }
-  }, [id, commentText, refetchComments, queryClient])
+  }, [id, commentText, refetchComments, queryClient, viewer])
 
   const handleDeleteComment = useCallback(
     async (commentId: string) => {
@@ -344,17 +368,20 @@ export default function BucketListDetailScreen() {
       } else {
         await api.delete(`/bucket-list/${id}/like`)
       }
-      queryClient.setQueryData(['bucket-list-item', id], (previous: BucketListItemResponse) => {
-        if (!previous?.data) return previous
-        return {
-          ...previous,
-          data: {
-            ...previous.data,
-            is_liked: nextLiked,
-            likes_count: Math.max(0, previousCount + (nextLiked ? 1 : -1)),
-          },
+      queryClient.setQueryData(
+        ['bucket-list-item', id, viewer],
+        (previous: BucketListItemResponse) => {
+          if (!previous?.data) return previous
+          return {
+            ...previous,
+            data: {
+              ...previous.data,
+              is_liked: nextLiked,
+              likes_count: Math.max(0, previousCount + (nextLiked ? 1 : -1)),
+            },
+          }
         }
-      })
+      )
     } catch (err) {
       console.error('Failed to toggle bucket-list like:', err)
       setIsLiked(previousLiked)
@@ -363,7 +390,7 @@ export default function BucketListDetailScreen() {
     } finally {
       setIsLiking(false)
     }
-  }, [id, isLiked, isLiking, likeCount, queryClient])
+  }, [id, isLiked, isLiking, likeCount, queryClient, viewer])
 
   const handleShare = useCallback(async () => {
     if (!item) return
@@ -503,9 +530,7 @@ export default function BucketListDetailScreen() {
                 {/* 作者 */}
                 {biography && (
                   <Pressable
-                    onPress={() =>
-                      router.push(`/biography/profile/${biography.slug || biography.id}`)
-                    }
+                    onPress={() => router.push(`/biography/${biography.slug || biography.id}`)}
                     style={styles.authorLink}
                   >
                     <Text variant="small" color="textMuted">
@@ -760,7 +785,7 @@ export default function BucketListDetailScreen() {
                           {new Date(comment.created_at).toLocaleDateString('zh-TW')}
                         </Text>
                       </View>
-                      {user?.id === comment.user_id && (
+                      {viewer === comment.user_id && (
                         <Pressable
                           onPress={() => handleDeleteComment(comment.id)}
                           disabled={deletingCommentId === comment.id}

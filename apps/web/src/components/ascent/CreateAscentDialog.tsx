@@ -626,11 +626,11 @@ import { Calendar as CalendarIcon, Instagram, Star, Youtube } from 'lucide-react
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { Label } from '@/components/ui/label'
-import { PhotoUpload } from '@/components/ui/photo-upload'
 import { Textarea } from '@/components/ui/textarea'
-import { galleryService } from '@/lib/api/services'
 import { AscentType } from '@/lib/types/ascent'
+import { AscentPhotoUpload } from './AscentPhotoUpload'
 import { AscentTypeSelect } from './AscentTypeSelect'
+import { AscentVisibility, withVisibility } from './AscentVisibility'
 
 const ascentFormSchema = z.object({
   route_id: z.string().min(1, '請選擇路線'),
@@ -684,7 +684,6 @@ function AscentFormContent({
       photos: [],
       youtube_url: null,
       instagram_url: null,
-      is_public: true,
     },
   })
 
@@ -698,7 +697,7 @@ function AscentFormContent({
 
   const handleFormSubmit = async (data: AscentFormData) => {
     await onSubmit({
-      ...data,
+      ...withVisibility(data),
       photos: photos.length > 0 ? photos : undefined,
       youtube_url: data.youtube_url || null,
       instagram_url: data.instagram_url || null,
@@ -789,11 +788,10 @@ function AscentFormContent({
         {/* 照片上傳 */}
         <div className="space-y-2">
           <Label>{t('photos')}</Label>
-          <PhotoUpload
+          <AscentPhotoUpload
             photos={photos}
             onChange={setPhotos}
             maxPhotos={5}
-            uploadFn={galleryService.uploadImage}
             disabled={isLoading}
           />
         </div>
@@ -812,6 +810,11 @@ function AscentFormContent({
             </div>
           </div>
         </div>
+
+        <AscentVisibility
+          value={form.watch('is_public')}
+          onChange={(value) => form.setValue('is_public', value)}
+        />
 
         {/* 提交按鈕 */}
         <div className="flex gap-2 pt-2">

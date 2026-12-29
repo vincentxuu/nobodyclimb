@@ -1,4 +1,24 @@
-import type { SiteAnalyticsRangeDays, SiteAnalyticsReport, TideForecast } from '@nobodyclimb/types'
+import type {
+  ClimberPrivacy,
+  ClimberPrivacyChange,
+  ConsentCenter,
+  ConsentChange,
+  ConsentRecord,
+  ConsentScope,
+} from '@nobodyclimb/schemas'
+import {
+  goalDraftCardSchema,
+  type PendingGoalDraft,
+  pendingGoalDraftSchema,
+} from '@nobodyclimb/schemas'
+import type {
+  SiteAnalyticsRangeDays,
+  SiteAnalyticsReport,
+  TideForecast,
+  UserMemory,
+  UserMemorySource,
+} from '@nobodyclimb/types'
+import { isAscentPhotoRef } from '@nobodyclimb/utils'
 import {
   AdminArea,
   AdminCrag,
@@ -51,6 +71,60 @@ import type {
 import type { ApiGymDetailResponse, ApiGymListResponse } from '@/lib/types/api-gym'
 import { processImage } from '@/lib/utils/image'
 import apiClient from './client'
+
+// 攀登照片由紀錄權限控管，不能交給公開相簿上傳或圖片代理。
+export const ascentPhotoService = {
+  async uploadImage(file: File, userId: string) {
+    if (!userId) throw new Error('ascent_account_required')
+    const body = new FormData()
+    body.append('image', file, 'ascent')
+    const { data } = await apiClient.post<ApiResponse<{ url: string }>>('/ascents/photos', body, {
+      params: { expected_user_id: userId },
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    if (!data.success || !data.data?.url || !isAscentPhotoRef(data.data.url))
+      throw new Error('invalid_ascent_photo')
+    return data
+  },
+  async read(ref: string, userId: string | null, signal: AbortSignal) {
+    if (!isAscentPhotoRef(ref)) throw new Error('invalid_ascent_photo')
+    const { data } = await apiClient.get<Blob>(ref, {
+      params: userId ? { expected_user_id: userId } : undefined,
+      responseType: 'blob',
+      signal,
+    })
+    if (!/^image\/(jpeg|png|webp)$/i.test(data.type)) throw new Error('invalid_ascent_photo')
+    return data
+  },
+}
+
+export const pendingGoalService = {
+  async list(expected_user_id: string, signal: AbortSignal) {
+    const { data } = await apiClient.get<ApiResponse<unknown>>('/goals/drafts', {
+      params: { expected_user_id },
+      signal,
+    })
+    if (!data.success) throw new Error('pending_goals_failed')
+    return pendingGoalDraftSchema.array().parse(data.data)
+  },
+  async resume(expected_user_id: string, draft: PendingGoalDraft) {
+    const { data } = await apiClient.post<ApiResponse<unknown>>(
+      '/goals/drafts/' + encodeURIComponent(draft.id) + '/resume',
+      { expected_user_id, recovery_id: draft.recovery_id }
+    )
+    const result = goalDraftCardSchema.safeParse(data.data)
+    if (
+      !data.success ||
+      !result.success ||
+      result.data.id !== draft.id ||
+      result.data.payload.action !== draft.action ||
+      result.data.expires_at !== draft.expires_at ||
+      (draft.action !== 'create' && !result.data.preview)
+    )
+      throw new Error('invalid_resumed_goal')
+    return result.data
+  },
+}
 
 /**
  * 共用圖片上傳函數
@@ -196,9 +270,15 @@ export const postService = {
   /**
    * 獲取文章列表；lang 為介面語系，後端只回傳該語系與未標語系的文章
    */
-  getPosts: async (page = 1, limit = 10, tags?: string[], lang?: string) => {
+  getPosts: async (
+    page = 1,
+    limit = 10,
+    tags?: string[],
+    lang?: string,
+    category?: PostCategory
+  ) => {
     const response = await apiClient.get<BackendPostPaginatedResponse>('/posts', {
-      params: { page, limit, tags: tags?.join(','), lang },
+      params: { page, limit, tags: tags?.join(','), lang, category },
     })
     return response.data
   },
@@ -761,11 +841,11 @@ export const biographyService = {
       if (error && typeof error === 'object' && 'response' in error) {
         const axiosError = error as { response?: { status?: number } }
         if (axiosError.response?.status === 404) {
-          // 先創建一個人物誌，預設為公開
+          // 先建立私密人物誌，避免更新失敗時意外公開
           await apiClient.post<ApiResponse<Biography>>('/biographies', {
             name: '攀岩者',
-            is_public: 1,
-            visibility: 'public',
+            is_public: 0,
+            visibility: 'private',
           })
           // 再嘗試更新
           const retryResponse = await apiClient.put<ApiResponse<Biography>>('/biographies/me', data)
@@ -1063,6 +1143,7 @@ export const climbingLocationService = {
     notes?: string
     photos?: string[]
     is_public?: boolean
+    visibility_confirmed?: boolean
   }) => {
     const response = await apiClient.post<ApiResponse<ClimbingLocationRecord>>(
       '/climbing-locations',
@@ -1083,6 +1164,7 @@ export const climbingLocationService = {
       notes?: string | null
       photos?: string[] | null
       is_public?: boolean
+      visibility_confirmed?: boolean
       sort_order?: number
     }
   ) => {
@@ -1240,6 +1322,10 @@ function parseBucketListItem(item: BucketListItem): BucketListItem {
     }
   }
 
+  // SQLite 的 0 若直接用於 JSX 條件渲染會顯示成數字。
+  parsed.enable_progress = Boolean(parsed.enable_progress)
+  parsed.is_public = Boolean(parsed.is_public)
+
   if (typeof parsed.is_liked === 'number') {
     parsed.is_liked = parsed.is_liked > 0
   }
@@ -1254,7 +1340,10 @@ export const bucketListService = {
   /**
    * 獲取人物誌的人生清單
    */
-  getBucketList: async (biographyId: string, options?: { status?: string; category?: string }) => {
+  getBucketList: async (
+    biographyId: string,
+    options?: { status?: string; category?: string; expected_user_id?: string }
+  ) => {
     const response = await apiClient.get<ApiResponse<BucketListItem[]>>(
       `/bucket-list/${biographyId}`,
       { params: options }
@@ -1281,7 +1370,9 @@ export const bucketListService = {
   /**
    * 新增人生清單項目
    */
-  createItem: async (data: BucketListItemInput) => {
+  createItem: async (
+    data: BucketListItemInput & { expected_user_id: string; visibility_confirmed?: true }
+  ) => {
     const response = await apiClient.post<ApiResponse<BucketListItem>>('/bucket-list', data)
     if (response.data.data) {
       response.data.data = parseBucketListItem(response.data.data)
@@ -1292,7 +1383,10 @@ export const bucketListService = {
   /**
    * 更新人生清單項目
    */
-  updateItem: async (id: string, data: Partial<BucketListItemInput>) => {
+  updateItem: async (
+    id: string,
+    data: Partial<BucketListItemInput> & { expected_user_id: string; visibility_confirmed?: true }
+  ) => {
     const response = await apiClient.put<ApiResponse<BucketListItem>>(`/bucket-list/${id}`, data)
     if (response.data.data) {
       response.data.data = parseBucketListItem(response.data.data)
@@ -1746,6 +1840,21 @@ export const searchService = {
  * 用戶相關 API 服務
  */
 export const userService = {
+  async getClimberPrivacy(userId: string, signal: AbortSignal) {
+    return (
+      await apiClient.get<ApiResponse<ClimberPrivacy>>('/climber-privacy', {
+        params: { expected_user_id: userId },
+        signal,
+      })
+    ).data
+  },
+  async saveClimberPrivacy(userId: string, change: ClimberPrivacyChange) {
+    return (
+      await apiClient.put<ApiResponse<ClimberPrivacy>>('/climber-privacy', change, {
+        params: { expected_user_id: userId },
+      })
+    ).data
+  },
   /**
    * 獲取用戶資料（通過ID）
    */
@@ -3533,5 +3642,59 @@ export const adminCragService = {
       { params: { q: query, limit } }
     )
     return response.data
+  },
+}
+
+// 跨分頁登入或重試時，讓伺服器再次比對畫面所屬帳號。
+export const consentService = {
+  async get(userId: string, signal: AbortSignal) {
+    return (
+      await apiClient.get<ApiResponse<ConsentCenter>>('/consents', {
+        signal,
+        params: { expected_user_id: userId },
+      })
+    ).data
+  },
+  async change(userId: string, scope: ConsentScope, input: ConsentChange) {
+    return (
+      await apiClient.put<ApiResponse<ConsentRecord>>(`/consents/${scope}`, input, {
+        params: { expected_user_id: userId },
+      })
+    ).data
+  },
+  async revoke(userId: string, id: string) {
+    return (
+      await apiClient.delete<ApiResponse>(`/consents/shares/${encodeURIComponent(id)}`, {
+        params: { expected_user_id: userId },
+      })
+    ).data
+  },
+}
+
+export const aiMemoryService = {
+  source: async (id: string, expected_user_id: string, revision: number, signal: AbortSignal) =>
+    (
+      await apiClient.get<ApiResponse<UserMemorySource>>(
+        `/ai/memory/${encodeURIComponent(id)}/source`,
+        {
+          signal,
+          params: { expected_user_id, revision },
+        }
+      )
+    ).data,
+  list: async (signal: AbortSignal) =>
+    (await apiClient.get<ApiResponse<UserMemory[]>>('/ai/memory', { signal })).data,
+  correct: async (id: string, expected_user_id: string, revision: number, content: string) =>
+    (
+      await apiClient.put<ApiResponse<UserMemory>>(`/ai/memory/${encodeURIComponent(id)}`, {
+        expected_user_id,
+        revision,
+        content,
+      })
+    ).data,
+  remove: async (id: string, expected_user_id: string, revision: number) => {
+    await apiClient.delete(`/ai/memory/${encodeURIComponent(id)}`, {
+      params: { expected_user_id, revision },
+    })
   },
 }

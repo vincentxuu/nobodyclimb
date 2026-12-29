@@ -12,11 +12,13 @@ export default function ProfileLayout() {
     >
       <Stack.Screen name="index" />
       <Stack.Screen name="settings" />
+      <Stack.Screen name="consents" />
       <Stack.Screen name="biography" />
       <Stack.Screen name="photos" />
       <Stack.Screen name="articles" />
       <Stack.Screen name="bookmarks" />
       <Stack.Screen name="bucket-list" />
+      <Stack.Screen name="goal-drafts" />
       <Stack.Screen name="edit" />
       <Stack.Screen name="editor" />
       <Stack.Screen name="ascents/index" />

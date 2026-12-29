@@ -12,7 +12,9 @@ jest.mock('@/store/authStore', () => ({
     getState: () => mockAuth,
   }),
 }))
-jest.mock('@/lib/utils/tokenStorage', () => ({ getAccessToken: () => 'token' }))
+jest.mock('@/lib/utils/tokenStorage', () => ({
+  getAccessToken: () => 'test.' + btoa(JSON.stringify({ sub: 'user-1' })) + '.signature',
+}))
 jest.mock('@/components/ui/use-toast', () => ({ toast: jest.fn() }))
 jest.mock('@/lib/api/services', () => ({
   storyPromptService: {

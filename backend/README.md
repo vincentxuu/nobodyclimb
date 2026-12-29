@@ -151,15 +151,21 @@ wrangler r2 bucket create nobodyclimb-storage
 wrangler secret put JWT_SECRET
 ```
 
-### 6. 執行資料庫 Migration
+### 6. 初始化本機 D1
+
+在 `backend/` 選一種方式執行。兩者都使用 Wrangler 本機的 `DB` 綁定。
+
+- 一般開發用 `pnpm db:migrate` 建立資料表，AI 維持預設模式。
+- 攀岩助理開發用 `pnpm db:init:agent` 一次建立資料表、內建工具、技能與安全 hooks，並啟用 Agent 模式。只接受空白資料庫，請勿先執行 `db:migrate`。不包含會員、模型憑證或岩場資料。
+
+已有本機資料時，請為助理指定新的資料夾，並讓開發伺服器使用同一路徑。
 
 ```bash
-# 本地開發
-pnpm db:migrate
-
-# 遠端資料庫
-pnpm db:migrate:remote
+pnpm db:init:agent --persist-to .wrangler/assistant
+pnpm dev --persist-to .wrangler/assistant
 ```
+
+可執行 `pnpm db:check:agent` 在暫存目錄驗證這兩條路徑。這兩種初始化方式都不登記歷史 migration。既有資料庫的升級仍依專案的 migration 流程進行。請勿對快照建出的資料庫從第一筆重新套用。
 
 ### 7. 啟動開發伺服器
 

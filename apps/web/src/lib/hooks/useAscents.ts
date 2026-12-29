@@ -9,6 +9,11 @@ import type {
   UserRouteAscent,
 } from '@/lib/types/ascent'
 
+function ownerConfig(userId?: string) {
+  if (!userId) throw new Error('ascent_account_required')
+  return { params: { expected_user_id: userId } }
+}
+
 interface PaginatedResponse<T> {
   success: boolean
   data: T[]
@@ -30,7 +35,7 @@ interface ApiResponse<T> {
 /**
  * 攀爬記錄 Hook
  */
-export function useAscents() {
+export function useAscents(userId?: string) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -60,8 +65,11 @@ export function useAscents() {
         if (params?.date_to) queryParams.set('date_to', params.date_to)
 
         const response = await apiClient.get<PaginatedResponse<UserRouteAscent>>(
-          `/ascents?${queryParams.toString()}`
+          `/ascents?${queryParams.toString()}`,
+          ownerConfig(userId)
         )
+        if (response.data.data.some((record) => record.user_id !== userId))
+          throw new Error('ascent_account_mismatch')
         return response.data
       } catch (err) {
         const message = err instanceof Error ? err.message : '取得攀爬記錄失敗'
@@ -71,7 +79,7 @@ export function useAscents() {
         setIsLoading(false)
       }
     },
-    []
+    [userId]
   )
 
   /**
@@ -81,7 +89,12 @@ export function useAscents() {
     setIsLoading(true)
     setError(null)
     try {
-      const response = await apiClient.get<ApiResponse<UserClimbingStats>>('/ascents/stats')
+      const response = await apiClient.get<ApiResponse<UserClimbingStats>>(
+        '/ascents/stats',
+        ownerConfig(userId)
+      )
+      if (response.data.data.recent_ascents?.some((record) => record.user_id !== userId))
+        throw new Error('ascent_account_mismatch')
       return response.data.data
     } catch (err) {
       const message = err instanceof Error ? err.message : '取得攀爬統計失敗'
@@ -90,61 +103,78 @@ export function useAscents() {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [userId])
 
   /**
    * 新增攀爬記錄
    */
-  const createAscent = useCallback(async (data: AscentFormData) => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      const response = await apiClient.post<ApiResponse<UserRouteAscent>>('/ascents', data)
-      return response.data.data
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '新增攀爬記錄失敗'
-      setError(message)
-      throw err
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
+  const createAscent = useCallback(
+    async (data: AscentFormData) => {
+      setIsLoading(true)
+      setError(null)
+      try {
+        const response = await apiClient.post<ApiResponse<UserRouteAscent>>(
+          '/ascents',
+          data,
+          ownerConfig(userId)
+        )
+        return response.data.data
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '新增攀爬記錄失敗'
+        setError(message)
+        throw err
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [userId]
+  )
 
   /**
    * 更新攀爬記錄
    */
-  const updateAscent = useCallback(async (id: string, data: Partial<AscentFormData>) => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      const response = await apiClient.put<ApiResponse<UserRouteAscent>>(`/ascents/${id}`, data)
-      return response.data.data
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '更新攀爬記錄失敗'
-      setError(message)
-      throw err
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
+  const updateAscent = useCallback(
+    async (id: string, data: Partial<AscentFormData>) => {
+      setIsLoading(true)
+      setError(null)
+      try {
+        const response = await apiClient.put<ApiResponse<UserRouteAscent>>(
+          `/ascents/${id}`,
+          data,
+          ownerConfig(userId)
+        )
+        return response.data.data
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '更新攀爬記錄失敗'
+        setError(message)
+        throw err
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [userId]
+  )
 
   /**
    * 刪除攀爬記錄
    */
-  const deleteAscent = useCallback(async (id: string) => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      await apiClient.delete(`/ascents/${id}`)
-      return true
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '刪除攀爬記錄失敗'
-      setError(message)
-      throw err
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
+  const deleteAscent = useCallback(
+    async (id: string) => {
+      setIsLoading(true)
+      setError(null)
+      try {
+        await apiClient.delete(`/ascents/${id}`, ownerConfig(userId))
+        return true
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '刪除攀爬記錄失敗'
+        setError(message)
+        throw err
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [userId]
+  )
 
   /**
    * 取得路線的公開攀爬記錄

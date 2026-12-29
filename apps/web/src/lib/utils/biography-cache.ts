@@ -1,130 +1,15 @@
-import { Biography, PaginationInfo } from '@/lib/types'
 import type { StoriesDataJson } from './stories-data'
 
-// ═══════════════════════════════════════════════════════════
-// 快取配置
-// ═══════════════════════════════════════════════════════════
-
-export const BIOGRAPHY_CACHE_KEYS = {
-  HOME: 'nobodyclimb_home_biographies',
-  LIST: 'nobodyclimb_biography_list',
-  ARTICLES: 'nobodyclimb_home_articles',
-} as const
-
-export const CACHE_TTL = {
-  SHORT: 3 * 60 * 1000, // 3 分鐘
-  MEDIUM: 5 * 60 * 1000, // 5 分鐘
-} as const
-
-// ═══════════════════════════════════════════════════════════
-// 快取工具函式
-// ═══════════════════════════════════════════════════════════
-
-interface CachedBiographies {
-  data: Biography[]
-  timestamp: number
-}
-
-interface CachedBiographyList {
-  data: Biography[]
-  pagination: PaginationInfo
-  timestamp: number
-}
-
-/**
- * 從 localStorage 獲取緩存數據
- */
-export function getCachedData<T>(key: string): T | null {
-  if (typeof window === 'undefined') return null
-
+// 早期版本跨帳號保存完整人物誌。移除舊資料，不讀取或重新寫入。
+export function clearLegacyBiographyCache() {
   try {
-    const cached = localStorage.getItem(key)
-    if (!cached) return null
-    return JSON.parse(cached) as T
+    localStorage.removeItem('nobodyclimb_home_biographies')
+    localStorage.removeItem('nobodyclimb_biography_list')
   } catch {
-    return null
+    // 瀏覽器可能禁止存取 localStorage，仍由伺服器判斷可見範圍。
   }
 }
 
-/**
- * 緩存數據到 localStorage
- */
-export function setCachedData<T>(key: string, data: T): void {
-  if (typeof window === 'undefined') return
-
-  try {
-    localStorage.setItem(key, JSON.stringify(data))
-  } catch {
-    // 忽略緩存錯誤（localStorage 可能已滿或被禁用）
-  }
-}
-
-/**
- * 檢查緩存是否過期
- */
-export function isCacheExpired(key: string, ttl: number): boolean {
-  if (typeof window === 'undefined') return true
-
-  try {
-    const cached = localStorage.getItem(key)
-    if (!cached) return true
-
-    const { timestamp } = JSON.parse(cached) as { timestamp: number }
-    return Date.now() - timestamp > ttl
-  } catch {
-    return true
-  }
-}
-
-// ═══════════════════════════════════════════════════════════
-// 首頁人物誌快取
-// ═══════════════════════════════════════════════════════════
-
-export function getCachedHomeBiographies(): Biography[] | null {
-  const cached = getCachedData<CachedBiographies>(BIOGRAPHY_CACHE_KEYS.HOME)
-  return cached?.data || null
-}
-
-export function cacheHomeBiographies(data: Biography[]): void {
-  const cacheData: CachedBiographies = {
-    data,
-    timestamp: Date.now(),
-  }
-  setCachedData(BIOGRAPHY_CACHE_KEYS.HOME, cacheData)
-}
-
-export function isHomeBiographiesCacheExpired(): boolean {
-  return isCacheExpired(BIOGRAPHY_CACHE_KEYS.HOME, CACHE_TTL.MEDIUM)
-}
-
-// ═══════════════════════════════════════════════════════════
-// 人物誌列表快取
-// ═══════════════════════════════════════════════════════════
-
-export function getCachedBiographyList(): { data: Biography[]; pagination: PaginationInfo } | null {
-  const cached = getCachedData<CachedBiographyList>(BIOGRAPHY_CACHE_KEYS.LIST)
-  if (!cached) return null
-  return { data: cached.data, pagination: cached.pagination }
-}
-
-export function cacheBiographyList(data: Biography[], pagination: PaginationInfo): void {
-  const cacheData: CachedBiographyList = {
-    data,
-    pagination,
-    timestamp: Date.now(),
-  }
-  setCachedData(BIOGRAPHY_CACHE_KEYS.LIST, cacheData)
-}
-
-export function isBiographyListCacheExpired(): boolean {
-  return isCacheExpired(BIOGRAPHY_CACHE_KEYS.LIST, CACHE_TTL.SHORT)
-}
-
-// ═══════════════════════════════════════════════════════════
-// 一句話問題選擇
-// ═══════════════════════════════════════════════════════════
-
-/** 問題 ID 對應的顯示文字 */
 export const ONE_LINER_QUESTIONS: Record<string, string> = {
   // 核心三題
   climbing_origin: '你與攀岩的相遇',

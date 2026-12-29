@@ -5,8 +5,10 @@ import {
   TRAINING_BY_LEVEL,
 } from '@nobodyclimb/constants'
 import type { PersonalityTypeCode } from '@nobodyclimb/types'
+import { allowGoalContext } from '../../../utils/ai-privacy'
 import { createProvider } from '../../orchestrators/ai-graph/providers'
 import type { ProviderName as LegacyProviderName } from '../../orchestrators/ai-graph/providers/types'
+import { isAdult, isCampusBoard } from '../safety'
 import { suggestTrainingTool } from '../tools/coaching'
 import { userProfileTool } from '../tools/user-profile'
 import type { ToolContext } from '../types'
@@ -283,14 +285,15 @@ export const coachingSubAgent: SubAgent = {
 
     try {
       const goals = await ctx.env.DB.prepare(
-        "SELECT title, target, current_progress, status FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 3"
+        "SELECT title, target, current_value, status FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC,id DESC LIMIT 3"
       )
         .bind(ctx.userId)
-        .all<{ title: string; target: string; current_progress: string | null; status: string }>()
-      if (goals.results?.length) {
-        const goalLines = goals.results.map(
+        .all<{ title: string; target: string; current_value: string | null; status: string }>()
+      const visibleGoals = (goals.results ?? []).filter(allowGoalContext)
+      if (visibleGoals.length) {
+        const goalLines = visibleGoals.map(
           (g) =>
-            `- ${g.title}：目標 ${g.target}${g.current_progress ? `，目前進度 ${g.current_progress}` : ''}`
+            `- ${g.title}：目標 ${g.target}${g.current_value ? `，目前進度 ${g.current_value}` : ''}`
         )
         sections.push(`【使用者目標】\n${goalLines.join('\n')}`)
       }
@@ -298,7 +301,24 @@ export const coachingSubAgent: SubAgent = {
       // user_goals 表可能尚未建立
     }
 
-    return sections.join('\n\n')
+    const context = sections.join('\n\n')
+    if (!isCampusBoard(context) || (ctx.userId && (await isAdult(ctx.env.DB, ctx.userId))))
+      return context
+    // 清掉含受限練習的細項，不丟掉其他訓練目標、弱點分析或等級建議。
+    return context
+      .split('\n')
+      .map((line) => {
+        if (!isCampusBoard(line)) return line
+        if (line.startsWith('  → 建議練習：')) {
+          const exercises = line
+            .slice('  → 建議練習：'.length)
+            .split('、')
+            .filter((name) => !isCampusBoard(name))
+          return exercises.length ? '  → 建議練習：' + exercises.join('、') : ''
+        }
+        return ''
+      })
+      .join('\n')
   },
 
   async synthesize(query: string, context: string, ctx: ToolContext): Promise<SubAgentResult> {

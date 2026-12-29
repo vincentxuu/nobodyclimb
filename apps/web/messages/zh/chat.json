@@ -1,5 +1,11 @@
 {
   "Chat": {
+    "safety": {
+      "emergency": "緊急求助",
+      "see_doctor": "建議就醫",
+      "info": "安全提醒",
+      "unavailable": "無法顯示這則安全提醒，請重試。"
+    },
     "title": "NobodyClimb AI",
     "watchVideo": "在 YouTube 觀看影片",
     "watchRouteVideo": "在 YouTube 觀看「{route}」的影片",
@@ -11,6 +17,8 @@
     "confirmClear": "確定清除？",
     "confirm": "確定",
     "cancel": "取消",
+    "clearFailed": "無法確認對話是否已刪除，請檢查聊天記錄或重試。",
+    "clearing": "正在刪除對話…",
     "clearChat": "清除對話",
     "newChat": "新對話",
     "history": "聊天記錄",
@@ -109,6 +117,11 @@
       "recommend_agent": "個人化推薦"
     },
     "drafts": {
+      "pendingNotice": "草稿 · 確認後才生效",
+      "reviewGradeTitle": "目標名稱仍提到原本的難度，請確認是否要修改。",
+      "reviewGradeNotes": "備註仍提到原本的難度，請確認是否要修改。",
+      "createBasis": "依據你在對話中提出的目標",
+      "changeBasis": "依據你的要求與原目標紀錄",
       "action": {
         "create": "建立目標",
         "progress": "更新目標進度",
@@ -128,6 +141,15 @@
         "currentValue": "目前進度",
         "goalType": "目標類型"
       },
+      "preview": {
+        "from": "目前",
+        "to": "預計變更為",
+        "empty": "尚未設定",
+        "active": "進行中",
+        "achieved": "已達成",
+        "edit": "編輯新進度",
+        "constraint": "只有目標仍在進行中且未被修改，才能套用變更。"
+      },
       "achieveHint": "確認後將把這個目標標記為已達成。",
       "confirm": "確認",
       "confirming": "確認中…",
@@ -145,7 +167,7 @@
         "action": "操作失敗，請稍後再試",
         "alreadyHandled": "這張草稿已在其他地方處理，或目標已有變更。需要的話請讓 AI 重新產生。",
         "expired": "這張草稿已過期，請讓 AI 重新產生。",
-        "notFound": "這張草稿或相關目標已不存在。",
+        "notFound": "這張卡片已失效。請到「攀岩目標」查看最新狀態。",
         "conflict": "目標已有後續修改或已處理過，無法復原。",
         "undoExpired": "復原期限已過，無法復原這次變更。"
       }

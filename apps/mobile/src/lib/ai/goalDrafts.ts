@@ -1,3 +1,4 @@
+import { matchesGoalDraftOutcome } from '@nobodyclimb/api-client'
 /**
  * 目標變更草稿 API：確認、放棄、復原
  *
@@ -84,6 +85,21 @@ export async function confirmGoalDraft(
   return confirmation
 }
 
+export function checkGoalDraftOutcome(
+  owner: string,
+  id: string,
+  action: 'undo' | 'discard',
+  error: unknown
+) {
+  return matchesGoalDraftOutcome(
+    apiClient,
+    owner,
+    id,
+    action === 'undo' ? 'undone' : 'discarded',
+    toGoalDraftError(error).status
+  )
+}
+
 /** 放棄草稿 */
 export async function discardGoalDraft(
   draftId: string,
@@ -112,10 +128,11 @@ export async function undoGoalDraft(
 // 後端 message 不直接顯示給使用者。
 export const GOAL_DRAFT_ERROR_MESSAGES = {
   invalid: '草稿內容不完整，請檢查欄位後再試。',
-  notFound: '這張草稿或相關目標已不存在。',
+  notFound: '這張卡片已失效。請到設定中的「待確認的目標草稿」查看。',
   alreadyHandled: '這張草稿已在其他地方處理，或目標已有變更。需要的話請讓 AI 重新產生。',
   expired: '這張草稿已過期，請讓 AI 重新產生。',
   conflict: '目標已有後續修改或已處理過，無法復原。',
+  undoUnavailable: '這張卡片的復原功能已失效。',
   undoExpired: '復原期限已過，無法復原這次變更。',
   network: '網路連線失敗，請稍後再試。',
   unauthorized: '登入已過期，請重新登入後再試。',
@@ -161,7 +178,12 @@ export function getGoalDraftErrorOutcome(
           : GOAL_DRAFT_ERROR_MESSAGES.alreadyHandled,
       }
     case 404:
-      return { kind: 'closed', message: GOAL_DRAFT_ERROR_MESSAGES.notFound }
+      return {
+        kind: 'closed',
+        message: isUndo
+          ? GOAL_DRAFT_ERROR_MESSAGES.undoUnavailable
+          : GOAL_DRAFT_ERROR_MESSAGES.notFound,
+      }
     case 400:
       return { kind: 'retry', message: GOAL_DRAFT_ERROR_MESSAGES.invalid }
     case 401:

@@ -8,6 +8,8 @@ export const weatherTool: Tool = {
   concurrencySafe: true,
   maxResultChars: 1000,
   cacheTTL: 1800,
+  // 公開資料，與登入者無關，可跨使用者共用快取
+  cacheScope: 'shared',
   parameters: {
     type: 'object',
     properties: {

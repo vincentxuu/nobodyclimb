@@ -2,9 +2,10 @@ import { getTrainingPlan } from '@nobodyclimb/constants'
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
 import { z } from 'zod'
-import { authMiddleware } from '../middleware/auth'
+import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
 import { FeedbackRequestSchema, GenerateRequestSchema } from '../schemas/ai-training'
-import { AITrainingService, RateLimitError } from '../services/domain/training'
+import { isAdult } from '../services/agent/safety'
+import { AITrainingService, RateLimitError, readTrainingPlan } from '../services/domain/training'
 import { Env } from '../types'
 import { generateId } from '../utils/id'
 
@@ -40,7 +41,9 @@ trainingRoutes.get(
       404: { description: '訓練計畫尚未定義' },
     },
   }),
+  optionalAuthMiddleware,
   async (c) => {
+    c.header('Cache-Control', 'private, no-store')
     const type = c.req.param('type')
 
     if (!isValidPersonalityType(type)) {
@@ -55,7 +58,9 @@ trainingRoutes.get(
       )
     }
 
-    const plan = getTrainingPlan(type)
+    const userId = c.get('userId')
+    const allowCampus = !!userId && (await isAdult(c.env.DB, userId))
+    const plan = getTrainingPlan(type, allowCampus)
     if (!plan) {
       return c.json(
         {
@@ -69,26 +74,16 @@ trainingRoutes.get(
 
     // 檢查已登入用戶是否有 AI 微調計畫
     let ai_available = false
-    try {
-      const authHeader = c.req.header('Authorization')
-      if (authHeader?.startsWith('Bearer ')) {
-        const token = authHeader.slice(7)
-        const secret = new TextEncoder().encode(c.env.JWT_SECRET)
-        const { payload } = await import('jose').then((jose) =>
-          jose.jwtVerify(token, secret, { issuer: c.env.JWT_ISSUER })
-        )
-        const userId = payload.sub as string
-        if (userId) {
-          const aiPlan = await c.env.DB.prepare(
-            'SELECT id FROM ai_training_plans WHERE user_id = ? AND personality_type = ? LIMIT 1'
-          )
-            .bind(userId, type)
-            .first()
-          ai_available = !!aiPlan
-        }
-      }
-    } catch {
-      // 未登入或 token 無效，ai_available 保持 false
+    if (userId) {
+      const plans = await c.env.DB.prepare(
+        'SELECT plan_content FROM ai_training_plans WHERE user_id = ? AND personality_type = ?'
+      )
+        .bind(userId, type)
+        .all<{ plan_content: string }>()
+        .catch(() => null)
+      ai_available = (plans?.results ?? []).some(
+        (row) => !!readTrainingPlan(row.plan_content, allowCampus)
+      )
     }
 
     return c.json({ success: true, data: plan, ai_available })
@@ -212,6 +207,7 @@ trainingRoutes.post(
   authMiddleware,
   async (c) => {
     const body = await c.req.json()
+    c.header('Cache-Control', 'private, no-store')
     const parsed = GenerateRequestSchema.safeParse(body)
 
     if (!parsed.success) {
@@ -308,11 +304,12 @@ trainingRoutes.get(
       .bind(...params)
       .all()
 
-    const plans = (results.results ?? []).map((row: Record<string, unknown>) => ({
-      ...row,
-      plan_content:
-        typeof row.plan_content === 'string' ? JSON.parse(row.plan_content) : row.plan_content,
-    }))
+    c.header('Cache-Control', 'private, no-store')
+    const allowCampus = await isAdult(c.env.DB, userId)
+    const plans = (results.results ?? []).flatMap((row: Record<string, unknown>) => {
+      const plan = readTrainingPlan(row.plan_content, allowCampus)
+      return plan ? [{ ...row, plan_content: plan }] : []
+    })
 
     return c.json({ success: true, data: plans })
   }
