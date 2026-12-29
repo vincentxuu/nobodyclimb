@@ -4,7 +4,7 @@ import type {
   ChatMessage,
   ToolUseResponse,
 } from '../../orchestrators/ai-graph/providers/types'
-import { runAgentLoop } from '../agent-loop'
+import { buildToolCacheKey, runAgentLoop } from '../agent-loop'
 import type { AgentCache } from '../cache'
 import { ToolRegistry } from '../registry'
 import { DefaultTokenTracker } from '../tracker'
@@ -610,6 +610,101 @@ describe('runAgentLoop', () => {
     expect(cached.sources).toEqual(first.sources)
     expect(cached.turnTraces[0].tools[0]).toMatchObject({ cacheHit: true, resultCount: 1 })
     expect(cached.turnTraces[0].tools[0].trace).toBeUndefined()
+  })
+
+  it('個人化工具的快取依使用者分開，不會把 A 的資料回給 B', async () => {
+    const store = new Map<string, string>()
+    const cache: AgentCache = {
+      async get(key) {
+        const raw = store.get(key)
+        return raw ? JSON.parse(raw) : null
+      },
+      async set(key, value) {
+        store.set(key, JSON.stringify(value))
+      },
+    }
+    const tool = makeTool({
+      name: 'user_profile',
+      cacheTTL: 600,
+      execute: vi.fn(async (_input: unknown, ctx: ToolContext) => ({ owner: ctx.userId })),
+      formatResult: (raw) => ({
+        content: `profile of ${(raw as { owner: string }).owner}`,
+        metadata: { resultCount: 1 },
+      }),
+    })
+    const registry = new ToolRegistry()
+    registry.registerTool(tool)
+    const run = (userId: string) =>
+      runAgentLoop(
+        {
+          registry,
+          ctx: makeCtx({ cache, userId }),
+          provider: mockProvider([
+            {
+              toolCalls: [{ id: 'tc-1', name: 'user_profile', input: {} }],
+              stopReason: 'tool_use',
+              usage: { input: 100, output: 40 },
+            },
+            {
+              content: 'ok',
+              toolCalls: [],
+              stopReason: 'end_turn',
+              usage: { input: 50, output: 20 },
+            },
+          ]),
+        },
+        { ...DEFAULT_OPTS, query: '我的資料' }
+      )
+    await run('alice')
+    await run('bob')
+    await run('alice')
+    // alice 第二次命中自己的快取；bob 不得命中 alice 的快取
+    expect(tool.execute).toHaveBeenCalledTimes(2)
+    expect((tool.execute as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[1].userId)).toEqual([
+      'alice',
+      'bob',
+    ])
+    expect([...store.keys()]).toEqual([
+      expect.stringContaining(':u:alice:'),
+      expect.stringContaining(':u:bob:'),
+    ])
+  })
+
+  it('公開資料工具標 shared 時跨使用者共用快取', () => {
+    const shared = buildToolCacheKey(
+      { cacheScope: 'shared' },
+      'search_crags',
+      { q: '龍洞' },
+      {
+        userId: 'alice',
+        locale: 'zh-TW',
+      }
+    )
+    expect(
+      buildToolCacheKey(
+        { cacheScope: 'shared' },
+        'search_crags',
+        { q: '龍洞' },
+        {
+          userId: 'bob',
+          locale: 'zh-TW',
+        }
+      )
+    ).toBe(shared)
+    expect(
+      buildToolCacheKey({}, 'search_crags', { q: '龍洞' }, { userId: 'bob', locale: 'zh-TW' })
+    ).not.toBe(shared)
+    expect(
+      buildToolCacheKey(
+        { cacheScope: 'shared' },
+        'search_crags',
+        { q: '龍洞' },
+        {
+          userId: 'bob',
+          locale: 'en',
+        }
+      )
+    ).not.toBe(shared)
   })
 
   it('resultCount = 0 的空結果不寫入 tool cache', async () => {

@@ -791,8 +791,8 @@ export class QueryService {
   // ──────────────────────────────────────────────────────────────────────────
 
   // 快取
-  checkSemanticCache(queryVector: number[], threshold: number) {
-    return checkSemanticCache(this.env, queryVector, threshold)
+  checkSemanticCache(queryVector: number[], threshold: number, locale?: AiLocale) {
+    return checkSemanticCache(this.env, queryVector, threshold, locale)
   }
   storeSemanticCache(vectorId: string, queryVector: number[], cacheKey: string) {
     return storeSemanticCache(this.env, vectorId, queryVector, cacheKey)

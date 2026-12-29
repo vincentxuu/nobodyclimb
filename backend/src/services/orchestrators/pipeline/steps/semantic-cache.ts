@@ -19,7 +19,8 @@ export const semanticCacheStep: PipelineStep = {
 
     const semanticCached = await queryService.checkSemanticCache(
       earlyQueryVector,
-      pipelineConfig.semantic_cache_threshold
+      pipelineConfig.semantic_cache_threshold,
+      ctx.request.locale
     )
 
     if (semanticCached) {

@@ -646,6 +646,21 @@ async function executeTools(
   return results
 }
 
+/**
+ * 工具快取鍵。KV 快取是所有使用者共用的，個人化工具（user_profile 輸入常是 {}）
+ * 若只用輸入當鍵，會把前一位使用者的資料回給下一位；因此預設帶使用者 ID，
+ * 公開資料工具明確標 cacheScope: 'shared' 才共用。語系也會影響輸出，一律帶上。
+ */
+export function buildToolCacheKey(
+  tool: Pick<Tool, 'cacheScope'>,
+  namespace: string,
+  input: unknown,
+  ctx: Pick<ToolContext, 'userId' | 'locale'>
+): string {
+  const scope = tool.cacheScope === 'shared' ? 'shared' : `u:${ctx.userId ?? 'anon'}`
+  return `${namespace}:${scope}:l:${ctx.locale}:${hashForCache(JSON.stringify(input))}`
+}
+
 async function executeSingleTool(
   tc: { id: string; name: string; input: unknown },
   tool: Tool,
@@ -675,8 +690,7 @@ async function executeSingleTool(
   // 公開路線搜尋的 v1 快取只有文字，缺少回答所需的站內與影片連結。
   const cacheRoutes = tc.name === 'search_routes'
   const namespace = cacheRoutes ? 'search_routes:v2' : tc.name
-  const cacheKey =
-    tool.cacheTTL > 0 ? `${namespace}:${hashForCache(JSON.stringify(tc.input))}` : null
+  const cacheKey = tool.cacheTTL > 0 ? buildToolCacheKey(tool, namespace, tc.input, ctx) : null
   if (cacheKey) {
     const cached = await ctx.cache.get<string | ToolResult>(cacheKey)
     if (cached !== null) {
