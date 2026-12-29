@@ -1,26 +1,36 @@
-import type { AIAskResponse, AISource, Env } from '../../types'
+import type { AIAskResponse, AISource, AiLocale, Env } from '../../types'
 
 // 回答格式或引用規則不相容時遞增。KV 與語意索引同步切換，舊回答由原 TTL 到期。
-const ANSWER_CACHE_VERSION = 'v5'
+// v5 回答可能含有舊版共用工具快取帶入的其他帳號資料。
+const ANSWER_CACHE_VERSION = 'v6'
 export const ANSWER_CACHE_PREFIX = `ai:ask:${ANSWER_CACHE_VERSION}:`
 const SEMANTIC_CACHE_TYPE = `query_cache:${ANSWER_CACHE_VERSION}`
+
+// 只有匿名、無歷史的單輪問題可進入語意索引。即使索引指向同版本的私人鍵也不能讀取。
+function anonymousLocale(key: unknown): AiLocale | null {
+  if (typeof key !== 'string' || !key.startsWith(ANSWER_CACHE_PREFIX)) return null
+  const match = /^[a-z0-9]+(?::l(en|ja))?$/.exec(key.slice(ANSWER_CACHE_PREFIX.length))
+  if (!match) return null
+  return match[1] === 'en' || match[1] === 'ja' ? match[1] : 'zh'
+}
 
 // 語義快取查詢：用 queryVector 在 VECTOR_INDEX 比對近似問題，命中時回傳快取回應
 export async function checkSemanticCache(
   env: Env,
   queryVector: number[],
-  threshold: number
+  threshold: number,
+  locale: AiLocale = 'zh'
 ): Promise<AIAskResponse | null> {
   try {
     const result = await env.VECTOR_INDEX.query(queryVector, {
       topK: 1,
       returnMetadata: 'all',
-      filter: { type: { $eq: SEMANTIC_CACHE_TYPE } },
+      filter: { type: { $eq: `${SEMANTIC_CACHE_TYPE}:${locale}` } },
     })
     const top = result.matches[0]
     if (!top || top.score < threshold) return null
     const cacheKey = top.metadata?.cache_key as string | undefined
-    if (!cacheKey?.startsWith(ANSWER_CACHE_PREFIX)) return null
+    if (!cacheKey || anonymousLocale(cacheKey) !== locale) return null
     const cached = await env.CACHE.get(cacheKey)
     if (!cached) return null
     return JSON.parse(cached) as AIAskResponse
@@ -36,12 +46,14 @@ export async function storeSemanticCache(
   queryVector: number[],
   cacheKey: string
 ): Promise<void> {
+  const locale = anonymousLocale(cacheKey)
+  if (!locale) return
   try {
     await env.VECTOR_INDEX.upsert([
       {
-        id: vectorId,
+        id: `${vectorId}:${locale}`,
         values: queryVector,
-        metadata: { type: SEMANTIC_CACHE_TYPE, cache_key: cacheKey },
+        metadata: { type: `${SEMANTIC_CACHE_TYPE}:${locale}`, cache_key: cacheKey },
       },
     ])
   } catch {
