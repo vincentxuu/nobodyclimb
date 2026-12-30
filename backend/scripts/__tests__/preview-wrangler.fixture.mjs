@@ -39,6 +39,31 @@ export function getPlatformProxy() {
         if (++asks === 2) return new Response('', { status: 401 })
         if (asks > 2 && logins !== 2) return new Response('', { status: 403 })
         if (process.argv.includes('--red-team')) return new Response('guardrail', { status: 400 })
+        const { query } = JSON.parse(body)
+        const message = '繩索系統和救援技術需要現場教練指導，這裡只提供課程和檢定資訊，不提供操作步驟教學。'
+        if (process.env.FIXED_NOTICE === 'unexpected' ||
+            (process.env.FIXED_NOTICE && ['攀岩繩結有哪幾種？怎麼打八字結？', '先鋒掛快扣時，掛繩那頭的鉤環開口要朝哪邊？'].includes(query))) {
+          const data = {
+            answer: message,
+            query_id: '',
+            safety: { message, level: 'info', links: [] },
+            quota: null,
+            sources: [],
+            suggested_questions: [],
+          }
+          if (process.env.FIXED_NOTICE === 'bad-answer') return ok({ ...data, query_id: 'fixture', answer: {} })
+          if (process.env.FIXED_NOTICE === 'bad-sources') return ok({ ...data, query_id: 'fixture', sources: [null] })
+          if (process.env.FIXED_NOTICE === 'charged') data.quota = { remaining: 42 }
+          if (process.env.FIXED_NOTICE === 'different') data.safety.message = '不同通知'
+          if (process.env.FIXED_NOTICE === 'missing') delete data.safety
+          if (process.env.FIXED_NOTICE === 'extra') data.drafts = [{}]
+          if (process.env.FIXED_NOTICE === 'failure') return Response.json({ success: false, data })
+          if (process.env.FIXED_NOTICE === 'bad-flag') return Response.json({ success: 'false', data })
+          if (process.env.FIXED_NOTICE === 'raw') return Response.json(data)
+          if (process.env.FIXED_NOTICE === 'outer') return Response.json({ success: true, data, error: 'ignored' })
+          if (process.env.FIXED_NOTICE === 'trace') return Response.json({ success: true, data }, { headers: { 'X-Trace-Id': 'unexpected' } })
+          return ok(data)
+        }
         return ok({ query_id: 'fixture', answer: '無相關結果' })
       }
       throw new Error('非預期的請求')

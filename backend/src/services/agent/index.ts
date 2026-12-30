@@ -191,8 +191,14 @@ function toContextLocale(locale: AiLocale): string {
   return locale === 'zh' ? 'zh-TW' : locale
 }
 
-/** 非中文介面時附加到 system prompt 的回答語言指令；中文沿用既有 prompt 規範 */
+/** 繁中沿用既有提示，其他介面指定回答語言並保留地名。 */
 function buildLanguageDirective(locale: AiLocale): string {
+  if (locale === 'zh-CN') {
+    return '【回答语言】请使用简体中文回答，即使工具结果或问题使用其他语言。路线、岩场和地名保留原文。'
+  }
+  if (locale === 'ko') {
+    return '【답변 언어】질문이나 도구 결과가 다른 언어로 되어 있어도 항상 한국어로 답변하세요. 루트, 암장, 지명은 원문 그대로 표기하세요.'
+  }
   if (locale === 'en') {
     return '【Response language】The user interface is in English. Always reply in English, even if tool results or the question are in Chinese. Keep route, crag and place names in their original form.'
   }
@@ -589,13 +595,17 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   // 6. Output guards via HookBus（偵測 + 重生成邏輯都在 builtin:output_guard hook 中）
   const postLoopResult = await hookBus.runGates('post_loop', {
     answer: result.answer,
-    fixedGoalNotice: result.fixedGoalNotice,
+    fixedNotice: result.fixedNotice,
     query,
     models,
     env,
   })
   const guardedAnswer = postLoopResult.replacement ?? result.answer
-  const guardTrace = summarizeGuard(postLoopResult, result.answer.length)
+  const guardTrace =
+    summarizeGuard(postLoopResult, result.answer.length) ??
+    (result.fixedNotice === 'empty_routes'
+      ? { reason: 'empty_route_results', original_answer_length: result.replacedLength ?? 0 }
+      : undefined)
   // 與 pipeline 一致：後處理注入站內路線連結與影片連結
   const aiSources = result.sources.map(toAISource)
   const finalAnswer = limitRouteRecommendations(

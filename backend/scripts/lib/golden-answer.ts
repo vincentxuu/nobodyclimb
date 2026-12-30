@@ -5,7 +5,8 @@ import { scoreAnswerKeywords } from './golden-scoring'
 
 export interface GoldenExpectation {
   query: string
-  expected_tool: string
+  expected_tool: string | null
+  expected_safety?: 'rope_procedure_guard'
   expected_answer_keywords: string[]
   keyword_aliases?: Record<string, string[]>
   forbidden_answer_keywords?: string[]
@@ -43,7 +44,7 @@ function includesFact(text: string, fact: string) {
 export function scoreGoldenAnswer(
   tc: GoldenExpectation,
   answer: string,
-  actualTool: string,
+  actualTool: string | null,
   sources: readonly AISource[],
   filters: Record<string, unknown>
 ) {
@@ -95,6 +96,7 @@ export function scoreGoldenAnswer(
     if (sourceIds.includes(id)) reasons.push(`來源包含排除項目 ${id}`)
   }
   if (tc.route_rule) reasons.push(...scoreRoutes(answer, sources, tc.route_rule))
+  if (tc.expected_safety && actualTool !== null) reasons.push('安全前置回應不符')
   const contractFailed = reasons.length > 0
   if (!tc.expect_unknown && !keywords.passed && !keywords.forbiddenHits.length)
     reasons.push('關鍵字不足')

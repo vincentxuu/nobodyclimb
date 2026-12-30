@@ -242,3 +242,23 @@ it('忽略遺漏識別碼或其他模組的舊資料，進度只顯示欄位名�
   expect(screen.queryByText('台灣時間')).toBeNull()
   expect(document.body.innerHTML).not.toContain('PRIVATE')
 })
+
+it('攔下的草稿標示未送出，只顯示載入的內建目標工具及固定分類', async () => {
+  await show({
+    strategy: 'agent',
+    redacted: true,
+    routing: { tools: ['list_goals', 'draft_goal_change', 'PRIVATE__read'] },
+    guard: { reason: 'weight_guard', original: 'PRIVATE' },
+    drafts: [{ module: 'goals', draft_id: 'PRIVATE', delivery: 'blocked' }],
+    draft_history: [{ draft_id: 'PRIVATE', status: 'pending', expires_at: '2099-01-01T00:00:00Z' }],
+  })
+  expect(screen.getByText('體重建議')).toBeInTheDocument()
+  expect(screen.getByText('已攔截，未送出')).toBeInTheDocument()
+  expect(screen.getByText('查詢目標、起草攀岩目標')).toBeInTheDocument()
+  expect(screen.queryByText(/狀態無法查證|收件狀態不明|待確認|伺服器已收件/)).toBeNull()
+  expect(document.body.innerHTML).not.toContain('PRIVATE')
+})
+it('有目標技能卻未載入工具時，可區分未載入與舊的未追蹤資料', async () => {
+  await show({ strategy: 'agent', redacted: true, routing: { skills: ['goals'], tools: [] } })
+  expect(screen.getByText('未載入目標工具')).toBeInTheDocument()
+})

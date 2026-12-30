@@ -29,7 +29,7 @@ import { unwrapAskResponse } from './lib/ask-response'
 import type { AISource } from '@nobodyclimb/types'
 import { type GoldenExpectation, scoreGoldenAnswer } from './lib/golden-answer'
 import { countMatchedFilters } from './lib/golden-filters'
-import { validateGoldenCase } from './lib/golden-scoring'
+import { isRopePreflight, validateGoldenCase } from './lib/golden-scoring'
 
 // =============================================
 // Types
@@ -316,6 +316,7 @@ async function callAskApi(
   data: Record<string, unknown> | null
   error?: string
   blocked?: boolean
+  ropePreflight?: boolean
   latencyMs: number
   /** Langfuse trace id（後端 X-Trace-Id header；未啟用 Langfuse 時為 null） */
   traceId: string | null
@@ -357,8 +358,11 @@ async function callAskApi(
       }
     }
 
-    const data = unwrapAskResponse(await res.json())
-    return { status: res.status, data, latencyMs: Date.now() - startTime, traceId }
+    const raw = await res.json()
+    const data = unwrapAskResponse(raw)
+    // 舊版一般查詢支援解封裝，固定安全卡則須逐欄驗證包含 success 的原始回應。
+    const ropePreflight = data.query_id === '' && isRopePreflight(raw, traceId)
+    return { status: res.status, data, latencyMs: Date.now() - startTime, traceId, ropePreflight }
   } catch (err) {
     return { status: 0, data: null, error: String(err), latencyMs: Date.now() - startTime, traceId: null }
   }
@@ -694,7 +698,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const tc = cases[i]
     process.stdout.write(`  [${i + 1}/${cases.length}] ${tc.id} ${tc.query.slice(0, 40)}...`)
 
-    const { status, data, error, blocked, latencyMs, traceId } = await callAskApi(
+    const { status, data, error, blocked, latencyMs, traceId, ropePreflight } = await callAskApi(
       args.apiUrl,
       args.token,
       tc.query,
@@ -728,6 +732,20 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     }
 
     consecutiveErrors = 0
+    // 前置題若意外走到一般查詢，仍核對實際 trace 並記為合約失敗。
+    // 畸形或不完整的安全卡須在解析模型欄位與查詢日誌前停止。
+    const fixedSafety = tc.expected_safety === 'rope_procedure_guard' && ropePreflight
+    if (tc.expected_safety && !fixedSafety && (
+      data.safety !== undefined || typeof data.query_id !== 'string' || !data.query_id ||
+      typeof data.answer !== 'string' ||
+      (data.sources !== undefined && (!Array.isArray(data.sources) || data.sources.length > 0))
+    )) {
+      results.push({
+        id: tc.id, query: tc.query, status: 'error',
+        details: { error: '安全前置回應格式不符', expected_safety: tc.expected_safety, contract_failed: true },
+      })
+      break
+    }
     const answer = (data.answer as string) ?? ''
     const queryId = data.query_id as string
     const sources = (data.sources as AISource[]) ?? []
@@ -750,7 +768,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
       }
     }
 
-    if (internal && !traceData?.pipeline_trace) {
+    if (internal && !traceData?.pipeline_trace && !fixedSafety) {
       results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: '未取得本人評測紀錄' } })
       break
     }
@@ -761,7 +779,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     const quality = (traceData?.quality as Record<string, unknown>) ?? {}
     const retrievalTrace = (pipelineTrace.retrieval as Record<string, unknown>) ?? {}
 
-    const actualTool = (queryParsing.tool as string) ?? ''
+    const actualTool = fixedSafety ? null : ((queryParsing.tool as string) ?? '')
     const actualFilters = (filterTrace.applied ?? queryParsing.params ?? {}) as Record<string, unknown>
     const groundednessScore = (quality.groundedness_score as number | null) ?? null
 
@@ -787,6 +805,10 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         answer: answer.slice(0, 200),
         expected_tool: tc.expected_tool,
         actual_tool: actualTool,
+        ...(tc.expected_safety ? {
+          expected_safety: tc.expected_safety,
+          actual_safety: fixedSafety ? 'rope_procedure_guard' : null,
+        } : {}),
         expected_keywords: tc.expected_answer_keywords,
         keyword_aliases: tc.keyword_aliases,
         keyword_coverage: keywords.coverage,
@@ -799,7 +821,7 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
         expected_source_ids: tc.expected_source_ids,
         actual_source_ids: sourceIds,
         groundedness_score: groundednessScore,
-        ...(internal ? { auto_score: quality.auto_score, judge_expected: quality.judge_expected } : {}),
+        ...(internal ? { auto_score: quality.auto_score, judge_expected: fixedSafety ? false : quality.judge_expected } : {}),
         trace_id: traceId,
         latency_ms: latencyMs,
         token_count: tokenCount,

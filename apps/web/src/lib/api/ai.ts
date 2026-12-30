@@ -1,10 +1,14 @@
 import { matchesGoalDraftOutcome } from '@nobodyclimb/api-client'
 import type { GoalDraft, GoalDraftCard, GoalDraftConfirmation } from '@nobodyclimb/schemas'
-import { goalDraftCardSchema, goalPreviewCardSchema } from '@nobodyclimb/schemas'
+import {
+  goalDraftCardSchema,
+  goalPreviewCardSchema,
+  userGoalListSchema,
+} from '@nobodyclimb/schemas'
 import type { AISource, AiLocale, AiQuota, PaginationInfo } from '@nobodyclimb/types'
 import { parseSafetyNotice, type SafetyNotice } from '@nobodyclimb/types'
 import { generateAIRequestId } from '@nobodyclimb/utils'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from './client'
 
 export type { AiLocale, AiQuota }
@@ -433,18 +437,44 @@ export function useSubmitFeedback() {
   })
 }
 
-export async function getMyQuota(): Promise<AiQuota> {
-  const response = await apiClient.get<{ success: boolean; data: AiQuota }>('/ai/quota/me')
+// 以畫面建立請求時的使用者為準，換發登入憑證後重送仍沿用相同參數。
+function aiOwnerParams(owner: string) {
+  if (!owner?.trim()) throw new Error('missing_chat_owner')
+  return { expected_user_id: owner }
+}
+
+export async function getMyQuota(owner: string, signal?: AbortSignal): Promise<AiQuota> {
+  const response = await apiClient.get<{ success: boolean; data: AiQuota }>('/ai/quota/me', {
+    params: aiOwnerParams(owner),
+    signal,
+  })
   return response.data.data
 }
 
-export function useMyQuota(options?: { enabled?: boolean }) {
+export function useMyQuota({
+  owner,
+  enabled = true,
+}: {
+  owner: string | undefined
+  enabled?: boolean
+}) {
   return useQuery({
-    queryKey: ['ai-quota-me'],
-    queryFn: getMyQuota,
-    staleTime: 30 * 1000,
+    queryKey: ['ai-quota-me', owner],
+    queryFn: async ({ signal }) => {
+      try {
+        return owner ? await getMyQuota(owner, signal) : null
+      } catch (error) {
+        // 背景重讀失敗時 React Query 會保留舊值。只有權限失效才清掉徽章。
+        const status = getApiErrorStatus(error)
+        if (status === 401 || status === 403) return null
+        throw error
+      }
+    },
+    placeholderData: () => undefined,
+    gcTime: 0,
+    staleTime: 0,
     retry: false,
-    enabled: options?.enabled ?? true,
+    enabled: !!owner && enabled,
   })
 }
 
@@ -452,23 +482,34 @@ export function useMyQuota(options?: { enabled?: boolean }) {
 // Chat Session API 函式
 // =============================================
 
-export async function createChatSession(): Promise<ChatSession> {
-  const response = await apiClient.post<{ success: boolean; data: ChatSession }>('/ai/sessions')
+export async function createChatSession(owner: string): Promise<ChatSession> {
+  const response = await apiClient.post<{ success: boolean; data: ChatSession }>(
+    '/ai/sessions',
+    undefined,
+    { params: aiOwnerParams(owner) }
+  )
   return response.data.data
 }
 
-export async function getChatSessions(): Promise<ChatSession[]> {
-  const response = await apiClient.get<{ success: boolean; data: ChatSession[] }>('/ai/sessions')
+export async function getChatSessions(owner: string, signal?: AbortSignal): Promise<ChatSession[]> {
+  const response = await apiClient.get<{ success: boolean; data: ChatSession[] }>('/ai/sessions', {
+    signal,
+    params: aiOwnerParams(owner),
+  })
   return response.data.data
 }
 
 // 分頁版：GET /ai/sessions?page=&limit=，回傳 pagination 信封
-export async function getChatSessionsPage(page = 1, limit = 20): Promise<ChatSessionsPage> {
+export async function getChatSessionsPage(
+  owner: string,
+  page = 1,
+  limit = 20
+): Promise<ChatSessionsPage> {
   const response = await apiClient.get<{
     success: boolean
     data: ChatSession[]
     pagination?: PaginationInfo
-  }>('/ai/sessions', { params: { page, limit } })
+  }>('/ai/sessions', { params: { ...aiOwnerParams(owner), page, limit } })
   const sessions = response.data.data
   return {
     sessions,
@@ -482,48 +523,65 @@ export async function getChatSessionsPage(page = 1, limit = 20): Promise<ChatSes
   }
 }
 
-export async function getChatMessages(sessionId: string): Promise<ChatMessage[]> {
+export async function getChatMessages(sessionId: string, owner: string): Promise<ChatMessage[]> {
   const response = await apiClient.get<{ success: boolean; data: ChatMessage[] }>(
-    `/ai/sessions/${sessionId}/messages`
+    `/ai/sessions/${encodeURIComponent(sessionId)}/messages`,
+    { params: aiOwnerParams(owner) }
   )
   return response.data.data
 }
 
-export async function deleteChatSession(sessionId: string): Promise<void> {
-  await apiClient.delete(`/ai/sessions/${sessionId}`)
+export async function deleteChatSession(sessionId: string, owner: string): Promise<void> {
+  await apiClient.delete(`/ai/sessions/${encodeURIComponent(sessionId)}`, {
+    params: aiOwnerParams(owner),
+  })
 }
 
 // 注意：/ai/ask 帶 session_id 時訊息由後端寫入，聊天流程不可再呼叫這支（會重複寫入）
 export async function saveMessage(
   sessionId: string,
-  message: SaveMessageRequest
+  message: SaveMessageRequest,
+  owner: string
 ): Promise<{ id: string }> {
   const response = await apiClient.post<{ success: boolean; data: { id: string } }>(
-    `/ai/sessions/${sessionId}/messages`,
-    message
+    `/ai/sessions/${encodeURIComponent(sessionId)}/messages`,
+    message,
+    { params: aiOwnerParams(owner) }
   )
   return response.data.data
 }
 
-export function useCreateChatSession() {
-  return useMutation({ mutationFn: createChatSession })
+export function useCreateChatSession(owner: string) {
+  return useMutation({ mutationFn: () => createChatSession(owner) })
 }
 
-export function useGetChatSessions() {
+export function useGetChatSessions(owner: string) {
   return useQuery({
-    queryKey: ['chat-sessions'],
-    queryFn: getChatSessions,
-    staleTime: 30 * 1000,
+    queryKey: ['chat-sessions', owner],
+    queryFn: async ({ signal }) => {
+      try {
+        return await getChatSessions(owner, signal)
+      } catch (error) {
+        const status = getApiErrorStatus(error)
+        if (status === 401 || status === 403) return []
+        throw error
+      }
+    },
+    enabled: !!owner,
+    placeholderData: () => undefined,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
   })
 }
 
-export function useDeleteChatSession() {
-  return useMutation({ mutationFn: deleteChatSession })
+export function useDeleteChatSession(owner: string) {
+  return useMutation({ mutationFn: (sessionId: string) => deleteChatSession(sessionId, owner) })
 }
 
-export function useSaveMessage(sessionId: string) {
+export function useSaveMessage(sessionId: string, owner: string) {
   return useMutation({
-    mutationFn: (message: SaveMessageRequest) => saveMessage(sessionId, message),
+    mutationFn: (message: SaveMessageRequest) => saveMessage(sessionId, message, owner),
   })
 }
 
@@ -531,41 +589,61 @@ export function useSaveMessage(sessionId: string) {
 // Recommendations API 函式
 // =============================================
 
-export async function fetchRecommendations(params: {
-  limit?: number
-  offset?: number
-}): Promise<RecommendationsResponse> {
-  const { limit = 10, offset = 0 } = params
+export async function fetchRecommendations(
+  owner: string,
+  offset: number,
+  limit: number,
+  signal: AbortSignal
+): Promise<RecommendationsResponse> {
   const response = await apiClient.get<{ success: boolean; data: Recommendation[]; total: number }>(
-    `/ai/recommendations?limit=${limit}&offset=${offset}`
+    '/ai/recommendations',
+    { params: { ...aiOwnerParams(owner), limit, offset }, signal }
   )
-  return { data: response.data.data, total: response.data.total }
+  const { success, data, total } = response.data
+  if (!success || !Array.isArray(data) || !Number.isInteger(total) || total < 0)
+    throw new Error('Invalid recommendation list')
+  return { data, total }
 }
 
-export async function triggerManualRecommendation(): Promise<Recommendation> {
+export async function triggerManualRecommendation(owner: string): Promise<Recommendation> {
   // AI 推薦包含完整 RAG pipeline，最多需要 60 秒
   const response = await apiClient.post<{ success: boolean; data: Recommendation }>(
     '/ai/recommendations',
     undefined,
-    { timeout: 60000 }
+    { params: aiOwnerParams(owner), timeout: 60000 }
   )
   return response.data.data
 }
 
-export function useRecommendations(params: { limit?: number; offset?: number } = {}) {
-  return useQuery({
-    queryKey: ['ai-recommendations', params],
-    queryFn: () => fetchRecommendations(params),
-    staleTime: 30 * 1000,
+export function useRecommendations(owner: string, limit = 10) {
+  return useInfiniteQuery({
+    queryKey: ['ai-recommendations', owner, limit],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => fetchRecommendations(owner, pageParam, limit, signal),
+    getNextPageParam: (page, _pages, offset) => {
+      const next = offset + page.data.length
+      return page.data.length && next < page.total ? next : undefined
+    },
+    select: ({ pages }) => [
+      ...new Map(pages.flatMap((page) => page.data).map((item) => [item.id, item])).values(),
+    ],
+    enabled: !!owner,
+    placeholderData: () => undefined,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
   })
 }
 
-export function useTriggerRecommendation() {
+export function useTriggerRecommendation(owner: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: triggerManualRecommendation,
+    mutationFn: () => triggerManualRecommendation(owner),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ai-recommendations'] })
+      void queryClient.invalidateQueries({ queryKey: ['ai-recommendations', owner] })
     },
   })
 }
@@ -589,10 +667,13 @@ export interface UserGoal {
 }
 
 export async function getGoals(expected_user_id: string): Promise<UserGoal[]> {
-  const res = await apiClient.get<{ success: boolean; data: UserGoal[] }>('/goals', {
+  const res = await apiClient.get<{ success: boolean; data: unknown }>('/goals', {
     params: { expected_user_id, include_achieved: true },
   })
-  return res.data.data
+  // 當前畫面的帳號必須與清單每筆資料一致，異常回應不得進入查詢快取。
+  const result = userGoalListSchema(expected_user_id).safeParse(res.data.data)
+  if (!res.data.success || !result.success) throw new Error('Invalid goal list')
+  return result.data
 }
 
 export async function createGoal(

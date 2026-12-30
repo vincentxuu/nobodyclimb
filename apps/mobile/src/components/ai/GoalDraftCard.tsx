@@ -12,6 +12,7 @@ import {
 } from '@nobodyclimb/constants'
 import type { GoalDraft, GoalDraftCard as GoalDraftCardType } from '@nobodyclimb/schemas'
 import { reviewGoalGradeEdit } from '@nobodyclimb/schemas'
+import { useQueryClient } from '@tanstack/react-query'
 import { Flag, Target, TrendingUp, Undo2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, TextInput, useColorScheme, View } from 'react-native'
@@ -20,10 +21,12 @@ import {
   checkGoalDraftOutcome,
   confirmGoalDraft,
   discardGoalDraft,
+  GOAL_DRAFT_ERROR_MESSAGES,
   getGoalDraftErrorOutcome,
   isGoalDraftExpired,
   undoGoalDraft,
 } from '@/lib/ai/goalDrafts'
+import { draftOwner, goalAccessDenied, refreshGoalLists } from '@/lib/hooks/usePendingGoalDrafts'
 import { useAuthStore } from '@/store/authStore'
 import { PreviewDiffCard } from './PreviewDiffCard'
 
@@ -37,6 +40,7 @@ type CardStatus =
   | 'undone'
   // 後端回 409 / 404：已在別處處理、目標已變更或不存在，唯讀終止狀態
   | 'closed'
+  | 'denied'
 
 type GoalType = Extract<GoalDraft, { action: 'create' }>['goal_type']
 
@@ -129,21 +133,24 @@ export function GoalDraftCard({
   state?: GoalDraftState
   onStateChange?: (id: string, state: GoalDraftState) => void
 }) {
+  const queryClient = useQueryClient()
   const colorScheme = useColorScheme()
   const isDark = colorScheme === 'dark'
   const payload = draft.payload
   const action = payload.action
 
   const [localState, setLocalState] = useState<GoalDraftState>({ status: 'pending' })
-  const current = state ?? localState
+  const current = localState.status === 'denied' ? localState : (state ?? localState)
   const { status, undoToken, confirmedTitle, expired, notice } = current
   const fields = current.fields ?? initialFields(payload)
   const { goalType, title, target, notes, targetDate, currentValue } = fields
   // 狀態切換一律帶著已編輯的欄位；本地與父層同步更新（父層未回灌 state 時仍可運作）
+  const denied = useRef(false)
   const transition = (next: GoalDraftState) => {
     // 舊畫面可在帳號切換後才收到回應，不再交付票證或通知父層重讀。
-    if (!ownsSession()) return
-    const merged: GoalDraftState = { fields, ...next }
+    if (!ownsSession() || denied.current) return
+    denied.current = next.status === 'denied'
+    const merged: GoalDraftState = denied.current ? next : { fields, ...next }
     setLocalState(merged)
     onStateChange?.(draft.id, merged)
   }
@@ -226,6 +233,13 @@ export function GoalDraftCard({
     return null
   }
 
+  function finishAction(scope: 'pending' | 'all') {
+    if (denied.current) return
+    busyRef.current = false
+    const owner = draftOwner(useAuthStore.getState())
+    if (owner && ownsSession()) void refreshGoalLists(queryClient, owner, scope)
+  }
+
   async function handleConfirm() {
     if (!ownsSession() || busyRef.current || !isEditable) return
     const nextPayload = buildPayload()
@@ -242,9 +256,10 @@ export function GoalDraftCard({
       })
     } catch (error) {
       if (!ownsSession()) return
-      handleDraftError(error, 'confirm')
+      if (goalAccessDenied(error)) transition({ status: 'denied' })
+      else handleDraftError(error, 'confirm')
     } finally {
-      busyRef.current = false
+      finishAction('all')
     }
   }
 
@@ -262,7 +277,17 @@ export function GoalDraftCard({
   // 只在原帳號仍有效時核對結果。查不到時仍依第一次失敗的狀態提示。
   async function completed(action: 'undo' | 'discard', error: unknown) {
     const owner = useAuthStore.getState().user?.id
-    return !!owner && ownsSession() && checkGoalDraftOutcome(owner, draft.id, action, error)
+    if (!owner || !ownsSession()) return false
+    if (goalAccessDenied(error)) {
+      transition({ status: 'denied' })
+      return false
+    }
+    try {
+      return await checkGoalDraftOutcome(owner, draft.id, action, error)
+    } catch (failure) {
+      if (goalAccessDenied(failure)) transition({ status: 'denied' })
+      return false
+    }
   }
 
   async function handleDiscard() {
@@ -276,9 +301,9 @@ export function GoalDraftCard({
     } catch (error) {
       if (!ownsSession()) return
       if (await completed('discard', error)) transition({ status: 'discarded' })
-      else if (ownsSession()) handleDraftError(error, 'discard')
+      else if (ownsSession() && !denied.current) handleDraftError(error, 'discard')
     } finally {
-      busyRef.current = false
+      finishAction('pending')
     }
   }
 
@@ -296,7 +321,7 @@ export function GoalDraftCard({
         transition({ status: 'undone', confirmedTitle })
         return
       }
-      if (!ownsSession()) return
+      if (!ownsSession() || denied.current) return
       const outcome = getGoalDraftErrorOutcome(error, 'undo')
       if (outcome.kind === 'retry') {
         transition({ status: 'confirmed', confirmedTitle, undoToken })
@@ -306,8 +331,16 @@ export function GoalDraftCard({
         transition({ status: 'confirmed', confirmedTitle, notice: outcome.message })
       }
     } finally {
-      busyRef.current = false
+      finishAction('all')
     }
+  }
+
+  if (status === 'denied') {
+    return (
+      <Text accessibilityRole="alert" color="error">
+        {GOAL_DRAFT_ERROR_MESSAGES.notFound}
+      </Text>
+    )
   }
 
   const ActionIcon = action === 'create' ? Target : action === 'progress' ? TrendingUp : Flag

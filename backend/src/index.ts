@@ -50,6 +50,7 @@ import { usersRoutes } from './routes/users'
 import { videosRoutes } from './routes/videos'
 import { weatherRoutes } from './routes/weather'
 import { cleanupAscentPhotos } from './services/domain/ascent-photos'
+import { cleanupExpiredGoalDrafts } from './services/domain/goal-drafts'
 import { Env } from './types'
 
 // 僅供 Service Binding 指名呼叫，不能掛到公開的 app 或 v1。
@@ -279,8 +280,13 @@ export default {
       console.error('[cron] 每日等級任務失敗:', err)
     }
 
-    // Clarity 每日快照：只跟每日 cron 跑（API 每天 10 次上限）；沒設 CLARITY_API_TOKEN 就跳過
     if (event.cron === '0 16 * * *') {
+      try {
+        await cleanupExpiredGoalDrafts(env.DB)
+      } catch {
+        console.error('[cron] 目標草稿清理失敗')
+      }
+      // Clarity 每日快照（API 每天 10 次上限）；沒設 CLARITY_API_TOKEN 就跳過
       try {
         await runClarityDailySnapshot(env)
       } catch (err) {

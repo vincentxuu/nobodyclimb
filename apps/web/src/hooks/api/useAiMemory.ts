@@ -3,6 +3,11 @@ import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { aiMemoryService } from '@/lib/api/services'
 import { useAuthStore } from '@/store/authStore'
 
+export function memoryAccessDenied(error: unknown) {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status
+  return status === 401 || status === 403
+}
+
 function checkOwner(owner: string) {
   const { status, user, isLoading } = useAuthStore.getState()
   if (status !== 'signIn' || isLoading || !owner || owner !== user?.id) {
@@ -18,7 +23,7 @@ export function useAiMemory(owner: string) {
     enabled: !!owner,
     queryFn: async ({ signal }) => {
       checkOwner(owner)
-      const result = await aiMemoryService.list(signal)
+      const result = await aiMemoryService.list(owner, signal)
       checkOwner(owner)
       if (!result.success || !result.data || result.data.some((item) => item.user_id !== owner)) {
         throw new Error('memory_load_failed')
@@ -47,7 +52,9 @@ export function useAiMemory(owner: string) {
         }
       }
     },
-    onSettled: () => client.invalidateQueries({ queryKey, exact: true }),
+    onSettled: (_result, error) => {
+      if (!memoryAccessDenied(error)) return client.invalidateQueries({ queryKey, exact: true })
+    },
     gcTime: 0,
     retry: false,
   })

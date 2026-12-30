@@ -198,6 +198,39 @@ describe('私密輪次追蹤只保存可歸因的固定分類', () => {
     ])
     expect(data.guard).toEqual({ reason: 'too_short', original_answer_length: 5 })
   })
+  it('目標輪次保留內建工具和技能位置，不收動態工具與個人名稱', async () => {
+    const data = await report({
+      routing: {
+        path: 'loop',
+        skills: ['PRIVATE', 'goals', 'PRIVATE'],
+        tools: ['PRIVATE', 'list_goals', 'draft_goal_change', 'PRIVATE__status', 'list_goals'],
+      },
+      turn_traces: [
+        {
+          turn: 1,
+          llmDurationMs: 7,
+          usedFallback: false,
+          tools: [
+            { name: 'list_goals', durationMs: 2, outcome: 'success', trace: { goal: 'PRIVATE' } },
+            { name: 'PRIVATE', durationMs: 3 },
+          ],
+        },
+      ],
+    })
+    expect(data.routing).toEqual({
+      path: 'loop',
+      skills: ['', 'goals', ''],
+      tools: ['list_goals', 'draft_goal_change'],
+    })
+    expect(data.turn_traces[0].tools).toEqual([
+      { name: 'list_goals', durationMs: 2, outcome: 'success' },
+      { name: 'redacted', durationMs: 3 },
+    ])
+    const missing = await report({
+      routing: { path: 'loop', skills: ['goals'], tools: ['PRIVATE'] },
+    })
+    expect(missing.routing.tools).toEqual([])
+  })
   it('未識別分類與非數值耗時不寫入，不影響其他模組事件', async () => {
     const event = { module: 'goals', draft_id: 'b'.repeat(32), delivery: 'failed' }
     const data = await report({

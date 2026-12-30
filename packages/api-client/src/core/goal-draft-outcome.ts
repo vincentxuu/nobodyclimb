@@ -22,7 +22,12 @@ export async function matchesGoalDraftOutcome(
       { params: { expected_user_id: owner } }
     )
     return data.success === true && data.data?.id === id && data.data.status === expected
-  } catch {
+  } catch (error) {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status
+    if (status === 401 || status === 403) {
+      // 兩端都必須停止操作。不要轉拋附帶帳號、路徑或憑證的 HTTP 錯誤。
+      throw Object.assign(new Error('goal_access_denied'), { response: { status } })
+    }
     return false
   }
 }

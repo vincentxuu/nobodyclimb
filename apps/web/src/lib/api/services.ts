@@ -3682,8 +3682,13 @@ export const aiMemoryService = {
         }
       )
     ).data,
-  list: async (signal: AbortSignal) =>
-    (await apiClient.get<ApiResponse<UserMemory[]>>('/ai/memory', { signal })).data,
+  list: async (expected_user_id: string, signal: AbortSignal) =>
+    (
+      await apiClient.get<ApiResponse<UserMemory[]>>('/ai/memory', {
+        signal,
+        params: { expected_user_id },
+      })
+    ).data,
   correct: async (id: string, expected_user_id: string, revision: number, content: string) =>
     (
       await apiClient.put<ApiResponse<UserMemory>>(`/ai/memory/${encodeURIComponent(id)}`, {

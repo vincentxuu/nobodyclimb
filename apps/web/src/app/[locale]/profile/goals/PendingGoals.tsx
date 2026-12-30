@@ -4,14 +4,19 @@ import { useLocale, useNow, useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { GoalDraftCards } from '@/components/ai/goal-draft-cards'
 import { Button } from '@/components/ui/button'
-import { usePendingGoals } from '@/hooks/api/usePendingGoals'
+import type { usePendingGoals } from '@/hooks/api/usePendingGoals'
 import { toIntlLocale } from '@/lib/date-locale'
 
-export default function PendingGoals({ owner }: { owner: string }) {
+export default function PendingGoals({
+  list,
+  resume,
+  cards,
+  removeInvalidCard,
+  onAccessDenied,
+}: ReturnType<typeof usePendingGoals> & { onAccessDenied: () => void }) {
   const t = useTranslations('ProfileGoals')
   const chat = useTranslations('Chat')
   const locale = useLocale()
-  const { list, resume, cards, removeInvalidCard } = usePendingGoals(owner)
   const [stale, setStale] = useState(false)
   const now = useNow(list.data?.length ? { updateInterval: 1000 } : undefined)
   const pending =
@@ -86,6 +91,7 @@ export default function PendingGoals({ owner }: { owner: string }) {
       )}
       <GoalDraftCards
         drafts={cards}
+        onAccessDenied={onAccessDenied}
         onInvalidCard={(invalid) => {
           removeInvalidCard(invalid)
           setStale(true)

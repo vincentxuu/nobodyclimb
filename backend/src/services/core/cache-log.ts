@@ -1,6 +1,8 @@
+import { AI_LOCALES } from '@nobodyclimb/types'
 import { z } from 'zod'
 import type { AIAskResponse, AISource, AiLocale, Env } from '../../types'
 import { hasPrivateText } from '../../utils/ai-privacy'
+import type { SafetyRule } from '../agent/safety'
 
 // 回答格式或引用規則不相容時遞增。KV 與語意索引同步切換，舊回答由原 TTL 到期。
 // v5 可能含共用工具快取的跨帳號資料，v6 尚未套用本版隱私過濾。
@@ -11,9 +13,11 @@ const SEMANTIC_CACHE_TYPE = `query_cache:${ANSWER_CACHE_VERSION}`
 // 只有匿名、無歷史的單輪問題可進入語意索引。即使索引指向同版本的私人鍵也不能讀取。
 function anonymousLocale(key: unknown): AiLocale | null {
   if (typeof key !== 'string' || !key.startsWith(ANSWER_CACHE_PREFIX)) return null
-  const match = /^[a-z0-9]+(?::l(en|ja))?$/.exec(key.slice(ANSWER_CACHE_PREFIX.length))
+  const match = /^[a-z0-9]+(?::l([a-zA-Z-]+))?$/.exec(key.slice(ANSWER_CACHE_PREFIX.length))
   if (!match) return null
-  return match[1] === 'en' || match[1] === 'ja' ? match[1] : 'zh'
+  if (!match[1]) return 'zh'
+  // 預設繁中沒有後綴，不接受其他非標準鍵。
+  return AI_LOCALES.find((locale) => locale !== 'zh' && locale === match[1]) ?? null
 }
 
 // 語義快取查詢：用 queryVector 在 VECTOR_INDEX 比對近似問題，命中時回傳快取回應
@@ -87,6 +91,21 @@ const privateSkills = z.object({
     })
   ),
 })
+const goalTools = ['list_goals', 'draft_goal_change'] as const
+
+// 保留內建目標操作及技能位置，區分「未載入」與「載入但未呼叫」。不保存其他名稱或工具參數。
+function privateGoalRouting(routing: { skills?: unknown; tools?: unknown }) {
+  const available = routing.tools
+  const tools = Array.isArray(available)
+    ? goalTools.filter((name) => available.includes(name))
+    : undefined
+  const skills =
+    Array.isArray(routing.skills) && routing.skills.includes('goals')
+      ? routing.skills.map((name) => (name === 'goals' ? 'goals' : ''))
+      : undefined
+  return skills || tools?.length ? { skills, tools } : {}
+}
+
 const privateTurns = z.array(
   z
     .object({
@@ -95,7 +114,9 @@ const privateTurns = z.array(
       usedFallback: z.boolean(),
       tools: z.array(
         z.object({
-          name: z.string().transform((name) => (name === 'draft_goal_change' ? name : 'redacted')),
+          name: z
+            .string()
+            .transform((name) => goalTools.find((known) => known === name) ?? 'redacted'),
           durationMs: metric,
           outcome: z.enum(['success', 'error', 'rejected']).optional(),
           cacheHit: z.boolean().optional(),
@@ -107,6 +128,7 @@ const privateTurns = z.array(
 const privateGuard = z.object({
   reason: z.enum([
     'too_short',
+    'empty_route_results',
     'tool_call_leak',
     'thinking_leak',
     'repetition',
@@ -116,8 +138,11 @@ const privateGuard = z.object({
   original_answer_length: metric,
 })
 
-function redactedTrace(raw?: string) {
-  const marker = '{"redacted":true}'
+function redactedTrace(
+  raw?: string,
+  blocked?: { reason: SafetyRule; original_answer_length: number }
+) {
+  const marker = JSON.stringify({ redacted: true, guard: blocked })
   if (!raw) return marker
   try {
     const trace = JSON.parse(raw)
@@ -135,7 +160,13 @@ function redactedTrace(raw?: string) {
         (event.delivery !== 'queued' && event.delivery !== 'failed')
       )
         return []
-      return [{ module: 'goals', draft_id: event.draft_id, delivery: event.delivery }]
+      return [
+        {
+          module: 'goals',
+          draft_id: event.draft_id,
+          delivery: blocked && event.delivery === 'queued' ? 'blocked' : event.delivery,
+        },
+      ]
     })
     const path = trace.routing?.path
     return JSON.stringify({
@@ -143,12 +174,12 @@ function redactedTrace(raw?: string) {
       redacted: true,
       skill_context: privateSkills.safeParse(trace.skill_context).data,
       turn_traces: privateTurns.safeParse(trace.turn_traces).data,
-      guard: privateGuard.safeParse(trace.guard).data,
+      guard: blocked ?? privateGuard.safeParse(trace.guard).data,
       drafts,
       routing: ['greeting', 'system', 'privacy', 'general_knowledge', 'direct', 'loop'].includes(
         path
       )
-        ? { path }
+        ? { path, ...privateGoalRouting(trace.routing) }
         : undefined,
       turn_count: Number.isSafeInteger(trace.turn_count) ? trace.turn_count : undefined,
       tool_call_count: Number.isSafeInteger(trace.tool_call_count)
@@ -184,12 +215,17 @@ export async function logQuery(
     hydeTriggered?: boolean
     privateContext?: boolean
     pipelineTrace?: string
-  }
+  },
+  blockedBy?: SafetyRule | null
 ): Promise<string> {
   const id = crypto.randomUUID()
   try {
     const sources = JSON.stringify(params.sources)
+    const guard = blockedBy
+      ? { reason: blockedBy, original_answer_length: params.response.length }
+      : undefined
     const redact =
+      guard ||
       params.privateContext ||
       [params.query, params.response, sources, params.pipelineTrace ?? ''].some(hasPrivateText)
     await db
@@ -217,7 +253,7 @@ export async function logQuery(
         params.isHighConsumption ? 1 : 0,
         params.cacheHit ? 1 : 0,
         params.hydeTriggered ? 1 : 0,
-        redact ? redactedTrace(params.pipelineTrace) : (params.pipelineTrace ?? null)
+        redact ? redactedTrace(params.pipelineTrace, guard) : (params.pipelineTrace ?? null)
       )
       .run()
   } catch (error) {

@@ -7,6 +7,7 @@ import {
 import { type Context, Hono } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
+import { requireActiveAccount } from '../middleware/active-account'
 import { authMiddleware } from '../middleware/auth'
 import {
   confirmGoalDraft,
@@ -21,10 +22,15 @@ import type { Env } from '../types'
 
 export const goalDraftRoutes = new Hono<{ Bindings: Env }>()
 
-goalDraftRoutes.use('*', async (c, next) => {
-  c.header('Cache-Control', 'private, no-store')
-  await next()
-})
+goalDraftRoutes.use(
+  '*',
+  async (c, next) => {
+    c.header('Cache-Control', 'private, no-store')
+    await next()
+  },
+  authMiddleware,
+  requireActiveAccount
+)
 
 const draftIdParamSchema = z.object({
   id: z.string().trim().min(1),
@@ -49,12 +55,12 @@ goalDraftRoutes.post(
       200: { description: '套用草稿或取回同一確認的原結果與 undo_token，重送不延長期限' },
       400: { description: '參數錯誤或試圖變更 action / goal_id' },
       401: { description: '未授權' },
+      403: { description: '帳號已切換或失效' },
       404: { description: '找不到草稿票證或目標' },
       409: { description: '草稿已處理或目標狀態衝突' },
       410: { description: '草稿已過期' },
     },
   }),
-  authMiddleware,
   validator('param', draftIdParamSchema),
   validator('json', confirmGoalDraftSchema),
   async (c) => {
@@ -80,12 +86,12 @@ goalDraftRoutes.post(
       200: { description: '成功捨棄草稿' },
       400: { description: '參數錯誤' },
       401: { description: '未授權' },
+      403: { description: '帳號已切換或失效' },
       404: { description: '找不到草稿票證' },
       409: { description: '草稿已處理' },
       410: { description: '草稿已過期' },
     },
   }),
-  authMiddleware,
   validator('param', draftIdParamSchema),
   validator('json', discardGoalDraftSchema),
   async (c) => {
@@ -111,12 +117,12 @@ goalDraftRoutes.post(
       200: { description: '成功復原' },
       400: { description: '參數錯誤' },
       401: { description: '未授權' },
+      403: { description: '帳號已切換或失效' },
       404: { description: '找不到可復原的操作' },
       409: { description: '操作已處理或目標已有後續修改' },
       410: { description: '復原期限已過' },
     },
   }),
-  authMiddleware,
   validator('param', draftIdParamSchema),
   validator('json', undoGoalDraftSchema),
   async (c) => {
@@ -146,10 +152,8 @@ goalDraftRoutes.get(
       200: { description: '僅摘要，不含票證' },
       400: { description: '缺少帳號' },
       401: { description: '未登入' },
-      403: { description: '帳號已切換' },
     },
   }),
-  authMiddleware,
   validator('query', z.object({ expected_user_id: z.string().min(1) }).strict()),
   async (c) => {
     const owner = c.get('userId')
@@ -166,13 +170,11 @@ goalDraftRoutes.post(
       200: { description: '可編輯的目標草稿' },
       400: { description: '參數無效' },
       401: { description: '未登入' },
-      403: { description: '帳號已切換' },
       404: { description: '找不到草稿或目標' },
       409: { description: '版本變更' },
       410: { description: '已到期' },
     },
   }),
-  authMiddleware,
   validator('param', draftIdParamSchema),
   validator('json', resumeGoalDraftSchema),
   async (c) => {
@@ -199,11 +201,9 @@ goalDraftRoutes.get(
       200: { description: '只有草稿識別碼及最終狀態' },
       400: { description: '缺少帳號或草稿識別碼' },
       401: { description: '未登入' },
-      403: { description: '帳號已切換' },
       404: { description: '找不到仍在期限內的處理結果' },
     },
   }),
-  authMiddleware,
   validator('param', draftIdParamSchema),
   validator('query', z.object({ expected_user_id: z.string().min(1) }).strict()),
   async (c) => {

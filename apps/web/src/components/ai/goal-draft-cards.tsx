@@ -26,7 +26,7 @@ import { PreviewDiffCard } from './preview-diff-card'
 // 票證（approval_token / undo_token）只在記憶體與 API 間傳遞，不 log、不進聊天歷史
 
 // expired：後端回 410；closed：後端回 409 / 404（已在別處處理、目標已變更或不存在），皆為唯讀終止狀態
-type DraftUiStatus = 'idle' | 'confirmed' | 'discarded' | 'undone' | 'expired' | 'closed'
+type DraftUiStatus = 'idle' | 'confirmed' | 'discarded' | 'undone' | 'expired' | 'closed' | 'denied'
 type PendingAction = 'confirm' | 'discard' | 'undo' | null
 
 const GOAL_TYPES = ['grade', 'route', 'volume', 'custom'] as const
@@ -67,15 +67,26 @@ function toErrorPatch(
 interface GoalDraftCardsProps {
   drafts: GoalDraftCard[]
   onInvalidCard?: (card: GoalDraftCard) => void
+  onAccessDenied?: () => void
   className?: string
 }
 
-export function GoalDraftCards({ drafts, className, onInvalidCard }: GoalDraftCardsProps) {
+export function GoalDraftCards({
+  drafts,
+  className,
+  onInvalidCard,
+  onAccessDenied,
+}: GoalDraftCardsProps) {
   if (drafts.length === 0) return null
   return (
     <div className={cn('not-prose space-y-2', className)}>
       {drafts.map((draft) => (
-        <DraftCard key={draft.id} card={draft} onInvalidCard={onInvalidCard} />
+        <DraftCard
+          key={draft.id}
+          card={draft}
+          onInvalidCard={onInvalidCard}
+          onAccessDenied={onAccessDenied}
+        />
       ))}
     </div>
   )
@@ -86,7 +97,7 @@ interface DraftState {
   status: DraftUiStatus
   pending: PendingAction
   error: string | null
-  payload: GoalDraft
+  payload?: GoalDraft
   undoToken?: string
 }
 
@@ -103,6 +114,7 @@ function createCardStore(payload: GoalDraft, owner: string | undefined) {
       }
     },
     update(patch: Partial<DraftState>) {
+      if (state.status === 'denied') return
       state = { ...state, ...patch }
       for (const notify of listeners) notify()
     },
@@ -122,8 +134,10 @@ function getCardStore(card: GoalDraftCard, owner: string | undefined) {
 export function DraftCard({
   card,
   onInvalidCard,
+  onAccessDenied,
 }: {
   card: GoalDraftCard
+  onAccessDenied?: () => void
   onInvalidCard?: GoalDraftCardsProps['onInvalidCard']
 }) {
   const t = useTranslations('Chat')
@@ -131,11 +145,13 @@ export function DraftCard({
   const queryClient = useQueryClient()
   const owner = useChatOwner()
   const store = getCardStore(card, owner)
-  const { status, pending, error, payload, undoToken } = useSyncExternalStore(
-    store.subscribe,
-    store.read,
-    store.read
-  )
+  const {
+    status,
+    pending,
+    error,
+    payload = card.payload,
+    undoToken,
+  } = useSyncExternalStore(store.subscribe, store.read, store.read)
   const setPayload = useCallback((payload: GoalDraft) => store.update({ payload }), [store])
 
   // 過期狀態：先算一次，再於到期時翻轉
@@ -157,13 +173,21 @@ export function DraftCard({
 
   const runAction = useCallback(
     async (action: Exclude<PendingAction, null>, run: () => Promise<void>) => {
-      if (!ownsChat(store.owner) || store.read().pending) return
+      if (!ownsChat(store.owner) || store.read().pending || store.read().status === 'denied') return
       store.update({ pending: action, error: null })
       try {
         try {
           await run()
         } catch (error) {
-          if (!store.owner || !ownsChat(store.owner) || action === 'confirm') throw error
+          const status = getApiErrorStatus(error)
+          if (
+            !store.owner ||
+            !ownsChat(store.owner) ||
+            action === 'confirm' ||
+            status === 401 ||
+            status === 403
+          )
+            throw error
           const completed = await checkGoalDraftOutcome(store.owner, card.id, action, error)
           if (!ownsChat(store.owner)) return
           if (!completed) throw error
@@ -176,7 +200,20 @@ export function DraftCard({
         }
       } catch (err) {
         if (!ownsChat(store.owner)) return
-        const patch = toErrorPatch(action, getApiErrorStatus(err), t)
+        const status = getApiErrorStatus(err)
+        if (status === 401 || status === 403) {
+          // 這張票證不能在聊天收合再開後重用。本人頁另會清除兩份清單。
+          store.update({
+            status: 'denied',
+            pending: null,
+            payload: undefined,
+            undoToken: undefined,
+            error: null,
+          })
+          onAccessDenied?.()
+          return
+        }
+        const patch = toErrorPatch(action, status, t)
         store.update(patch)
         if (patch.status === 'closed' || patch.status === 'expired') {
           void queryClient.invalidateQueries({ queryKey: ['goals'] })
@@ -186,7 +223,7 @@ export function DraftCard({
         store.update({ pending: null })
       }
     },
-    [store, queryClient, t, card, onInvalidCard]
+    [store, queryClient, t, card, onInvalidCard, onAccessDenied]
   )
 
   const handleConfirm = useCallback(() => {
@@ -235,6 +272,12 @@ export function DraftCard({
   }, [busy, card.id, runAction, status, store])
 
   if (!owner || store.owner !== owner) return null
+  if (status === 'denied')
+    return (
+      <p className="text-sm text-destructive" role="alert">
+        {t('drafts.errors.notFound')}
+      </p>
+    )
   const actionLabel = t(`drafts.action.${card.payload.action}`)
 
   return (

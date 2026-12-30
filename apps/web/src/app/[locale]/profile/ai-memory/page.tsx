@@ -1,10 +1,11 @@
 'use client'
 
 import type { UserMemory } from '@nobodyclimb/types'
+import { useQueryClient } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
 import { Brain, Trash2 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import ProfilePageLayout from '@/components/profile/layout/ProfilePageLayout'
 import ProfilePageTitle from '@/components/profile/ProfilePageTitle'
 import { Badge } from '@/components/ui/badge'
@@ -13,7 +14,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { useToast } from '@/components/ui/use-toast'
-import { useAiMemory, useAiMemorySource } from '@/hooks/api/useAiMemory'
+import { memoryAccessDenied, useAiMemory, useAiMemorySource } from '@/hooks/api/useAiMemory'
 import { getDateFnsLocale } from '@/lib/date-locale'
 import { useAuthStore } from '@/store/authStore'
 
@@ -45,10 +46,31 @@ export default function AiMemoryPage() {
   const owner = useAuthStore((state) =>
     state.status === 'signIn' && !state.isLoading ? state.user?.id : null
   )
-  return owner ? <MemoryList key={owner} owner={owner} /> : null
+  return owner ? <AccountMemory key={owner} owner={owner} /> : null
 }
 
-function MemoryList({ owner }: { owner: string }) {
+function AccountMemory({ owner }: { owner: string }) {
+  const t = useTranslations('ProfilePage')
+  const client = useQueryClient()
+  const [denied, setDenied] = useState(false)
+  const revoke = useCallback(() => setDenied(true), [])
+  useEffect(() => {
+    if (denied) client.removeQueries({ queryKey: ['ai-memory', owner] })
+  }, [client, owner, denied])
+  if (!denied) return <MemoryList owner={owner} onDenied={revoke} />
+  return (
+    <ProfilePageLayout>
+      <div role="alert" className="mx-auto max-w-2xl px-4 py-6">
+        {t('toastLoadFailed')}{' '}
+        <Button variant="outline" onClick={() => setDenied(false)}>
+          {t('retry')}
+        </Button>
+      </div>
+    </ProfilePageLayout>
+  )
+}
+
+function MemoryList({ owner, onDenied }: { owner: string; onDenied: () => void }) {
   const t = useTranslations('ProfilePage')
   const locale = useLocale()
 
@@ -58,6 +80,9 @@ function MemoryList({ owner }: { owner: string }) {
   const [activeFilter, setActiveFilter] = useState<'all' | UserMemory['memory_type']>('all')
   const { list, update } = useAiMemory(owner)
   const { data, isLoading } = list
+  useEffect(() => {
+    if (memoryAccessDenied(list.error)) onDenied()
+  }, [list.error, onDenied])
   const submit = (memory: UserMemory, content?: string) => {
     if (update.isPending) return
     update.mutate(
@@ -72,6 +97,7 @@ function MemoryList({ owner }: { owner: string }) {
           })
         },
         onError: (error) => {
+          if (memoryAccessDenied(error)) return onDenied()
           const status = (error as { response?: { status?: number } }).response?.status
           const conflict = status === 409 || status === 404
           if (conflict) {
@@ -252,6 +278,7 @@ function MemoryList({ owner }: { owner: string }) {
                         <MemorySource
                           key={`${memory.revision}-${memory.source_message_id}`}
                           memory={memory}
+                          onDenied={onDenied}
                         />
                       )}
                       <p className="text-[11px] text-gray-400">
@@ -313,7 +340,8 @@ function MemoryList({ owner }: { owner: string }) {
   )
 }
 
-function MemorySource({ memory }: { memory: UserMemory }) {
+type SourceProps = { memory: UserMemory; onDenied: () => void }
+function MemorySource({ memory, onDenied }: SourceProps) {
   const t = useTranslations('ProfilePage')
   const [open, setOpen] = useState(false)
   return (
@@ -326,14 +354,17 @@ function MemorySource({ memory }: { memory: UserMemory }) {
       >
         {open ? t('hideMemorySource') : t('showMemorySource')}
       </button>
-      {open && <SourceMessage memory={memory} />}
+      {open && <SourceMessage memory={memory} onDenied={onDenied} />}
     </div>
   )
 }
 
-function SourceMessage({ memory }: { memory: UserMemory }) {
+function SourceMessage({ memory, onDenied }: SourceProps) {
   const t = useTranslations('ProfilePage')
   const source = useAiMemorySource(memory)
+  useEffect(() => {
+    if (memoryAccessDenied(source.error)) onDenied()
+  }, [source.error, onDenied])
   if (source.isError) {
     const status = (source.error as { response?: { status?: number } }).response?.status
     return (

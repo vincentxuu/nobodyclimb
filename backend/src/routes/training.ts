@@ -2,14 +2,28 @@ import { getTrainingPlan } from '@nobodyclimb/constants'
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
 import { z } from 'zod'
+import { canAccessAccount, requireActiveAccount } from '../middleware/active-account'
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
 import { FeedbackRequestSchema, GenerateRequestSchema } from '../schemas/ai-training'
-import { isAdult } from '../services/agent/safety'
-import { AITrainingService, RateLimitError, readTrainingPlan } from '../services/domain/training'
+import {
+  AITrainingService,
+  currentTrainingAccess,
+  RateLimitError,
+  readTrainingPlans,
+  TrainingAccessError,
+} from '../services/domain/training'
 import { Env } from '../types'
 import { generateId } from '../utils/id'
 
 export const trainingRoutes = new Hono<{ Bindings: Env }>()
+
+// 已登入者的公開模板也可能因年齡及私人計畫而不同，錯誤回應同樣不可快取。
+trainingRoutes.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  await next()
+})
+
+const forbidden = { success: false, error: 'Forbidden', message: '帳號或權限已失效' }
 
 const VALID_PERSONALITY_TYPES = ['PGB', 'PGS', 'PFB', 'PFS', 'TGB', 'TGS', 'TFB', 'TFS'] as const
 type PersonalityTypeCode = (typeof VALID_PERSONALITY_TYPES)[number]
@@ -43,7 +57,6 @@ trainingRoutes.get(
   }),
   optionalAuthMiddleware,
   async (c) => {
-    c.header('Cache-Control', 'private, no-store')
     const type = c.req.param('type')
 
     if (!isValidPersonalityType(type)) {
@@ -59,7 +72,19 @@ trainingRoutes.get(
     }
 
     const userId = c.get('userId')
-    const allowCampus = !!userId && (await isAdult(c.env.DB, userId))
+    // 同一次查詢核對帳號、年齡和 AI 計畫。停權、權限失效或查詢失敗一律使用訪客模板。
+    const personal = userId
+      ? await c.env.DB.prepare(
+          `SELECT p.age_band, t.plan_content FROM users u
+           LEFT JOIN climber_privacy_settings p ON p.user_id = u.id
+           LEFT JOIN ai_training_plans t ON t.user_id = u.id AND t.personality_type = ?
+           WHERE u.id = ? AND u.is_active = 1 AND (? = 0 OR u.role = 'admin')`
+        )
+          .bind(type, userId, c.get('user')?.role === 'admin' ? 1 : 0)
+          .all<{ age_band: string | null; plan_content: string | null }>()
+          .catch(() => null)
+      : null
+    const allowCampus = personal?.results[0]?.age_band === 'adult'
     const plan = getTrainingPlan(type, allowCampus)
     if (!plan) {
       return c.json(
@@ -72,21 +97,8 @@ trainingRoutes.get(
       )
     }
 
-    // 檢查已登入用戶是否有 AI 微調計畫
-    let ai_available = false
-    if (userId) {
-      const plans = await c.env.DB.prepare(
-        'SELECT plan_content FROM ai_training_plans WHERE user_id = ? AND personality_type = ?'
-      )
-        .bind(userId, type)
-        .all<{ plan_content: string }>()
-        .catch(() => null)
-      ai_available = (plans?.results ?? []).some(
-        (row) => !!readTrainingPlan(row.plan_content, allowCampus)
-      )
-    }
-
-    return c.json({ success: true, data: plan, ai_available })
+    const visible = await readTrainingPlans(c.env.DB, personal?.results ?? [], allowCampus)
+    return c.json({ success: true, data: plan, ai_available: visible.length > 0 })
   }
 )
 
@@ -100,9 +112,11 @@ trainingRoutes.post(
       200: { description: '成功記錄訓練進度' },
       400: { description: '請求參數錯誤' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   async (c) => {
     const body = await c.req.json()
     const parsed = trainingProgressSchema.safeParse(body)
@@ -118,9 +132,10 @@ trainingRoutes.post(
     const userId = c.get('userId')
     const id = generateId()
 
-    await c.env.DB.prepare(
+    const written = await c.env.DB.prepare(
       `INSERT INTO training_progress (id, user_id, personality_type, week, day, completed, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+       SELECT ?, ?, ?, ?, ?, ?, ? FROM users
+       WHERE id = ? AND is_active = 1 AND (? = 0 OR role = 'admin')
        ON CONFLICT(user_id, personality_type, week, day) DO UPDATE SET
          completed = excluded.completed,
          notes = excluded.notes`
@@ -132,9 +147,12 @@ trainingRoutes.post(
         data.week,
         data.day,
         data.completed ? 1 : 0,
-        data.notes ?? null
+        data.notes ?? null,
+        userId,
+        c.get('user')?.role === 'admin' ? 1 : 0
       )
       .run()
+    if (!written.meta.changes) return c.json(forbidden, 403)
 
     return c.json({ success: true, message: 'Training progress updated' })
   }
@@ -149,9 +167,11 @@ trainingRoutes.get(
     responses: {
       200: { description: '成功取得訓練進度' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   async (c) => {
     const userId = c.get('userId')
     const type = c.req.query('type')
@@ -181,6 +201,9 @@ trainingRoutes.get(
       .bind(...params)
       .all()
 
+    if (!(await canAccessAccount(c.env.DB, userId, c.get('user')?.role === 'admin'))) {
+      return c.json(forbidden, 403)
+    }
     return c.json({ success: true, data: results.results ?? [] })
   }
 )
@@ -200,14 +223,15 @@ trainingRoutes.post(
       200: { description: '成功生成 AI 微調計畫' },
       400: { description: '請求參數錯誤' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號或權限已失效' },
       429: { description: '每日 force 生成次數已達上限' },
       500: { description: '內部錯誤' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   async (c) => {
     const body = await c.req.json()
-    c.header('Cache-Control', 'private, no-store')
     const parsed = GenerateRequestSchema.safeParse(body)
 
     if (!parsed.success) {
@@ -221,7 +245,7 @@ trainingRoutes.post(
     const userId = c.get('userId')
 
     try {
-      const service = new AITrainingService(c.env)
+      const service = new AITrainingService(c.env, c.get('user')?.role === 'admin')
       const result = await service.generatePlan(userId, personality_type, week_number, force)
 
       return c.json({
@@ -233,6 +257,7 @@ trainingRoutes.post(
         },
       })
     } catch (err) {
+      if (err instanceof TrainingAccessError) return c.json(forbidden, 403)
       if (err instanceof RateLimitError) {
         return c.json({ success: false, error: 'Too Many Requests', message: err.message }, 429)
       }
@@ -259,9 +284,11 @@ trainingRoutes.get(
     responses: {
       200: { description: '成功取得 AI 計畫' },
       401: { description: '未授權，需要登入' },
+      403: { description: '帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   async (c) => {
     const userId = c.get('userId')
     const type = c.req.query('personality_type')
@@ -302,14 +329,11 @@ trainingRoutes.get(
 
     const results = await c.env.DB.prepare(sql)
       .bind(...params)
-      .all()
+      .all<{ plan_content: string }>()
 
-    c.header('Cache-Control', 'private, no-store')
-    const allowCampus = await isAdult(c.env.DB, userId)
-    const plans = (results.results ?? []).flatMap((row: Record<string, unknown>) => {
-      const plan = readTrainingPlan(row.plan_content, allowCampus)
-      return plan ? [{ ...row, plan_content: plan }] : []
-    })
+    const access = await currentTrainingAccess(c.env.DB, userId, c.get('user')?.role === 'admin')
+    if (!access) return c.json(forbidden, 403)
+    const plans = await readTrainingPlans(c.env.DB, results.results ?? [], access.allowCampus)
 
     return c.json({ success: true, data: plans })
   }
@@ -326,11 +350,12 @@ trainingRoutes.post(
       200: { description: '成功提交回饋' },
       400: { description: '請求參數錯誤' },
       401: { description: '未授權，需要登入' },
-      403: { description: '該計畫不屬於此用戶' },
+      403: { description: '帳號或權限已失效，或該計畫不屬於此用戶' },
       404: { description: '找不到指定的訓練計畫' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   async (c) => {
     const body = await c.req.json()
     const parsed = FeedbackRequestSchema.safeParse(body)
@@ -359,12 +384,15 @@ trainingRoutes.post(
     }
 
     const id = generateId()
-    await c.env.DB.prepare(
+    const written = await c.env.DB.prepare(
       `INSERT INTO ai_training_feedback (id, user_id, plan_id, rating, comment, created_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'))`
+       SELECT ?, u.id, p.id, ?, ?, datetime('now') FROM users u
+       JOIN ai_training_plans p ON p.user_id = u.id
+       WHERE u.id = ? AND p.id = ? AND u.is_active = 1 AND (? = 0 OR u.role = 'admin')`
     )
-      .bind(id, userId, plan_id, rating, comment ?? null)
+      .bind(id, rating, comment ?? null, userId, plan_id, c.get('user')?.role === 'admin' ? 1 : 0)
       .run()
+    if (!written.meta.changes) return c.json(forbidden, 403)
 
     return c.json({ success: true, message: '回饋已記錄' })
   }

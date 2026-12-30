@@ -256,8 +256,12 @@ export function createBuiltinHooks(deps: {
             replacement: outputGuardCfg.fallback_message,
           }
         }
-        // 伺服器產生的卡片提示長度固定，仍執行其餘輸出檢查。
-        if (payload.fixedGoalNotice !== true && answer.length < outputGuardCfg.min_answer_length) {
+        // 伺服器產生的草稿與查無路線提示長度固定，仍執行其餘輸出檢查。
+        if (
+          payload.fixedNotice !== 'goal' &&
+          payload.fixedNotice !== 'empty_routes' &&
+          answer.length < outputGuardCfg.min_answer_length
+        ) {
           return { allow: false, reason: 'too_short', replacement: outputGuardCfg.fallback_message }
         }
         const outputCheck = checkOutput(answer)

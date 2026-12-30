@@ -301,3 +301,144 @@ describe('runAgentLoop — client 中斷', () => {
     expect(createProvider).not.toHaveBeenCalled()
   })
 })
+
+describe('路線查詢沒有證據', () => {
+  const fabricated = '測試岩場的雲豹夢境，經確認難度是 5.12c。'
+  const answer: ScriptedTurn = {
+    tokens: [fabricated],
+    response: {
+      content: fabricated,
+      toolCalls: [],
+      stopReason: 'end_turn',
+      usage: { input: 180, output: 20 },
+    },
+  }
+  function routeRegistry(...results: number[]) {
+    const registry = makeRegistry()
+    const search = registry.getTool('search_routes')!
+    search.formatResult = () => ({
+      content: '查詢結果',
+      metadata: { resultCount: results.shift() },
+    })
+    return registry
+  }
+  it.each([
+    ['zh-TW', '找不到'],
+    ['zh-CN', '找不到'],
+    ['en', 'matching routes'],
+    ['ja', '見つかりません'],
+    ['ko', '찾지 못했습니다'],
+  ])('僅有零筆查詢時，%s 一般及串流回應都不採用憑空捏造的難度', async (locale, hint) => {
+    for (const streaming of [false, true]) {
+      const { provider } = scriptedProvider([{ response: TOOL_TURN }, answer])
+      const chunks: string[] = []
+      const result = await runAgentLoop(
+        {
+          provider,
+          registry: routeRegistry(0),
+          ctx: { ...makeCtx(), locale },
+        },
+        {
+          ...OPTS,
+          onToken: streaming
+            ? async (t) => {
+                chunks.push(t)
+              }
+            : undefined,
+        }
+      )
+      expect(result.answer).toContain(hint)
+      expect(result.answer).not.toContain('5.12c')
+      expect(result.sources).toEqual([])
+      expect(chunks.join('')).toBe(streaming ? result.answer : '')
+      expect(result.turnTraces[0].tools[0]).toMatchObject({
+        name: 'search_routes',
+        outcome: 'success',
+        resultCount: 0,
+      })
+    }
+  })
+  it('用盡輪次時不會再要求模型為空結果另編答案', async () => {
+    const { provider } = scriptedProvider([{ response: TOOL_TURN }])
+    vi.mocked(provider.chat).mockRejectedValue(new Error('不應進入生成'))
+    const result = await runAgentLoop(
+      { provider, registry: routeRegistry(0), ctx: makeCtx() },
+      { ...OPTS, maxTurns: 1 }
+    )
+    expect(result.answer).toContain('找不到')
+    expect(provider.chat).not.toHaveBeenCalled()
+  })
+  it.each([
+    [0, -1],
+    [-1, 0],
+  ])('查無資料與失敗重試的順序 %i、%i 不影響限制', async (first, second) => {
+    const { provider } = scriptedProvider([
+      { response: TOOL_TURN },
+      { response: TOOL_TURN },
+      answer,
+    ])
+    const registry = routeRegistry(0)
+    const calls = [first, second]
+    const search = registry.getTool('search_routes')!
+    search.execute = async () => {
+      if (calls.shift() === -1) throw new Error('連線失敗')
+      return { results: [] }
+    }
+    const tokens: string[] = []
+    const result = await runAgentLoop(
+      { provider, registry, ctx: makeCtx() },
+      {
+        ...OPTS,
+        onToken: async (text) => {
+          tokens.push(text)
+        },
+      }
+    )
+    expect(result.turnTraces.flatMap((t) => t.tools.map((tool) => tool.outcome)).sort()).toEqual([
+      'error',
+      'success',
+    ])
+    expect(result.answer).toContain('找不到')
+    expect(tokens.join('')).toBe(result.answer)
+    expect(result.answer).not.toContain('5.12c')
+  })
+
+  it('使用別名再查到資料會照常回答', async () => {
+    const sink = makeSink()
+    const { provider } = scriptedProvider([
+      { response: TOOL_TURN },
+      { tokens: ['等一下'], response: TOOL_TURN },
+      answer,
+    ])
+    const result = await runAgentLoop(
+      { provider, registry: routeRegistry(0, 1), ctx: makeCtx() },
+      { ...OPTS, onToken: sink.onToken, onTokenReset: sink.onTokenReset }
+    )
+    expect(result.answer).toBe(fabricated)
+    expect(sink.text).toBe(fabricated)
+    expect(result.toolCallCount).toBe(2)
+  })
+  it('同時查詢岩場時仍保留其他工具實際找到的資料', async () => {
+    const registry = routeRegistry(0)
+    registry.registerTool({
+      ...registry.getTool('search_routes')!,
+      name: 'search_crags',
+      formatResult: () => ({ content: '測試岩場', metadata: { resultCount: 1 } }),
+    })
+    const { provider } = scriptedProvider([
+      {
+        response: {
+          ...TOOL_TURN,
+          toolCalls: [
+            ...TOOL_TURN.toolCalls,
+            { id: 'crag', name: 'search_crags', input: { query: '測試岩場' } },
+          ],
+        },
+      },
+      { response: { ...answer.response, content: '找到測試岩場，這次沒有查到指定的路線。' } },
+    ])
+    const result = await runAgentLoop({ provider, registry, ctx: makeCtx() }, OPTS)
+    expect(result.answer).toBe('找到測試岩場，這次沒有查到指定的路線。')
+    expect(result.toolCallCount).toBe(2)
+  })
+})

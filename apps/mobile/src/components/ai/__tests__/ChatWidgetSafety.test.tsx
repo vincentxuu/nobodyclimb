@@ -1,6 +1,12 @@
+import { goalPreviewCardSchema } from '@nobodyclimb/schemas'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { AIChatError } from '@/lib/ai/errors'
 import { ChatWidget } from '../ChatWidget'
 
+const mockClient = { cancelQueries: jest.fn(), invalidateQueries: jest.fn() }
+jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => mockClient }))
+
+const aliceRequest = { params: { expected_user_id: 'alice' } }
 let mockLoading = false
 let mockOwner: string | null = 'alice'
 const mockRun = jest.fn()
@@ -36,13 +42,15 @@ jest.mock('@/lib/hooks/useAIAskStream', () => ({
 }))
 jest.mock('@/lib/api', () => ({
   apiClient: {
-    get: (url: string) => mockGet(url),
+    get: (...args: unknown[]) => mockGet(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
     post: (...args: unknown[]) => mockPost(...args),
   },
 }))
 
 beforeEach(() => {
+  mockClient.cancelQueries.mockClear()
+  mockClient.invalidateQueries.mockClear()
   mockOwner = 'alice'
   mockLoading = false
   mockGet.mockReset().mockImplementation(async (url: string) => ({
@@ -78,6 +86,8 @@ it.each([
     fireEvent.press(screen.getByLabelText('傳送問題'))
   })
   expect(mockPost).toHaveBeenCalled()
+  expect(mockGet).toHaveBeenCalledWith('/ai/quota/me', aliceRequest)
+  expect(mockGet).toHaveBeenCalledWith('/ai/sessions', aliceRequest)
   if (mode === '卸載') view.unmount()
   else if (mode === '驗證中') mockLoading = true
   else if (mode !== '原帳號') {
@@ -130,7 +140,7 @@ it('安全提醒只顯示一次，不提供重新生成，也不把這輪原文�
     { role: 'assistant', content: '普通回答' },
   ])
   expect(mockPost).toHaveBeenCalledTimes(1)
-  expect(mockPost).toHaveBeenCalledWith('/ai/sessions')
+  expect(mockPost).toHaveBeenCalledWith('/ai/sessions', undefined, aliceRequest)
 })
 
 it('刪除失敗仍能看到原對話，重試成功後才移除', async () => {
@@ -159,8 +169,8 @@ it('刪除失敗仍能看到原對話，重試成功後才移除', async () => {
   expect(screen.getByText(/無法確認對話是否已刪除/)).toBeTruthy()
   await remove()
   expect(mockDelete.mock.calls).toEqual([
-    ['/ai/sessions/alice-session'],
-    ['/ai/sessions/alice-session'],
+    ['/ai/sessions/alice-session', aliceRequest],
+    ['/ai/sessions/alice-session', aliceRequest],
   ])
   expect(screen.queryByText('私人問題')).toBeNull()
   expect(screen.queryByText(/無法確認對話是否已刪除/)).toBeNull()
@@ -243,9 +253,12 @@ it.each(['清單', '訊息', '同帳號'])('自動載入對話期間檢查帳號
     finish()
   })
   if (mode === '清單')
-    expect(mockGet).not.toHaveBeenCalledWith('/ai/sessions/alice-session/messages')
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(
+      '/ai/sessions/alice-session/messages'
+    )
   if (mode === '訊息') expect(screen.queryByText('Alice 的上次回答')).toBeNull()
   if (mode === '同帳號') {
+    expect(mockGet).toHaveBeenCalledWith('/ai/sessions/alice-session/messages', aliceRequest)
     expect(screen.getByText('Alice 的上次回答')).toBeTruthy()
     mockLoading = true
     view.rerender(<ChatWidget />)
@@ -293,9 +306,10 @@ it.each(['新增', '清單', '選取', '同帳號'])('手動操作對話後才�
     await act(async () => {
       fireEvent.press(screen.getByText('先前的對話'))
     })
-    expect(mockGet).toHaveBeenCalledWith('/ai/sessions/old/messages')
-  } else if (mode === '新增') expect(mockPost).toHaveBeenCalledWith('/ai/sessions')
-  else expect(mockGet).toHaveBeenCalledWith('/ai/sessions')
+    expect(mockGet).toHaveBeenCalledWith('/ai/sessions/old/messages', aliceRequest)
+  } else if (mode === '新增')
+    expect(mockPost).toHaveBeenCalledWith('/ai/sessions', undefined, aliceRequest)
+  else expect(mockGet).toHaveBeenCalledWith('/ai/sessions', aliceRequest)
   if (mode !== '同帳號') mockOwner = 'bob'
   await act(async () => {
     finish()
@@ -330,4 +344,357 @@ it.each(['stopped', 'error'])('中斷後清掉未交付草稿的進度 %s', asyn
   expect(screen.getByText('已查詢目標清單')).toBeTruthy()
   expect(screen.queryByText('正在建立目標變更草稿…')).toBeNull()
   expect(screen.queryByText('已建立目標變更草稿')).toBeNull()
+})
+
+it.each([
+  '串流',
+  '一般',
+])('%s聊天只更新待確認清單，確認及復原後同步本人的正式目標', async (mode) => {
+  const draft = {
+    id: 'd1',
+    module: 'goals',
+    operation_id: 'op',
+    approval_token: 'PRIVATE',
+    payload: { action: 'create', goal_type: 'grade', title: '冬季計畫', target: '5.11a' },
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  }
+  mockPost.mockResolvedValueOnce({ data: { data: { id: 's1' } } })
+  mockRun.mockImplementationOnce(async (_request, update) => {
+    if (mode === '串流') {
+      const drafts = [draft]
+      update({ text: '', tools: [], drafts })
+      update({ text: '請', tools: [], drafts })
+    }
+    return {
+      status: 'done',
+      result: { answer: '請確認', sources: [], suggestedQuestions: [], drafts: [draft] },
+    }
+  })
+  render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  fireEvent.changeText(screen.getByPlaceholderText('輸入問題...'), '建立冬季計畫')
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('傳送問題'))
+  })
+  expect(mockClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['goals', 'alice', 'pending'],
+  })
+  mockPost.mockResolvedValueOnce({
+    data: { success: true, data: { goal_id: 'g', undo_token: 'undo' } },
+  })
+  await act(async () => {
+    fireEvent.press(screen.getByText('確認建立'))
+  })
+  expect(mockClient.invalidateQueries).toHaveBeenLastCalledWith({ queryKey: ['goals', 'alice'] })
+  mockPost.mockResolvedValueOnce({ data: { success: true, data: {} } })
+  await act(async () => {
+    fireEvent.press(screen.getByText('復原'))
+  })
+  expect(mockClient.invalidateQueries).toHaveBeenCalledTimes(3)
+  expect(mockClient.invalidateQueries).toHaveBeenLastCalledWith({ queryKey: ['goals', 'alice'] })
+  expect(JSON.stringify(mockClient.invalidateQueries.mock.calls)).not.toContain('PRIVATE')
+})
+
+async function askQuestion(text: string) {
+  fireEvent.changeText(screen.getByPlaceholderText('輸入問題...'), text)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('傳送問題'))
+  })
+}
+const normalAnswer = {
+  status: 'done',
+  result: { answer: '先前回答', sources: [], suggestedQuestions: [], drafts: [] },
+}
+
+it.each([
+  401,
+  403,
+  429,
+  503,
+  '斷線',
+  '取消',
+])('問答失敗 %s 僅在權限失效時移除對話與重送資料', async (status) => {
+  mockPost
+    .mockResolvedValueOnce({ data: { data: { id: 'private-session' } } })
+    .mockResolvedValueOnce({ data: { data: { id: 'new' } } })
+  const error =
+    typeof status === 'number'
+      ? new AIChatError(status === 429 ? 'rate_limited' : 'unknown', { status })
+      : new Error('offline')
+  mockRun
+    .mockResolvedValueOnce(normalAnswer)
+    .mockResolvedValueOnce({
+      status: status === '取消' ? 'stopped' : 'error',
+      partialText: '未完成內容',
+      drafts: [],
+      error,
+    })
+    .mockResolvedValueOnce(normalAnswer)
+  render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  await askQuestion('私人問題')
+  await askQuestion('其他問題')
+  expect(mockRun).toHaveBeenCalledTimes(2)
+  if (status === 401 || status === 403) {
+    expect(screen.queryByText('私人問題')).toBeNull()
+    expect(screen.queryByText('先前回答')).toBeNull()
+    expect(screen.queryByText('未完成內容')).toBeNull()
+    if (!screen.queryByPlaceholderText('輸入問題...'))
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+      })
+    await askQuestion('重新提問')
+    expect(mockRun.mock.calls[2][0].session_id).toBe('new')
+    expect(mockRun.mock.calls[2][0].chat_history).toBeUndefined()
+  } else {
+    expect(screen.getByText('私人問題')).toBeTruthy()
+    expect(screen.getByText('先前回答')).toBeTruthy()
+    expect(screen.getByText('未完成內容')).toBeTruthy()
+    if (status === '取消') expect(screen.getByText('已停止生成')).toBeTruthy()
+    if (status === 429) expect(screen.getByText('操作太頻繁了，請稍後再試。')).toBeTruthy()
+  }
+})
+
+it('切帳號後先前的 403 不能清空新對話', async () => {
+  let finish!: () => void
+  mockPost.mockResolvedValue({ data: { data: { id: 'session' } } })
+  mockRun
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            status: 'error',
+            error: new AIChatError('unknown', { status: 403 }),
+            partialText: '',
+            drafts: [],
+          })
+      })
+    )
+    .mockResolvedValueOnce(normalAnswer)
+  const view = render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  await askQuestion('私人問題')
+  mockOwner = 'bob'
+  view.rerender(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  await askQuestion('新帳號')
+  await act(async () => {
+    finish()
+  })
+  expect(mockPost).toHaveBeenLastCalledWith('/ai/sessions', undefined, {
+    params: { expected_user_id: 'bob' },
+  })
+  expect(mockGet).toHaveBeenCalledWith('/ai/quota/me', { params: { expected_user_id: 'bob' } })
+  expect(screen.getByText('新帳號')).toBeTruthy()
+  expect(screen.getByText('先前回答')).toBeTruthy()
+})
+
+it.each(['建立', '歷史', '刪除'])('%s對話被拒絕，不再保留私人內容', async (mode) => {
+  const denied = { response: { status: 403 } }
+  if (mode === '建立') mockPost.mockRejectedValueOnce(denied)
+  else mockPost.mockResolvedValue({ data: { data: { id: 'private' } } })
+  mockRun.mockResolvedValueOnce(normalAnswer)
+  render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  await askQuestion('私人問題')
+  if (mode === '歷史') {
+    mockGet.mockRejectedValueOnce(denied)
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('歷史對話'))
+    })
+  } else if (mode === '刪除') {
+    mockDelete.mockRejectedValueOnce(denied)
+    fireEvent.press(screen.getByLabelText('刪除對話'))
+    await act(async () => {
+      fireEvent.press(screen.getByText('確定'))
+    })
+  } else expect(mockRun).not.toHaveBeenCalled()
+  expect(screen.queryByText('私人問題')).toBeNull()
+  expect(screen.queryByText('先前回答')).toBeNull()
+})
+
+it('額度受拒不等待清單，遲到的歷史不能恢復私人對話', async () => {
+  let finish!: () => void
+  mockGet.mockImplementation(async (url: string) => {
+    if (url === '/ai/sessions')
+      return new Promise((resolve) => {
+        finish = () => resolve({ data: { data: [{ id: 'private' }] } })
+      })
+    if (url === '/ai/quota/me') throw { response: { status: 401 } }
+    return { data: { data: [{ id: 'msg', role: 'assistant', content: '私人回答' }] } }
+  })
+  render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  expect(screen.queryByPlaceholderText('輸入問題...')).toBeNull()
+  await act(async () => {
+    finish()
+  })
+  expect(mockGet.mock.calls.map(([url]) => url)).not.toContain('/ai/sessions/private/messages')
+  expect(screen.queryByText('私人回答')).toBeNull()
+})
+
+function previewPair() {
+  const expires_at = new Date(Date.now() + 60000).toISOString()
+  return (['progress', 'achieve'] as const).map((action) => {
+    const progress = action === 'progress'
+    const goal_id = progress ? 'g1' : 'g2'
+    return goalPreviewCardSchema.parse({
+      id: action,
+      operation_id: 'op-' + action,
+      module: 'goals',
+      approval_token: 'ticket-' + action,
+      expires_at,
+      goal_title: progress ? '私人進度' : '私人達成',
+      payload: progress ? { action, goal_id, current_value: '5.11a' } : { action, goal_id },
+      preview: {
+        kind: action,
+        target_id: goal_id,
+        base_version: (progress ? 'a' : 'b').repeat(64),
+        constraints_note: 'active_unchanged',
+        rows: [
+          {
+            key: progress ? 'current_value' : 'status',
+            from: progress ? '5.10a' : 'active',
+            to: progress ? '5.11a' : 'achieved',
+            reason: action,
+            default: 'keep',
+          },
+        ],
+      },
+    })
+  })
+}
+
+async function openPreviews() {
+  mockPost.mockResolvedValueOnce({ data: { data: { id: 's1' } } })
+  mockRun.mockResolvedValueOnce({
+    status: 'done',
+    result: { answer: '請核對變更', sources: [], suggestedQuestions: [], drafts: previewPair() },
+  })
+  const view = render(<ChatWidget />)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  await askQuestion('私人問題')
+  fireEvent.changeText(screen.getByLabelText('新進度'), '5.11b')
+  expect(screen.getByText('確認後：已達成')).toBeTruthy()
+  return view
+}
+
+async function pressDraft(label: string) {
+  await act(async () => {
+    fireEvent.press(screen.getByText(label))
+  })
+}
+
+it.each([
+  'progress',
+  'achieve',
+])('同一輪兩份預覽可以個別保留、確認 %s、放棄另一張再復原', async (action) => {
+  await openPreviews()
+  expect(mockPost).toHaveBeenCalledTimes(1)
+  const progress = action === 'progress'
+  const other = progress ? 'achieve' : 'progress'
+  mockPost.mockResolvedValueOnce({
+    data: {
+      success: true,
+      data: { goal_id: progress ? 'g1' : 'g2', undo_token: 'undo-' + action },
+    },
+  })
+  await pressDraft(progress ? '確認記錄' : '確認完成')
+  expect(mockPost).toHaveBeenLastCalledWith('/goals/drafts/' + action + '/confirm', {
+    approval_token: 'ticket-' + action,
+    payload: progress
+      ? { action, goal_id: 'g1', current_value: '5.11b' }
+      : { action, goal_id: 'g2' },
+  })
+  expect(screen.getByText(progress ? '確認完成' : '確認記錄')).toBeTruthy()
+  if (!progress) expect(screen.getByDisplayValue('5.11b')).toBeTruthy()
+  mockPost.mockResolvedValue({ data: { success: true, data: {} } })
+  await pressDraft('放棄')
+  expect(mockPost).toHaveBeenLastCalledWith('/goals/drafts/' + other + '/discard', {
+    approval_token: 'ticket-' + other,
+  })
+  await pressDraft('復原')
+  expect(mockPost).toHaveBeenLastCalledWith('/goals/drafts/' + action + '/undo', {
+    undo_token: 'undo-' + action,
+  })
+  expect(mockPost).toHaveBeenCalledTimes(4)
+})
+
+it.each([
+  401, 403, 503,
+])('一張預覽確認收到 %i，只有無權時清除兩張卡、訊息與輸入', async (status) => {
+  await openPreviews()
+  fireEvent.changeText(screen.getByPlaceholderText('輸入問題...'), '未送出')
+  mockPost.mockRejectedValueOnce({ response: { status } })
+  await pressDraft('確認記錄')
+  expect(mockPost).toHaveBeenCalledTimes(2)
+  if (status === 503) {
+    expect(screen.getByDisplayValue('5.11b')).toBeTruthy()
+    expect(screen.getByText('確認完成')).toBeTruthy()
+    expect(screen.getByText('請核對變更')).toBeTruthy()
+    expect(screen.getByDisplayValue('未送出')).toBeTruthy()
+    return
+  }
+  expect(screen.queryByText('私人問題')).toBeNull()
+  expect(screen.queryByText('請核對變更')).toBeNull()
+  expect(screen.queryByText('確認完成')).toBeNull()
+  expect(screen.queryByDisplayValue('未送出')).toBeNull()
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  expect(screen.queryByText('確認完成')).toBeNull()
+})
+
+it('放棄達成預覽時核對結果收到 403，也清空已確認的進度和復原票證', async () => {
+  await openPreviews()
+  mockPost.mockResolvedValueOnce({
+    data: { success: true, data: { goal_id: 'g1', undo_token: 'undo' } },
+  })
+  await pressDraft('確認記錄')
+  expect(screen.getByText('復原')).toBeTruthy()
+  mockPost.mockRejectedValueOnce(new Error('offline'))
+  mockGet.mockRejectedValueOnce({ response: { status: 403 } })
+  await pressDraft('放棄')
+  expect(mockGet).toHaveBeenLastCalledWith('/goals/drafts/achieve/outcome', aliceRequest)
+  expect(screen.queryByText('私人問題')).toBeNull()
+  expect(screen.queryByText('復原')).toBeNull()
+})
+
+it('前帳號確認預覽的拒絕晚到時保留新帳號對話', async () => {
+  const view = await openPreviews()
+  let fail!: () => void
+  mockPost.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = () => reject({ response: { status: 403 } })
+      })
+  )
+  fireEvent.press(screen.getByText('確認記錄'))
+  mockOwner = 'bob'
+  view.rerender(<ChatWidget />)
+  mockPost.mockResolvedValueOnce({ data: { data: { id: 'bob-session' } } })
+  mockRun.mockResolvedValueOnce(normalAnswer)
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText('開啟攀岩助手'))
+  })
+  await askQuestion('新帳號問題')
+  await act(async () => {
+    fail()
+  })
+  expect(screen.getByText('新帳號問題')).toBeTruthy()
+  expect(screen.queryByText('請核對變更')).toBeNull()
 })

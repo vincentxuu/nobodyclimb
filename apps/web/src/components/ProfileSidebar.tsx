@@ -111,8 +111,10 @@ const ProfileSidebar = () => {
   const router = useRouter()
   const t = useTranslations('ProfileSections')
   const pathname = usePathname()
-  const user = useAuthStore((state) => state.user)
-  const { data: quota } = useMyQuota()
+  const user = useAuthStore((state) =>
+    state.status === 'signIn' && !state.isLoading ? state.user : null
+  )
+  const { data: quota } = useMyQuota({ owner: user?.id })
 
   // 優化點擊處理函數
   const handleNavigate = useCallback(

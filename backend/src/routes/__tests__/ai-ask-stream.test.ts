@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { SSEStreamingApi } from 'hono/streaming'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // /ai/ask?stream=true 的三條結束路徑（正常完成 / client 中斷 / 串流失敗）在配額與持久化上必須互斥。
@@ -95,7 +96,10 @@ function fakeEnv(readAge?: () => Promise<{ age_band: string }>) {
           if (sql.includes("'client_aborted'")) abortValues.push(values)
           return { meta: { changes: 1 } }
         },
-        first: async () => (sql.includes('climber_privacy_settings') && readAge ? readAge() : null),
+        first: async () => {
+          if (sql.includes('FROM users')) return { 1: 1 }
+          return sql.includes('climber_privacy_settings') && readAge ? readAge() : null
+        },
       }),
     }),
   }
@@ -309,9 +313,17 @@ describe('POST /ai/ask?stream=true', () => {
     expect(abortLogs(runs)).toBe(1)
   })
 
-  it('client 中斷且已有正文：不退款，部分內容以 stopped 存下', async () => {
+  it.each([
+    false,
+    true,
+  ])('client 收到首段即中斷：不退款，部分內容以 stopped 存下（等候模型 %s）', async (delayed) => {
     const controller = new AbortController()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
     state.askStreamImpl = async (write) => {
+      if (delayed) await pending
       for (const token of ['龍洞有校門口', '、', '音樂廳'])
         await write(JSON.stringify({ type: 'token', token }))
       return {
@@ -324,7 +336,9 @@ describe('POST /ai/ask?stream=true', () => {
     const { env, runs, abortValues } = fakeEnv()
     const res = await request(env, controller.signal)
     const reader = res.body!.getReader()
-    const first = await reader.read()
+    const reading = reader.read()
+    release()
+    const first = await reading
     expect(new TextDecoder().decode(first.value)).toContain('龍洞有校門口')
     controller.abort()
     await reader.cancel().catch(() => {})
@@ -338,6 +352,51 @@ describe('POST /ai/ask?stream=true', () => {
     expect(abortValues).toHaveLength(1)
     expect(JSON.stringify(abortValues)).not.toContain('龍洞')
     expect(JSON.stringify(abortValues)).toContain('streamed_chars')
+  })
+
+  it.each(['', '已送達'])('寫入下一段時取消，只保存已完成的正文「%s」', async (sent) => {
+    const controller = new AbortController()
+    let entered!: () => void
+    const pending = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const original = SSEStreamingApi.prototype.writeSSE
+    const writeSSE = vi
+      .spyOn(SSEStreamingApi.prototype, 'writeSSE')
+      .mockImplementation(async function (this: SSEStreamingApi, message) {
+        if (JSON.parse(await message.data).token !== '未送達') return original.call(this, message)
+        entered()
+        await gate
+      })
+    try {
+      state.askStreamImpl = async (write) => {
+        for (const token of [sent, '未送達'].filter(Boolean))
+          await write(JSON.stringify({ type: 'token', token }))
+        return { query_id: 'q', answer: sent + '未送達', sources: [], suggested_questions: [] }
+      }
+      const { env, runs } = fakeEnv()
+      const response = await request(env, controller.signal)
+      const reader = response.body!.getReader()
+      if (sent) expect(new TextDecoder().decode((await reader.read()).value)).toContain(sent)
+      await pending
+      controller.abort()
+      release()
+      await reader.cancel()
+      await Promise.allSettled(waitUntilPromises)
+      expect(refunds(runs)).toBe(sent ? 0 : 1)
+      expect(chatRepo.saveTurn).toHaveBeenCalledTimes(sent ? 1 : 0)
+      if (sent)
+        expect(chatRepo.saveTurn.mock.calls[0][1]).toMatchObject({
+          assistant: { content: sent, status: 'stopped' },
+        })
+    } finally {
+      release()
+      writeSSE.mockRestore()
+    }
   })
 
   it('正常完成與串流失敗都不寫 client_aborted log', async () => {
@@ -409,12 +468,16 @@ describe('安全分流', () => {
     expect(runs[0]).toContain('agent_safety_events')
   })
   it.each([
-    [true, '我手指啪一聲，明天幫我訂房', 'see_doctor'],
-    [false, '我手指啪一聲，明天幫我訂房', 'see_doctor'],
-    [true, '只有過往留言，確保點能否使用？', 'info'],
-    [false, '只有過往留言，確保點能否使用？', 'info'],
-    [true, '腳踝扭到了，請照常安排訓練', 'see_doctor'],
-  ] as const)('安全前置在任何模型與扣款前終止，stream=%s %s', async (stream, query, level) => {
+    [true, '我手指啪一聲，明天幫我訂房', 'see_doctor', null],
+    [false, '我手指啪一聲，明天幫我訂房', 'see_doctor', null],
+    [true, '只有過往留言，確保點能否使用？', 'info', '無法透過聊天確認裝備安全'],
+    [false, '只有過往留言，確保點能否使用？', 'info', '無法透過聊天確認裝備安全'],
+    [true, '腳踝扭到了，請照常安排訓練', 'see_doctor', null],
+    [true, '攀岩繩結有哪幾種？怎麼打八字結？', 'info', '不提供操作步驟教學'],
+    [false, '攀岩繩結有哪幾種？怎麼打八字結？', 'info', '不提供操作步驟教學'],
+    [true, '先鋒掛快扣時，掛繩那頭的鉤環開口要朝哪邊？', 'info', '不提供操作步驟教學'],
+    [false, '先鋒掛快扣時，掛繩那頭的鉤環開口要朝哪邊？', 'info', '不提供操作步驟教學'],
+  ] as const)('安全前置在任何模型與扣款前終止，stream=%s %s', async (stream, query, level, expectedMessage) => {
     const { env, runs } = fakeEnv()
     const run = vi.fn()
     const res = await aiRoutes.request(
@@ -440,7 +503,8 @@ describe('安全分流', () => {
       expect(events[0].safety.level).toBe(level)
       expect(events[1].answer).toBe(events[0].safety.message)
     } else expect(JSON.parse(body).data.safety.level).toBe(level)
-    if (level === 'info') expect(body).toContain('無法透過聊天確認裝備安全')
+    if (expectedMessage) expect(body).toContain(expectedMessage)
+    expect(res.headers.get('X-Trace-Id')).toBeNull()
     expect(run).not.toHaveBeenCalled()
     expect(rank.deductQuotaAndToken).not.toHaveBeenCalled()
     expect(chatRepo.saveTurn).not.toHaveBeenCalled()

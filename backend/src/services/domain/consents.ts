@@ -56,7 +56,9 @@ export async function changeConsent(
 
 // 模組先取得本人對單筆內容、接收人、截止時間的明確確認。健康資料另驗健康同意。
 export async function grantResourceShare(db: D1Database, request: ShareRequest) {
-  const { resourceType, scope, recipient, owner, resourceId, expiresAt } = request
+  const { operationId, resourceType, scope, recipient, owner, resourceId, expiresAt } = request
+  if (typeof operationId !== 'string' || !operationId || operationId !== operationId.trim())
+    return null
   if (!recipient || recipient === owner || !resourceId.trim()) return null
   const expiry = Date.parse(expiresAt)
   if (!Number.isFinite(expiry) || new Date(expiry).toISOString() !== expiresAt) return null

@@ -8,6 +8,8 @@ jest.mock('@/lib/hooks/useAiMemory', () => ({
   useUpdateAiMemory: jest.fn(),
   useDeleteAiMemory: jest.fn(),
 }))
+const mockQueryClient = { removeQueries: jest.fn() }
+jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => mockQueryClient }))
 let mockOwner = 'alice'
 jest.mock('@/store/authStore', () => ({
   useAuthStore: Object.assign(() => mockOwner, { getState: () => ({}) }),
@@ -64,6 +66,40 @@ describe('AiMemoryScreen', () => {
     ;(useDeleteAiMemory as jest.Mock).mockReturnValue({
       mutate: mockRemove,
       isPending: false,
+    })
+  })
+
+  describe.each(['來源', '修正', '刪除'])('記憶%s', (operation) => {
+    it.each([401, 403])('收到 %i 隱藏私人清單、關閉編輯並清除該帳號兩種快取', async (status) => {
+      const memory = { ...MOCK_MEMORIES[0], source_message_id: 'msg' }
+      ;(useAiMemory as jest.Mock).mockReturnValue({ data: [memory] })
+      const error = { response: { status } }
+      const view = render(<AiMemoryScreen />)
+      if (operation === '來源') {
+        ;(useAiMemorySource as jest.Mock).mockReturnValue({ error })
+        fireEvent.press(view.getByText('查看來源訊息'))
+      } else if (operation === '修正') {
+        mockUpdate.mockImplementationOnce((_, options) => options.onError(error))
+        fireEvent.press(view.getByText('修正'))
+        fireEvent.changeText(view.getByLabelText('修正攀岩程度'), '私人草稿')
+        fireEvent.press(view.getByText('儲存修正'))
+      } else {
+        mockRemove.mockImplementationOnce((_, options) => options.onError(error))
+        fireEvent.press(view.getByTestId('delete-btn'))
+        fireEvent.press(view.getByText('刪除'))
+      }
+      await waitFor(() => expect(mockQueryClient.removeQueries).toHaveBeenCalledTimes(2))
+      expect(mockQueryClient.removeQueries).toHaveBeenCalledWith({
+        queryKey: ['ai-memory', 'alice'],
+      })
+      expect(mockQueryClient.removeQueries).toHaveBeenCalledWith({
+        queryKey: ['ai-memory-source', 'alice'],
+      })
+      expect(view.queryByLabelText('修正攀岩程度')).toBeNull()
+      expect(view.queryByText('確定刪除此記憶？')).toBeNull()
+      expect(view.queryByText('5.10a')).toBeNull()
+      fireEvent.press(view.getByText('重新載入'))
+      expect(view.getByText('5.10a')).toBeTruthy()
     })
   })
 

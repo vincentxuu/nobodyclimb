@@ -1,6 +1,6 @@
 import type { UserMemory } from '@nobodyclimb/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import apiClient from '@/lib/api/client'
 import AiMemoryPage from '../page'
@@ -105,6 +105,10 @@ it('切換帳號隔離快取與尚未送出的修正，登出時不留下內容'
   const { rerender, client } = open()
   await edit('私人草稿')
   expect(client.getQueryData(['ai-memory', 'alice'])).toEqual([alice])
+  expect(get).toHaveBeenCalledWith('/ai/memory', {
+    signal: expect.anything(),
+    params: { expected_user_id: 'alice' },
+  })
   get.mockResolvedValue(reply([bob]))
   mockAuth.user = { id: 'bob' }
   rerender(<AiMemoryPage />)
@@ -112,6 +116,10 @@ it('切換帳號隔離快取與尚未送出的修正，登出時不留下內容'
   expect(screen.queryByText('開車')).toBeNull()
   expect(await screen.findByText('騎車')).toBeVisible()
   expect(client.getQueryData(['ai-memory', 'bob'])).toEqual([bob])
+  expect(get).toHaveBeenLastCalledWith('/ai/memory', {
+    signal: expect.anything(),
+    params: { expected_user_id: 'bob' },
+  })
   mockAuth.status = 'signOut'
   rerender(<AiMemoryPage />)
   expect(screen.queryByText('騎車')).toBeNull()
@@ -177,6 +185,10 @@ it('切換帳號時取消未完成的讀取，不讓遲到的內容寫入新帳�
   expect(await screen.findByText('騎車')).toBeVisible()
   expect(screen.queryByText('開車')).toBeNull()
   expect(client.getQueryData(['ai-memory', 'bob'])).toEqual([bob])
+  expect(get).toHaveBeenLastCalledWith('/ai/memory', {
+    signal: expect.anything(),
+    params: { expected_user_id: 'bob' },
+  })
 })
 
 const sourceMessage = { user_id: 'alice', message_id: 'msg', content: '我出門通常都開車。' }
@@ -239,4 +251,43 @@ it('切換帳號時即使記憶 ID、版本和訊息 ID 相同也不可帶入原
     'aria-expanded',
     'false'
   )
+})
+
+describe.each(['來源', '修正', '刪除'])('記憶%s權限失效', (operation) => {
+  it.each([401, 403])('收到 %i 時關閉清單與編輯，重讀不復活舊來源', async (status) => {
+    const { client } = open()
+    await screen.findByText(alice.content)
+    const error = { response: { status } }
+    if (operation === '來源') {
+      get.mockRejectedValueOnce(error)
+      await showSource()
+    } else if (operation === '修正') {
+      await edit('私人草稿')
+      put.mockRejectedValueOnce(error)
+      save()
+    } else {
+      remove.mockRejectedValueOnce(error)
+      fireEvent.click(screen.getByRole('button', { name: '刪除記憶' }))
+      fireEvent.click(screen.getByRole('button', { name: '刪除' }))
+    }
+    await waitFor(() =>
+      expect(client.getQueryCache().findAll({ queryKey: ['ai-memory', 'alice'] })).toHaveLength(0)
+    )
+    expect(screen.queryByText(alice.content)).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(get).toHaveBeenCalledTimes(operation === '來源' ? 2 : 1)
+    get.mockResolvedValue(reply([{ ...alice, content: '重新載入後的記憶' }]))
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button'))
+    await screen.findByText('重新載入後的記憶')
+    expect(screen.queryByDisplayValue('私人草稿')).toBeNull()
+  })
+})
+it('暫時無法儲存時保留正在編輯的記憶', async () => {
+  open()
+  await edit('編輯中')
+  put.mockRejectedValueOnce({ response: { status: 503 } })
+  save()
+  await waitFor(() => expect(mockToast).toHaveBeenCalled())
+  expect(screen.getByRole('textbox')).toHaveValue('編輯中')
 })

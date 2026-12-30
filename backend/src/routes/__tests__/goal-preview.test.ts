@@ -107,8 +107,11 @@ describe('POST /ai/ask 預覽版本相容性', () => {
       passThroughOnException() {},
     }
     const db = {
-      prepare: () => ({
-        bind: () => ({ first: async () => null, all: async () => ({ results: [] }) }),
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => (sql.includes('FROM users') ? { 1: 1 } : null),
+          all: async () => ({ results: [] }),
+        }),
         first: async () => null,
         all: async () => ({ results: [] }),
       }),

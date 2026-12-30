@@ -6,10 +6,11 @@ import {
   WB_COLORS,
 } from '@nobodyclimb/constants'
 import type { UserMemory } from '@nobodyclimb/types'
+import { useQueryClient } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
 import { useRouter } from 'expo-router'
 import { Brain, ChevronLeft, Trash2 } from 'lucide-react-native'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Button, ConfirmDialog, Input, Text } from '@/components/ui'
@@ -49,8 +50,16 @@ function relativeTime(dateStr: string): string {
   return `${Math.floor(hours / 24)} 天前`
 }
 
-function SourceMessage({ memory }: { memory: UserMemory }) {
+function deniedAccess(error: unknown) {
+  const status = (error as AxiosError | null)?.response?.status
+  return status === 401 || status === 403
+}
+type SourceProps = { memory: UserMemory; onDenied: () => void }
+function SourceMessage({ memory, onDenied }: SourceProps) {
   const { data, error, isFetching } = useAiMemorySource(memory)
+  useEffect(() => {
+    if (deniedAccess(error)) onDenied()
+  }, [error, onDenied])
   if (error) {
     const status = error.response?.status
     const message =
@@ -73,7 +82,7 @@ function SourceMessage({ memory }: { memory: UserMemory }) {
   )
 }
 
-function MemorySource({ memory }: { memory: UserMemory }) {
+function MemorySource({ memory, onDenied }: SourceProps) {
   const [open, setOpen] = useState(false)
   return (
     <View style={styles.source}>
@@ -85,7 +94,7 @@ function MemorySource({ memory }: { memory: UserMemory }) {
       >
         {open ? '收起來源訊息' : '查看來源訊息'}
       </Button>
-      {open && <SourceMessage memory={memory} />}
+      {open && <SourceMessage memory={memory} onDenied={onDenied} />}
     </View>
   )
 }
@@ -97,12 +106,52 @@ const ListSeparator = () => <View style={{ height: SPACING.sm }} />
  */
 export default function AiMemoryScreen() {
   const owner = useAuthStore(memoryOwner)
-  return <MemoryList key={owner} owner={owner} />
+  const router = useRouter()
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+          <ChevronLeft size={24} color={WB_COLORS[70]} />
+        </Pressable>
+        <View style={styles.titleBlock}>
+          <Text style={styles.title}>AI 記憶</Text>
+          <Text style={styles.subtitle}>管理 AI 從對話中學到的攀岩偏好</Text>
+        </View>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <AccountMemory key={owner} owner={owner} />
+    </SafeAreaView>
+  )
 }
 
-function MemoryList({ owner }: { owner?: string }) {
-  const router = useRouter()
-  const { data: memories, isLoading, isError, refetch, isRefetching } = useAiMemory()
+function AccountMemory({ owner }: { owner?: string }) {
+  const client = useQueryClient()
+  const [denied, setDenied] = useState(false)
+  const revoke = useCallback(() => setDenied(true), [])
+  useEffect(() => {
+    if (!denied || !owner) return
+    client.removeQueries({ queryKey: ['ai-memory', owner] })
+    client.removeQueries({ queryKey: ['ai-memory-source', owner] })
+  }, [client, owner, denied])
+  if (!denied) return <MemoryList owner={owner} onDenied={revoke} />
+  return (
+    <View style={styles.center}>
+      <Text accessibilityRole="alert" style={styles.emptyText}>
+        載入失敗，請稍後再試
+      </Text>
+      <Button onPress={() => setDenied(false)} style={styles.retryButton}>
+        重新載入
+      </Button>
+    </View>
+  )
+}
+
+function MemoryList({ owner, onDenied }: { owner?: string; onDenied: () => void }) {
+  const { data: memories, isLoading, isError, error, refetch, isRefetching } = useAiMemory()
+  useEffect(() => {
+    if (deniedAccess(error)) onDenied()
+  }, [error, onDenied])
   const deleteMemory = useDeleteAiMemory()
   const updateMemory = useUpdateAiMemory()
   const [deleting, setDeleting] = useState<UserMemory | null>(null)
@@ -120,6 +169,7 @@ function MemoryList({ owner }: { owner?: string }) {
 
   function handleError(error: AxiosError) {
     if (memoryOwner(useAuthStore.getState()) !== owner) return
+    if (deniedAccess(error)) return onDenied()
     const status = error.response?.status
     if (status === 409 || status === 404) {
       closeForm()
@@ -198,6 +248,7 @@ function MemoryList({ owner }: { owner?: string }) {
               <MemorySource
                 key={JSON.stringify([item.id, item.revision, item.source_message_id])}
                 memory={item}
+                onDenied={onDenied}
               />
             )}
             <View style={styles.itemFooter}>
@@ -284,18 +335,7 @@ function MemoryList({ owner }: { owner?: string }) {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
-          <ChevronLeft size={24} color={WB_COLORS[70]} />
-        </Pressable>
-        <View style={styles.titleBlock}>
-          <Text style={styles.title}>AI 記憶</Text>
-          <Text style={styles.subtitle}>管理 AI 從對話中學到的攀岩偏好</Text>
-        </View>
-        <View style={{ width: 40 }} />
-      </View>
-
+    <>
       {renderContent()}
 
       <ConfirmDialog
@@ -309,7 +349,7 @@ function MemoryList({ owner }: { owner?: string }) {
         onConfirm={handleDelete}
         onCancel={closeForm}
       />
-    </SafeAreaView>
+    </>
   )
 }
 

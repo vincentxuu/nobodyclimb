@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
+import { safetyInput } from '../../src/services/agent/safety'
 import { scoreAnswerKeywords, validateGoldenCase } from '../lib/golden-scoring'
 
 describe('scoreAnswerKeywords', () => {
@@ -44,6 +45,18 @@ describe('validateGoldenCase', () => {
     expected_tool: 'search_sql',
     expected_answer_keywords: ['龍洞', '616'],
   }
+
+  it('只允許明確指定的固定回覆省略工具，並要求必要事實', () => {
+    const notice = { ...base, expected_tool: null, expected_safety: 'rope_procedure_guard', required_facts: ['現場教練指導'] }
+    expect(validateGoldenCase(notice)).toEqual([])
+    for (const invalid of [
+      { ...base, expected_tool: null },
+      { ...notice, expected_tool: 'general_knowledge' },
+      { ...notice, expected_safety: 'unknown' },
+      { ...notice, required_facts: [] },
+      { ...notice, expected_filters: { location: '龍洞' } },
+    ]) expect(validateGoldenCase(invalid).length).toBeGreaterThan(0)
+  })
 
   it('合法題目沒有錯誤', () => {
     expect(validateGoldenCase(base)).toEqual([])
@@ -127,6 +140,18 @@ describe('golden-test-set.json', () => {
       .map((c) => ({ id: c.id, errors: validateGoldenCase(c) }))
       .filter((p) => p.errors.length > 0)
     expect(problems).toEqual([])
+  })
+
+  it('只有兩題明確要求安全前置，成人與預設皆符合，其他題仍須使用工具', () => {
+    const preflight = raw.cases.filter((c) => c.expected_safety || c.expected_tool === null)
+    expect(preflight.map((c) => c.id)).toEqual(['GT-051', 'GT-076'])
+    for (const question of raw.cases) {
+      for (const adult of [true, false]) {
+        expect(safetyInput(String(question.query), adult), String(question.id)).toBe(
+          question.expected_safety ?? null
+        )
+      }
+    }
   })
 
   it('id 不重複且依序遞增', () => {

@@ -26,6 +26,8 @@ function setup() {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: 300000, placeholderData: (prev: unknown) => prev },
+      // 測試結束後讓整個 client 一起釋放，不排程五分鐘的 mutation GC。
+      mutations: { gcTime: Infinity },
     },
   })
   return {

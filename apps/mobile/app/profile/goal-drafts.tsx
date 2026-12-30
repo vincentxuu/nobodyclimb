@@ -1,18 +1,22 @@
-/** 目標草稿續編，對應 apps/web/src/app/[locale]/profile/goals。 */
+/** 攀岩目標清單與草稿續編，對應 apps/web/src/app/[locale]/profile/goals。 */
 import { BORDER_RADIUS, SEMANTIC_COLORS, SPACING } from '@nobodyclimb/constants'
 import type { GoalDraftCard as Draft, PendingGoalDraft } from '@nobodyclimb/schemas'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { ChevronLeft } from 'lucide-react-native'
-import { useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { GoalDraftCard } from '@/components/ai/GoalDraftCard'
 import { ProtectedRoute } from '@/components/shared'
 import { Button, ConfirmDialog, Text } from '@/components/ui'
 import {
   draftOwner,
+  goalAccessDenied,
+  refreshGoalLists,
   resumePendingGoalDraft,
   usePendingGoalDrafts,
+  useUserGoals,
 } from '@/lib/hooks/usePendingGoalDrafts'
 import { useAuthStore } from '@/store/authStore'
 
@@ -28,18 +32,42 @@ export default function GoalDraftsScreen() {
           <Button variant="ghost" leftIcon={ChevronLeft} onPress={() => router.back()}>
             返回
           </Button>
-          <Text variant="h4" accessibilityRole="header">
-            待確認的目標草稿
+          <Text variant="h4" accessibilityRole="header" style={styles.title}>
+            我的目標與草稿
           </Text>
         </View>
-        {owner ? <PendingList key={owner} owner={owner} /> : <Text>載入中…</Text>}
+        {owner ? <AccountGoals key={owner} owner={owner} /> : <Text>載入中…</Text>}
       </SafeAreaView>
     </ProtectedRoute>
   )
 }
 
-function PendingList({ owner }: { owner: string }) {
+// 撤權時卸載查詢、編輯欄位與票證。重試重新取得同一帳號的兩份清單。
+function AccountGoals({ owner }: { owner: string }) {
+  const [revoked, setRevoked] = useState(false)
+  const client = useQueryClient()
+  useEffect(() => {
+    if (revoked) client.removeQueries({ queryKey: ['goals', owner] })
+  }, [client, owner, revoked])
+  const revoke = useCallback(() => setRevoked(true), [])
+  if (!revoked) return <GoalLists owner={owner} onDenied={revoke} />
+  return (
+    <View style={styles.content}>
+      <Text accessibilityRole="alert">無法查看這個帳號的目標，請重新確認登入狀態。</Text>
+      <Button variant="outline" onPress={() => setRevoked(false)}>
+        重新載入
+      </Button>
+    </View>
+  )
+}
+
+function GoalLists({ owner, onDenied }: { owner: string; onDenied: () => void }) {
+  const queryClient = useQueryClient()
   const list = usePendingGoalDrafts(owner)
+  const goals = useUserGoals(owner)
+  const [foreground, setForeground] = useState(
+    AppState.currentState == null || AppState.currentState === 'active'
+  )
   const [selected, setSelected] = useState<PendingGoalDraft | null>(null)
   const [cards, setCards] = useState<Draft[]>([])
   const [error, setError] = useState('')
@@ -59,6 +87,32 @@ function PendingList({ owner }: { owner: string }) {
     return () => clearTimeout(timer)
   }, [deadline])
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    let version = 0
+    const sub = AppState.addEventListener('change', (state) => {
+      const current = ++version
+      if (state !== 'active') {
+        setForeground(false)
+        setSelected(null)
+        return
+      }
+      void refreshGoalLists(queryClient, owner, 'all').then(() => {
+        if (current === version) setForeground(true)
+      })
+    })
+    return () => {
+      version++
+      sub.remove()
+    }
+  }, [queryClient, owner])
+
+  const denied =
+    (list.isFetchedAfterMount && goalAccessDenied(list.error)) ||
+    (goals.isFetchedAfterMount && goalAccessDenied(goals.error))
+  useEffect(() => {
+    if (denied) onDenied()
+  }, [denied, onDenied])
+
   const current = rows.find(
     (item) => item.id === selected?.id && item.recovery_id === selected.recovery_id
   )
@@ -79,6 +133,10 @@ function PendingList({ owner }: { owner: string }) {
       if (!controller.signal.aborted) setCards((previous) => [card, ...previous])
     } catch (e) {
       if (controller.signal.aborted) return
+      if (goalAccessDenied(e)) {
+        onDenied()
+        return
+      }
       const status = (e as { response?: { status?: number } })?.response?.status
       setError(
         status === 410
@@ -87,15 +145,24 @@ function PendingList({ owner }: { owner: string }) {
             ? '草稿或目標已變更，請核對最新清單。'
             : '無法開啟草稿，請重新整理後再試。'
       )
-      void list.refetch()
+      void refreshGoalLists(queryClient, owner, 'all')
     } finally {
       request.current = null
       if (!controller.signal.aborted) setBusy(false)
     }
   }
 
+  if (denied) return null
+
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={!foreground ? styles.hidden : undefined}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Text variant="bodyBold" accessibilityRole="header">
+        待確認的目標草稿
+      </Text>
       <Text color="textSubtle">
         續編會開啟原始提案。確認前不會變更正式目標，未確認的編輯不會儲存。
       </Text>
@@ -105,12 +172,10 @@ function PendingList({ owner }: { owner: string }) {
           ownsSession={() => draftOwner(useAuthStore.getState()) === owner}
           draft={card}
           onStateChange={(id, state) => {
+            if (state.status === 'denied') return onDenied()
             if (state.status === 'closed' || state.expired) {
               setCards((previous) => previous.filter((c) => c.id !== id))
               setError(state.notice ?? '草稿已過期。')
-              void list.refetch()
-            } else if (['confirmed', 'discarded', 'undone'].includes(state.status)) {
-              void list.refetch()
             }
           }}
         />
@@ -124,7 +189,7 @@ function PendingList({ owner }: { owner: string }) {
         <Text accessibilityRole="alert" color="error">
           無法載入草稿，請再試一次。
         </Text>
-      ) : list.isPending ? (
+      ) : list.isPending || !list.isFetchedAfterMount ? (
         <Text>載入中…</Text>
       ) : rows.length ? (
         rows.map((item) => (
@@ -150,12 +215,45 @@ function PendingList({ owner }: { owner: string }) {
         disabled={busy || list.isFetching}
         onPress={() => {
           setError('')
-          void list.refetch()
+          void refreshGoalLists(queryClient, owner, 'all')
         }}
       >
         重新整理
       </Button>
-      {current && !list.isError && (
+      <Text variant="bodyBold" accessibilityRole="header">
+        正式目標
+      </Text>
+      {goals.isError ? (
+        <View style={styles.row}>
+          <Text accessibilityRole="alert" color="error">
+            無法載入攀岩目標，請再試一次。
+          </Text>
+          <Button
+            variant="outline"
+            disabled={goals.isFetching}
+            onPress={() => void goals.refetch()}
+          >
+            重新載入目標
+          </Button>
+        </View>
+      ) : goals.isPending || goals.isFetching || !goals.isFetchedAfterMount ? (
+        <Text>載入目標中…</Text>
+      ) : !goals.data.length ? (
+        <Text>還沒有攀岩目標。</Text>
+      ) : (
+        goals.data.map((goal) => (
+          <View key={goal.id} style={styles.row}>
+            <Text variant="caption" color="subtle">
+              {goal.status === 'active' ? '進行中' : '已達成'}
+            </Text>
+            <Text variant="bodyBold">{goal.title}</Text>
+            <Text>目標：{goal.target}</Text>
+            {goal.current_value ? <Text>目前進度：{goal.current_value}</Text> : null}
+            {goal.target_date ? <Text color="subtle">目標日期：{goal.target_date}</Text> : null}
+          </View>
+        ))
+      )}
+      {current && !list.isError && foreground && (
         <ConfirmDialog
           open
           title="續編目標草稿"
@@ -172,6 +270,8 @@ function PendingList({ owner }: { owner: string }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: SEMANTIC_COLORS.pageBg },
+  title: { flexShrink: 1 },
+  hidden: { display: 'none' },
   header: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, padding: SPACING.sm },
   content: { padding: SPACING.md, gap: SPACING.md },
   row: {

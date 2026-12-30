@@ -1,11 +1,27 @@
 import type { SkillContextTrace } from '../types'
 import type { SkillContent } from './types'
 
+// 舊個人技能存放在 skills/personal/{owner}/{slug}/…，共用技能不應讀寫這個目錄。
+// 保留同名受管技能自身的 SKILL.md 與 references/{file}。
+export function managedSkillKey(slug: string, file = 'SKILL.md') {
+  const segments = file.split('/')
+  if (
+    !slug ||
+    /[/\\]/.test(slug) ||
+    slug === '.' ||
+    slug === '..' ||
+    segments.some((part) => !part || part === '.' || part === '..' || part.includes('\\')) ||
+    (slug === 'personal' && segments.length > 2)
+  )
+    throw new Error('Invalid managed skill file')
+  return `skills/${slug}/${file}`
+}
+
 export async function loadSkillContent(
   storage: R2Bucket,
   skillSlug: string
 ): Promise<SkillContent | null> {
-  const key = `skills/${skillSlug}/SKILL.md`
+  const key = managedSkillKey(skillSlug)
   const obj = await storage.get(key)
   if (!obj) return null
 
@@ -80,7 +96,7 @@ export async function saveSkillContent(
   skillSlug: string,
   content: string
 ): Promise<void> {
-  const key = `skills/${skillSlug}/SKILL.md`
+  const key = managedSkillKey(skillSlug)
   await storage.put(key, content, {
     httpMetadata: { contentType: 'text/markdown' },
   })
@@ -124,7 +140,7 @@ export async function resolveReferences(
   for (const match of body.matchAll(/@reference\(([^)]+)\)/g)) {
     if (!append(body.slice(start, match.index))) return null
     const refPath = match[1].trim()
-    const obj = await storage.get(`skills/${skillSlug}/${refPath}`)
+    const obj = await storage.get(managedSkillKey(skillSlug, refPath))
     if (obj && obj.size > SKILL_BODY_BUDGET * 3) return null
     if (!append(obj ? await obj.text() : `[Reference not found: ${refPath}]`)) return null
     start = match.index + match[0].length

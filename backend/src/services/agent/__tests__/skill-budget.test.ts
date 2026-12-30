@@ -26,6 +26,50 @@ function bucket(files: Record<string, string>) {
 }
 describe('技能注入預算', () => {
   const resolver = new SkillResolver()
+  it.each([
+    ['一般正文', 'PRIVATE_BODY'],
+    ['外部參照', '@reference(PRIVATE_FILE)'],
+    ['超長正文', '岩'.repeat(1501)],
+    ['空正文', ''],
+    ['沒有正文', null],
+  ] as const)('個人技能的%s與替代摘要均不進入系統提示或共用儲存', async (_, body) => {
+    const { storage, get } = bucket({
+      'skills/hidden/SKILL.md': 'PRIVATE_SAME_SLUG',
+      'skills/hidden/PRIVATE_FILE': 'PRIVATE_REFERENCE',
+    })
+    const personal = {
+      ...skill('hidden', body),
+      name: 'PRIVATE_NAME',
+      displayName: 'PRIVATE_DISPLAY',
+      description: 'PRIVATE_DESCRIPTION',
+      scope: 'personal',
+      source: 'custom',
+      allowedTools: ['weather'],
+    }
+    const result = await resolver.prepareSkillContext(storage, [personal])
+    expect(get).not.toHaveBeenCalled()
+    expect(result).toEqual({
+      prompt: '',
+      trace: { entries: [{ index: 0, mode: 'omitted' }], estimated_tokens: 0 },
+    })
+    expect(resolver.getRequiredTools([personal])).toEqual(['weather'])
+  })
+
+  it('略過個人技能不占用內建技能預算、改變分隔或錯置追蹤索引', async () => {
+    const { storage, get } = bucket({})
+    const first = skill('public')
+    const second = skill('other')
+    const personal = { ...skill('other', 'PRIVATE'), scope: 'personal' }
+    const result = await resolver.prepareSkillContext(storage, [first, personal, second])
+    expect(result.prompt).toBe('- **public**：簡介\n- **other**：簡介')
+    expect(result.trace.entries).toEqual([
+      { index: 0, mode: 'summary', reason: 'missing' },
+      { index: 1, mode: 'omitted' },
+      { index: 2, mode: 'summary', reason: 'missing' },
+    ])
+    expect(result.trace.estimated_tokens).toBe(skillPromptCost(result.prompt))
+    expect(get.mock.calls).toEqual([['skills/public/SKILL.md'], ['skills/other/SKILL.md']])
+  })
   it('子助理直達路徑接受邊界，超限整份略過', async () => {
     const { storage } = bucket({
       'skills/a/SKILL.md': '岩'.repeat(1500),
@@ -41,6 +85,22 @@ describe('技能注入預算', () => {
     expect(get).toHaveBeenCalledTimes(1)
     expect(trace.entries[0].reason).toBe('body_limit')
     expect(prompt).toBe('- **a**：簡介')
+  })
+  it('受管技能只讀取共用檔案，保留舊版個人技能目錄的隱私', async () => {
+    const { storage, get } = bucket({
+      'skills/personal/SKILL.md': '簡介 @reference(references/terms.md)',
+      'skills/personal/references/terms.md': '名詞',
+      'skills/personal/alice/training/SKILL.md': '私人內容',
+    })
+    expect(await readSkillBody(storage, 'personal')).toEqual({ body: '簡介 名詞' })
+    get.mockClear()
+    expect(await readSkillBody(storage, 'personal', '@reference(alice/training/SKILL.md)')).toEqual(
+      { reason: 'unavailable' }
+    )
+    expect(await readSkillBody(storage, 'personal/alice/training')).toEqual({
+      reason: 'unavailable',
+    })
+    expect(get).not.toHaveBeenCalled()
   })
   it('替換參考內容不展開替換符號，也不遞迴載入', async () => {
     const { storage } = bucket({

@@ -8,7 +8,10 @@ jest.mock('@/lib/api')
 const mockedApiClient = apiClient as jest.Mocked<typeof apiClient>
 
 const createWrapper = () => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const queryClient = new QueryClient({
+    // 測試結束後讓整個 client 一起釋放，不排程五分鐘的 mutation GC。
+    defaultOptions: { queries: { retry: false }, mutations: { gcTime: Infinity } },
+  })
   return ({ children }: { children: React.ReactNode }) =>
     React.createElement(QueryClientProvider, { client: queryClient }, children)
 }

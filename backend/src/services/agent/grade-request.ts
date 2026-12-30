@@ -3,6 +3,8 @@ import type { ToolContext } from './types'
 
 export const goalDraftNotice: Record<AiLocale, string> = {
   zh: '請核對目標草稿。確認後才會更新攀岩目標。',
+  'zh-CN': '请核对目标草稿。确认后才会更新攀岩目标。',
+  ko: '목표 초안을 확인해 주세요. 확인한 후에만 등반 목표가 변경됩니다.',
   en: 'Review the draft. Your climbing goal will only change after you confirm.',
   ja: '目標の下書きを確認してください。確定するまで目標は変更されません。',
 }

@@ -6,11 +6,20 @@ import {
   getTrainingSchoolMapping,
 } from '@nobodyclimb/constants'
 import type { PersonalityTypeCode } from '@nobodyclimb/types'
+import { canAccessAccount } from '../../middleware/active-account'
 import type { AIWeekPlan } from '../../schemas/ai-training'
 import { AIWeekPlanSchema } from '../../schemas/ai-training'
 import type { Env } from '../../types'
 import { generateId } from '../../utils/id'
-import { isAdult, isCampusBoard } from '../agent/safety'
+import {
+  checkTrainingBeforeDelivery,
+  isAdult,
+  isCampusBoard,
+  recordSafety,
+  type SafetyRule,
+  safetyNotice,
+  safetyOutput,
+} from '../agent/safety'
 import { buildThinkingParams } from '../core/model-params'
 
 const TRAINING_PLAN_MODEL = '@cf/google/gemma-3-12b-it'
@@ -36,6 +45,8 @@ interface GeneratePlanResult {
 // Errors
 // ---------------------------------------------------------------------------
 
+export class TrainingAccessError extends Error {}
+
 export class RateLimitError extends Error {
   constructor(message = '每日 AI 生成次數已達上限（3 次）') {
     super(message)
@@ -47,23 +58,76 @@ export class RateLimitError extends Error {
 // Service
 // ---------------------------------------------------------------------------
 
+// 在提供訓練內容或呼叫模型前，同一筆查詢取得帳號與年齡，避免兩次查詢間沿用過時的成年狀態。
+export async function currentTrainingAccess(db: D1Database, userId: string, admin: boolean) {
+  try {
+    const account = await db
+      .prepare(
+        `SELECT p.age_band FROM users u
+         LEFT JOIN climber_privacy_settings p ON p.user_id = u.id
+         WHERE u.id = ? AND u.is_active = 1 AND (? = 0 OR u.role = 'admin')`
+      )
+      .bind(userId, admin ? 1 : 0)
+      .first<{ age_band: string | null }>()
+    return account ? { allowCampus: account.age_band === 'adult' } : null
+  } catch {
+    // 年齡資料無法讀取時，仍須確認帳號有效，僅提供不含校園板的計畫。
+    return (await canAccessAccount(db, userId, admin)) ? { allowCampus: false } : null
+  }
+}
+
 // 舊計畫可能含有目前不適用的練習。先解析再檢查，避免 JSON 跳脫字元繞過判斷。
-export function readTrainingPlan(content: unknown, allowCampus: boolean): AIWeekPlan | null {
+export function readTrainingPlan(
+  content: unknown,
+  allowCampus: boolean,
+  blocked?: Set<SafetyRule>
+): AIWeekPlan | null {
   try {
     const raw = typeof content === 'string' ? JSON.parse(content) : content
     const parsed = AIWeekPlanSchema.safeParse(raw)
-    if (!parsed.success || (!allowCampus && isCampusBoard(JSON.stringify(parsed.data)))) return null
+    if (!parsed.success) return null
+    const rule = safetyOutput('', JSON.stringify(parsed.data), allowCampus)
+    if (rule) {
+      blocked?.add(rule)
+      return null
+    }
     return parsed.data
   } catch {
     return null
   }
 }
 
+// 快取、清單、公開模板的可用性與教練上下文使用相同篩選。每次讀取每種命中只記一次。
+export async function readTrainingPlans<T extends { plan_content: unknown }>(
+  db: D1Database,
+  rows: T[],
+  allowCampus: boolean
+) {
+  const blocked = new Set<SafetyRule>()
+  const plans = rows.flatMap(({ plan_content, ...row }) => {
+    const plan = readTrainingPlan(plan_content, allowCampus, blocked)
+    return plan ? [{ ...row, plan_content: plan }] : []
+  })
+  await Promise.all(Array.from(blocked, (rule) => recordSafety(db, rule, safetyNotice(rule))))
+  return plans
+}
+
 export class AITrainingService {
   private env: Env
 
-  constructor(env: Env) {
+  constructor(
+    env: Env,
+    private readonly admin = false
+  ) {
     this.env = env
+  }
+
+  private async currentTemplate(userId: string, typeCode: PersonalityTypeCode, weekNumber: number) {
+    const access = await currentTrainingAccess(this.env.DB, userId, this.admin)
+    if (!access) throw new TrainingAccessError()
+    const template = this.getBaseTemplate(typeCode, weekNumber, access.allowCampus)
+    if (!template) throw new Error(`找不到 ${typeCode} 第 ${weekNumber} 週的訓練計畫模板`)
+    return { template, allowCampus: access.allowCampus }
   }
 
   // -------------------------------------------------------------------------
@@ -329,9 +393,15 @@ days 陣列必須剛好 3 個元素。`,
     promptTokens: number | null,
     completionTokens: number | null
   ): Promise<void> {
-    await this.env.DB.prepare(
+    // 生成、讀取模板和最終寫入之間帳號或年齡可能變更，新增與覆寫皆須在同一 SQL 核對。
+    const content = JSON.stringify(planContent)
+    const written = await this.env.DB.prepare(
       `INSERT INTO ai_training_plans (id, user_id, personality_type, week_number, difficulty_level, plan_content, source, model_id, prompt_tokens, completion_tokens, generated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now') FROM users u
+       WHERE u.id = ? AND u.is_active = 1 AND (? = 0 OR u.role = 'admin')
+         AND (? = 0 OR EXISTS (
+           SELECT 1 FROM climber_privacy_settings p WHERE p.user_id = u.id AND p.age_band = 'adult'
+         ))
        ON CONFLICT(user_id, personality_type, week_number) DO UPDATE SET
          difficulty_level = excluded.difficulty_level,
          plan_content = excluded.plan_content,
@@ -347,13 +417,17 @@ days 陣列必須剛好 3 個元素。`,
         personalityType,
         weekNumber,
         difficultyLevel,
-        JSON.stringify(planContent),
+        content,
         source,
         modelId,
         promptTokens,
-        completionTokens
+        completionTokens,
+        userId,
+        this.admin ? 1 : 0,
+        isCampusBoard(content) ? 1 : 0
       )
       .run()
+    if (!written.meta.changes) throw new TrainingAccessError()
   }
 
   // -------------------------------------------------------------------------
@@ -366,35 +440,26 @@ days 陣列必須剛好 3 個元素。`,
     weekNumber: number,
     force: boolean
   ): Promise<GeneratePlanResult> {
-    const allowCampus = await isAdult(this.env.DB, userId)
-    const template = this.getBaseTemplate(typeCode, weekNumber, allowCampus)
-    if (!template) {
-      throw new Error(`找不到 ${typeCode} 第 ${weekNumber} 週的訓練計畫模板`)
-    }
+    // 先讀快取，再依當下的帳號狀態及年齡決定是否可以回傳。
+    const cached = force
+      ? null
+      : await this.env.DB.prepare(
+          'SELECT * FROM ai_training_plans WHERE user_id = ? AND personality_type = ? AND week_number = ?'
+        )
+          .bind(userId, typeCode, weekNumber)
+          .first<{ plan_content: string; difficulty_level: number }>()
 
-    // 1. Check cache (skip if force)
-    if (!force) {
-      const cached = await this.env.DB.prepare(
-        'SELECT * FROM ai_training_plans WHERE user_id = ? AND personality_type = ? AND week_number = ?'
-      )
-        .bind(userId, typeCode, weekNumber)
-        .first<{
-          plan_content: string
-          source: 'ai' | 'template'
-          difficulty_level: number
-        }>()
-
-      if (cached) {
-        const plan = readTrainingPlan(cached.plan_content, allowCampus)
-        // 重新核對年齡段，不重播先前成年狀態下取得的內容，也不覆寫歷史。
-        if (!plan) {
-          return { plan: this.templateToAIPlan(template), source: 'template', difficulty_level: 2 }
-        }
-        return {
-          plan,
-          source: 'cache',
-          difficulty_level: cached.difficulty_level,
-        }
+    if (cached) {
+      const { template, allowCampus } = await this.currentTemplate(userId, typeCode, weekNumber)
+      const [visible] = await readTrainingPlans(this.env.DB, [cached], allowCampus)
+      // 不重播先前成年狀態下取得的內容，也不覆寫歷史。
+      if (!visible) {
+        return { plan: this.templateToAIPlan(template), source: 'template', difficulty_level: 2 }
+      }
+      return {
+        plan: visible.plan_content,
+        source: 'cache',
+        difficulty_level: cached.difficulty_level,
       }
     }
 
@@ -408,6 +473,7 @@ days 陣列必須剛好 3 個元素。`,
 
     // 4. Fallback to raw template if insufficient data
     if (ascentSummary.totalAscents < 5) {
+      const { template } = await this.currentTemplate(userId, typeCode, weekNumber)
       const plan = this.templateToAIPlan(template)
       const id = generateId()
       await this.upsertPlan(id, userId, typeCode, weekNumber, 2, plan, 'template', null, null, null)
@@ -438,6 +504,7 @@ days 陣列必須剛好 3 個元素。`,
     )
 
     // 8. Get base template and exercises
+    const { template, allowCampus } = await this.currentTemplate(userId, typeCode, weekNumber)
     const exercises = this.getRelevantExercises(typeCode, allowCampus)
 
     // 9. Build prompt
@@ -461,12 +528,19 @@ days 陣列必須剛好 3 個元素。`,
       const parsed = JSON.parse(aiResponse.response)
       const validated = AIWeekPlanSchema.safeParse(parsed)
 
-      // 模型可能自行加回受限練習。產生期間若設定改變，仍以最新狀態為準。
-      if (
-        validated.success &&
-        (!isCampusBoard(JSON.stringify(validated.data)) ||
-          (allowCampus && (await isAdult(this.env.DB, userId))))
-      ) {
+      // 生成期間可能撤回成年設定。沿用助理的再次核對和輸出防護，受阻內容不入庫。
+      const rule = validated.success
+        ? await checkTrainingBeforeDelivery(
+            this.env.DB,
+            userId,
+            '',
+            JSON.stringify(validated.data),
+            allowCampus
+          )
+        : null
+      if (rule) {
+        await recordSafety(this.env.DB, rule, safetyNotice(rule))
+      } else if (validated.success) {
         const id = generateId()
         await this.upsertPlan(
           id,
@@ -485,7 +559,9 @@ days 陣列必須剛好 3 個元素。`,
 
       // 11. Validation failed → fallback to template
       if (!validated.success) console.error('AI 回應驗證失敗，使用模板')
-    } catch {
+    } catch (error) {
+      // 不得將撤權視為模型失敗而改寫入模板。
+      if (error instanceof TrainingAccessError) throw error
       // 12. AI call threw → fallback to template
       console.error('AI 呼叫失敗，使用模板')
     }

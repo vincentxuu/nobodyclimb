@@ -128,7 +128,7 @@ export async function undoGoalDraft(
 // 後端 message 不直接顯示給使用者。
 export const GOAL_DRAFT_ERROR_MESSAGES = {
   invalid: '草稿內容不完整，請檢查欄位後再試。',
-  notFound: '這張卡片已失效。請到設定中的「待確認的目標草稿」查看。',
+  notFound: '這張卡片已失效。請到設定中的「我的目標與草稿」查看。',
   alreadyHandled: '這張草稿已在其他地方處理，或目標已有變更。需要的話請讓 AI 重新產生。',
   expired: '這張草稿已過期，請讓 AI 重新產生。',
   conflict: '目標已有後續修改或已處理過，無法復原。',

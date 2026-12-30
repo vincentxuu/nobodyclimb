@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useCallback } from 'react'
+import { cn } from '@/lib/utils'
 
 export default function MobileNav() {
   const t = useTranslations('ProfilePage')
@@ -38,7 +39,13 @@ export default function MobileNav() {
   )
 
   return (
-    <nav className="h-16 w-full border-t border-gray-200 bg-white shadow-[0_-2px_10px_rgba(0,0,0,0.05)]">
+    <nav
+      className={cn(
+        'h-16 w-full border-t border-gray-200 bg-white shadow-[0_-2px_10px_rgba(0,0,0,0.05)]',
+        // 只在聊天開啟時，為 ChatWidget 保留右側的點擊範圍。
+        process.env.NEXT_PUBLIC_ENABLE_AI_CHAT === 'true' && 'pr-16'
+      )}
+    >
       {/* 水平滾動容器 */}
       <div className="scrollbar-hide flex h-full w-full flex-nowrap items-center gap-6 overflow-x-auto px-4">
         {menuItems.map((item) => {

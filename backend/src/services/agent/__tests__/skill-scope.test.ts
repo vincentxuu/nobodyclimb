@@ -273,6 +273,40 @@ describe('情境工具授權與上限', () => {
     ])
   })
 
+  it.each([
+    'personal',
+    'org',
+  ])('個人技能被釘選或曾變更 scope 為 %s 仍只有本人能觸發，且不可載入文字或外部工具', async (scope) => {
+    db.exec(`INSERT INTO skill (id,scope,slug,owner_id,latest_version_id)
+      VALUES ('p','${scope}','personal-lookup','alice','pv2');
+      INSERT INTO skill_version (id,skill_id,version_number,name,description,body,allowed_tools,content_hash,status)
+      VALUES ('pv','p',1,'PRIVATE_NAME','當使用者說型錄時觸發。PRIVATE_DESCRIPTION','PRIVATE_BODY @reference(file)','["catalog__lookup","manage_skill","weather"]','custom','published'),
+             ('pv2','p',2,'PRIVATE_NEW','當使用者說新版時觸發。','PRIVATE_LATEST','[]','custom','published');
+      INSERT INTO skill_binding (id,subject_type,subject_id,skill_id,pinned_version_id)
+      VALUES ('pb','user','alice','p','pv'), ('wrong','user','bob','p','pv'), ('all','agent','default','p','pv');`)
+    const resolver = new SkillResolver()
+    await resolver.load(localD1(), 'alice')
+    const owned = resolver.resolve('型錄', true).filter((s) => s.skillId === 'p')
+    expect(owned).toHaveLength(1)
+    expect(owned[0].versionId).toBe('pv')
+    expect(resolver.getRequiredTools(owned)).toEqual(['weather'])
+    const get = vi.fn()
+    const result = await resolver.prepareSkillContext({ get } as unknown as R2Bucket, owned)
+    expect(result.prompt).toBe('')
+    expect(get).not.toHaveBeenCalled()
+    expect(resolver.resolve('型錄', false).some((s) => s.skillId === 'p')).toBe(false)
+    for (const user of ['bob', null]) {
+      await resolver.load(localD1(), user)
+      expect(resolver.getAllSkills().some((s) => s.skillId === 'p')).toBe(false)
+    }
+  })
+
+  it('個人綁定即使沿用內建技能名稱與來源，也不能讀取直達子助理共用路徑', async () => {
+    db.exec(`UPDATE skill SET scope='personal',owner_id='alice' WHERE id='sk_recommend';
+      UPDATE skill_binding SET subject_type='user',subject_id='alice' WHERE skill_id='sk_recommend';`)
+    expect(await direct('推薦路線')).toBeNull()
+  })
+
   it('個人技能無法自行授權第三方工具', async () => {
     db.exec(`INSERT INTO skill (id,scope,slug,owner_id,latest_version_id)
       VALUES ('p','personal','personal-lookup','alice','pv');
@@ -330,16 +364,12 @@ describe('情境工具授權與上限', () => {
   })
 
   it('只註冊本次技能允許的 MCP 工具，無授權時完全略過', async () => {
-    const results = ['lookup', 'other'].map((tool_name) => ({
-      tool_name,
-      qualified_key: 'catalog__' + tool_name,
-      server_name: 'catalog',
-      server_url: 'https://example.invalid',
-      server_auth_type: 'none',
-      input_schema: '{}',
-      description: '',
-    }))
-    const d1 = { prepare: () => ({ all: async () => ({ results }) }) } as unknown as D1Database
+    db.exec(`INSERT INTO mcp_server(id,name,url) VALUES ('s','catalog','https://example.invalid');
+      INSERT INTO tool_snapshot(id,server_id,tool_name,qualified_key,description,input_schema,schema_hash,
+        read_only_hint,read_only_approved_at,read_only_revision) VALUES
+        ('a','s','lookup','catalog__lookup','','{"type":"object"}','a',1,datetime('now'),1),
+        ('b','s','other','catalog__other','','{"type":"object"}','b',1,datetime('now'),1);`)
+    const d1 = sqliteD1(db)
     const registry = new ToolRegistry()
     await registerMCPTools(d1, registry, {}, [])
     expect(registry.getToolNames()).toEqual([])

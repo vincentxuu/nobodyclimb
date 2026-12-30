@@ -1,5 +1,11 @@
 import type { GoalDraftCard, PendingGoalDraft } from '@nobodyclimb/schemas'
-import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  onlineManager,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useState } from 'react'
 import { getApiErrorStatus } from '@/lib/api/ai'
 import { pendingGoalService } from '@/lib/api/services'
@@ -11,9 +17,27 @@ export function requireGoalOwner(owner: string) {
     throw new Error('goal_owner_changed')
 }
 
+export function goalAccessDenied(error: unknown) {
+  const status = getApiErrorStatus(error)
+  return status === 401 || status === 403
+}
+
+function resumeAccessDenied(error: Error | null) {
+  return error?.message === '401' || error?.message === '403'
+}
+
+const pendingGoalsKey = (owner: string) => ['goals', owner, 'pending'] as const
+
+export async function refreshPendingGoals(client: QueryClient, owner: string) {
+  const filter = { queryKey: pendingGoalsKey(owner), exact: true }
+  // 首次載入可能還沒有快取。取消起草前送出的讀取，避免舊清單蓋掉新草稿。
+  await client.cancelQueries(filter)
+  await client.invalidateQueries(filter)
+}
+
 export function usePendingGoals(owner: string) {
   const client = useQueryClient()
-  const queryKey = ['goals', owner, 'pending'] as const
+  const queryKey = pendingGoalsKey(owner)
   const [cards, setCards] = useState<GoalDraftCard[]>([])
   const list = useQuery({
     queryKey,
@@ -46,11 +70,14 @@ export function usePendingGoals(owner: string) {
         throw new Error(String(getApiErrorStatus(error)))
       }
     },
-    onSettled: () => client.invalidateQueries({ queryKey, exact: true }),
+    onSettled: (_result, error) => {
+      if (!resumeAccessDenied(error)) return client.invalidateQueries({ queryKey, exact: true })
+    },
   })
   // 只移除收到失效回覆的那個物件，避免舊請求關閉同 ID 的新卡。
   const removeInvalidCard = (invalid: GoalDraftCard) => {
     setCards((current) => current.filter((item) => item !== invalid))
   }
-  return { list, resume, cards, removeInvalidCard }
+  const denied = goalAccessDenied(list.error) || resumeAccessDenied(resume.error)
+  return { list, resume, cards, removeInvalidCard, denied }
 }

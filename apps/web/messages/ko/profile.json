@@ -715,6 +715,7 @@
     "dateLabel": "목표 날짜 (선택)",
     "creating": "만드는 중...",
     "createGoal": "목표 만들기",
+    "loadError": "클라이밍 목표를 불러오지 못했어요.",
     "emptyTitle": "아직 설정한 목표가 없어요",
     "emptyHint": "AI 어시스턴트에게 클라이밍 목표를 말해 보거나, 위의 ‘목표 추가’ 버튼을 눌러 설정해 보세요!",
     "achievedWithCount": "달성 ({count})",

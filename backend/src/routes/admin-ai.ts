@@ -535,10 +535,16 @@ adminAiRoutes.get(
       // 組合各階段流程資訊
       const isCacheHit = Boolean(log.cache_hit)
       const pt = pipelineTrace as Record<string, unknown> | null
+      const retained = pt?.draft_history
+      if (pt) delete pt.draft_history
       if (pt?.strategy === 'agent' && Array.isArray(pt.drafts) && pt.drafts.length) {
-        pt.draft_history = await goalDraftHistory(c.env.DB, log.user_id, pt.drafts).catch(
-          () => null
-        )
+        pt.draft_history = await goalDraftHistory(
+          c.env.DB,
+          log.user_id,
+          pt.drafts,
+          id,
+          retained
+        ).catch(() => null)
       }
       const pipeline = {
         guardrails_input: {

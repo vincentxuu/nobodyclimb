@@ -5,6 +5,7 @@ import { adminMiddleware, authMiddleware } from '../middleware/auth'
 import {
   computeContentHash,
   estimateTokenCount,
+  managedSkillKey,
   parseSkillMd,
   saveSkillContent,
 } from '../services/agent/skills/loader'
@@ -16,6 +17,20 @@ export const adminAiSkillsRoutes = new Hono<{ Bindings: Env }>()
 
 adminAiSkillsRoutes.use('*', authMiddleware, adminMiddleware)
 
+// 使用者技能可能和受管技能同名，也可能曾被改過 scope。管理端不讀寫這些資料或共用檔案。
+const managedScope = z.enum(['team', 'org', 'public'])
+const managedSkill = "owner_id IS NULL AND scope <> 'personal'"
+
+async function hasPersonalConflict(db: D1Database, slug: string, seedId?: string) {
+  return db
+    .prepare(
+      `SELECT 1 FROM skill WHERE (scope = 'personal' OR owner_id IS NOT NULL)
+       AND ((tenant_id = 'default' AND scope = 'org' AND slug = ?) OR id = ?)`
+    )
+    .bind(slug, seedId ?? null)
+    .first()
+}
+
 // GET /skills — list all skills with latest version info
 adminAiSkillsRoutes.get('/skills', async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -25,8 +40,9 @@ adminAiSkillsRoutes.get('/skills', async (c) => {
       sv.allowed_tools, sv.status, sv.token_count, sv.published_at,
       sb.enabled AS binding_enabled, sb.pinned_version_id
     FROM skill s
-    LEFT JOIN skill_version sv ON sv.id = s.latest_version_id
+    LEFT JOIN skill_version sv ON sv.id = s.latest_version_id AND sv.skill_id = s.id
     LEFT JOIN skill_binding sb ON sb.skill_id = s.id AND sb.subject_type = 'agent' AND sb.subject_id = 'default'
+    WHERE ${managedSkill}
     ORDER BY s.slug`
   ).all()
   return c.json({ success: true, data: results })
@@ -40,7 +56,7 @@ const createSkillSchema = z.object({
     .max(64)
     .regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/),
   display_name: z.string().max(255).optional(),
-  scope: z.enum(['personal', 'team', 'org', 'public']).optional().default('org'),
+  scope: managedScope.optional().default('org'),
   description: z.string().min(1).max(1024),
   allowed_tools: skillToolsSchema.optional().default([]),
   body: z.string().optional(),
@@ -92,8 +108,12 @@ adminAiSkillsRoutes.post('/skills', validator('json', createSkillSchema), async 
 adminAiSkillsRoutes.get('/skills/:id', async (c) => {
   const id = c.req.param('id')
 
-  const [skill, versions, bindings, files] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM skill WHERE id = ?').bind(id).first(),
+  const skill = await c.env.DB.prepare(`SELECT * FROM skill WHERE id = ? AND ${managedSkill}`)
+    .bind(id)
+    .first<Record<string, unknown> & { slug: string }>()
+  if (!skill) return c.json({ success: false, error: 'NotFound' }, 404)
+
+  const [versions, bindings, files] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM skill_version WHERE skill_id = ? ORDER BY version_number DESC')
       .bind(id)
       .all(),
@@ -107,14 +127,10 @@ adminAiSkillsRoutes.get('/skills/:id', async (c) => {
       .all(),
   ])
 
-  if (!skill) {
-    return c.json({ success: false, error: 'NotFound' }, 404)
-  }
-
   let skill_md: string | null = null
   if (skill.slug) {
     try {
-      const obj = await c.env.AGENT_STORAGE.get(`skills/${skill.slug}/SKILL.md`)
+      const obj = await c.env.AGENT_STORAGE.get(managedSkillKey(skill.slug))
       if (obj) skill_md = await obj.text()
     } catch {
       /* R2 read failure is non-fatal */
@@ -136,7 +152,7 @@ adminAiSkillsRoutes.get('/skills/:id', async (c) => {
 // PUT /skills/:id — update identity (display_name, scope; slug is immutable)
 const updateSkillSchema = z.object({
   display_name: z.string().max(255).nullable().optional(),
-  scope: z.enum(['personal', 'team', 'org', 'public']).optional(),
+  scope: managedScope.optional(),
 })
 
 adminAiSkillsRoutes.put('/skills/:id', validator('json', updateSkillSchema), async (c) => {
@@ -157,7 +173,9 @@ adminAiSkillsRoutes.put('/skills/:id', validator('json', updateSkillSchema), asy
 
   if (sets.length === 0) return c.json({ success: false, error: 'NoChanges' }, 400)
 
-  const result = await c.env.DB.prepare(`UPDATE skill SET ${sets.join(', ')} WHERE id = ?`)
+  const result = await c.env.DB.prepare(
+    `UPDATE skill SET ${sets.join(', ')} WHERE id = ? AND ${managedSkill}`
+  )
     .bind(...values, id)
     .run()
 
@@ -181,7 +199,7 @@ adminAiSkillsRoutes.post(
     const skillId = c.req.param('id')
     const body = c.req.valid('json')
 
-    const skill = await c.env.DB.prepare('SELECT slug FROM skill WHERE id = ?')
+    const skill = await c.env.DB.prepare(`SELECT slug FROM skill WHERE id = ? AND ${managedSkill}`)
       .bind(skillId)
       .first<{ slug: string }>()
     if (!skill) return c.json({ success: false, error: 'NotFound' }, 404)
@@ -198,13 +216,13 @@ adminAiSkillsRoutes.post(
     const contentHash = computeContentHash(body.description + skillBody)
     const tokenCount = estimateTokenCount(body.description + skillBody)
 
-    await c.env.DB.batch([
+    const [created] = await c.env.DB.batch([
       c.env.DB.prepare(
         `INSERT INTO skill_version (id, skill_id, version_number, name, description, body, allowed_tools, content_hash, status, token_count, metadata, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, datetime('now'))`
+         SELECT ?, id, ?, ?, ?, ?, ?, ?, 'published', ?, ?, datetime('now') FROM skill
+         WHERE id = ? AND ${managedSkill}`
       ).bind(
         versionId,
-        skillId,
         nextVersion,
         skill.slug,
         body.description,
@@ -212,13 +230,14 @@ adminAiSkillsRoutes.post(
         JSON.stringify(body.allowed_tools),
         contentHash,
         tokenCount,
-        body.metadata ? JSON.stringify(body.metadata) : null
-      ),
-      c.env.DB.prepare('UPDATE skill SET latest_version_id = ? WHERE id = ?').bind(
-        versionId,
+        body.metadata ? JSON.stringify(body.metadata) : null,
         skillId
       ),
+      c.env.DB.prepare(
+        `UPDATE skill SET latest_version_id = ? WHERE id = ? AND ${managedSkill}`
+      ).bind(versionId, skillId),
     ])
+    if (!created.meta.changes) return c.json({ success: false, error: 'NotFound' }, 404)
 
     if (body.skill_md) {
       await saveSkillContent(c.env.AGENT_STORAGE, skill.slug, body.skill_md)
@@ -249,7 +268,8 @@ adminAiSkillsRoutes.put(
     }
 
     const result = await c.env.DB.prepare(
-      `UPDATE skill_version SET ${sets.join(', ')} WHERE id = ? AND skill_id = ?`
+      `UPDATE skill_version SET ${sets.join(', ')} WHERE id = ? AND skill_id = ?
+       AND EXISTS (SELECT 1 FROM skill WHERE id = skill_version.skill_id AND ${managedSkill})`
     )
       .bind(...values, versionId, skillId)
       .run()
@@ -257,7 +277,9 @@ adminAiSkillsRoutes.put(
     if (result.meta.changes === 0) return c.json({ success: false, error: 'NotFound' }, 404)
 
     if (status === 'published') {
-      await c.env.DB.prepare('UPDATE skill SET latest_version_id = ? WHERE id = ?')
+      await c.env.DB.prepare(
+        `UPDATE skill SET latest_version_id = ? WHERE id = ? AND ${managedSkill}`
+      )
         .bind(versionId, skillId)
         .run()
     }
@@ -302,7 +324,8 @@ adminAiSkillsRoutes.put(
         ? ` AND EXISTS (SELECT 1 FROM skill_version sv WHERE sv.id=? AND sv.skill_id=skill_binding.skill_id AND sv.status='published')`
         : ''
     const result = await c.env.DB.prepare(
-      `UPDATE skill_binding SET ${sets.join(', ')} WHERE skill_id = ? AND subject_type = ? AND subject_id = ?${condition}`
+      `UPDATE skill_binding SET ${sets.join(', ')} WHERE skill_id = ? AND subject_type = ? AND subject_id = ?${condition}
+       AND EXISTS (SELECT 1 FROM skill WHERE id = skill_binding.skill_id AND ${managedSkill})`
     )
       .bind(...values, skillId, body.subject_type, body.subject_id, ...(pin != null ? [pin] : []))
       .run()
@@ -317,7 +340,9 @@ adminAiSkillsRoutes.put(
 // DELETE /skills/:id
 adminAiSkillsRoutes.delete('/skills/:id', async (c) => {
   const id = c.req.param('id')
-  const skill = await c.env.DB.prepare('SELECT slug, source FROM skill WHERE id = ?')
+  const skill = await c.env.DB.prepare(
+    `SELECT slug, source FROM skill WHERE id = ? AND ${managedSkill}`
+  )
     .bind(id)
     .first<{ slug: string; source: string }>()
 
@@ -329,10 +354,13 @@ adminAiSkillsRoutes.delete('/skills/:id', async (c) => {
     )
   }
 
-  await c.env.DB.prepare('DELETE FROM skill WHERE id = ?').bind(id).run()
+  const deleted = await c.env.DB.prepare(`DELETE FROM skill WHERE id = ? AND ${managedSkill}`)
+    .bind(id)
+    .run()
+  if (!deleted.meta.changes) return c.json({ success: false, error: 'NotFound' }, 404)
 
   try {
-    await c.env.AGENT_STORAGE.delete(`skills/${skill.slug}/SKILL.md`)
+    await c.env.AGENT_STORAGE.delete(managedSkillKey(skill.slug))
   } catch {
     /* ignore */
   }
@@ -382,6 +410,9 @@ adminAiSkillsRoutes.post('/skills/import', validator('json', importSkillSchema),
   const contentHash = computeContentHash(content)
   const tokenCount = estimateTokenCount(content)
 
+  if (await hasPersonalConflict(c.env.DB, slug)) {
+    return c.json({ success: false, error: 'Conflict', message: '此技能名稱目前無法使用' }, 409)
+  }
   await saveSkillContent(c.env.AGENT_STORAGE, slug, content)
 
   await c.env.DB.batch([
@@ -414,13 +445,13 @@ adminAiSkillsRoutes.post('/skills/import', validator('json', importSkillSchema),
 // GET /skills/:id/export — export as SKILL.md
 adminAiSkillsRoutes.get('/skills/:id/export', async (c) => {
   const id = c.req.param('id')
-  const skill = await c.env.DB.prepare('SELECT slug FROM skill WHERE id = ?')
+  const skill = await c.env.DB.prepare(`SELECT slug FROM skill WHERE id = ? AND ${managedSkill}`)
     .bind(id)
     .first<{ slug: string }>()
 
   if (!skill) return c.json({ success: false, error: 'NotFound' }, 404)
 
-  const obj = await c.env.AGENT_STORAGE.get(`skills/${skill.slug}/SKILL.md`)
+  const obj = await c.env.AGENT_STORAGE.get(managedSkillKey(skill.slug))
   if (!obj) return c.json({ success: false, error: 'NoContent' }, 404)
 
   const text = await obj.text()
@@ -636,7 +667,16 @@ references:
   let fileRecords = 0
 
   for (const [slug, content] of Object.entries(BUILTIN_SKILLS)) {
-    await c.env.AGENT_STORAGE.put(`skills/${slug}/SKILL.md`, content, {
+    // 僅能更新同一內建技能所屬的版本，不可依同名 slug 取任意版本。
+    const skill = await c.env.DB.prepare(
+      `SELECT s.owner_id, sv.id AS latest_version_id FROM skill s
+       LEFT JOIN skill_version sv ON sv.id = s.latest_version_id AND sv.skill_id = s.id
+       WHERE s.tenant_id = 'default' AND s.scope = 'org' AND s.slug = ?`
+    )
+      .bind(slug)
+      .first<{ owner_id: string | null; latest_version_id: string | null }>()
+    if (skill && skill.owner_id !== null) continue
+    await c.env.AGENT_STORAGE.put(managedSkillKey(slug), content, {
       httpMetadata: { contentType: 'text/markdown' },
     })
     uploaded++
@@ -645,18 +685,13 @@ references:
     const refs = BUILTIN_REFERENCES[slug]
     if (refs) {
       for (const [refPath, refContent] of Object.entries(refs)) {
-        await c.env.AGENT_STORAGE.put(`skills/${slug}/${refPath}`, refContent, {
+        await c.env.AGENT_STORAGE.put(managedSkillKey(slug, refPath), refContent, {
           httpMetadata: { contentType: 'text/markdown' },
         })
 
         // Record in skill_file table
-        const skill = await c.env.DB.prepare(
-          'SELECT id, latest_version_id FROM skill WHERE slug = ?'
-        )
-          .bind(slug)
-          .first<{ id: string; latest_version_id: string | null }>()
         if (skill?.latest_version_id) {
-          const blobKey = `skills/${slug}/${refPath}`
+          const blobKey = managedSkillKey(slug, refPath)
           await c.env.DB.prepare(
             `INSERT OR IGNORE INTO skill_file (id, version_id, path, blob_key, size_bytes, content_type)
              VALUES (?, ?, ?, ?, ?, 'text/markdown')`
@@ -676,9 +711,6 @@ references:
 
     // Also update skill_version body with the SKILL.md body (for DB-level fallback)
     const parsed = parseSkillMd(content)
-    const skill = await c.env.DB.prepare('SELECT latest_version_id FROM skill WHERE slug = ?')
-      .bind(slug)
-      .first<{ latest_version_id: string | null }>()
     if (skill?.latest_version_id) {
       const tokenCount = estimateTokenCount(content)
       const hash = computeContentHash(content)
@@ -700,6 +732,11 @@ references:
 adminAiSkillsRoutes.get('/skills/:id/invocations', async (c) => {
   const skillId = c.req.param('id')
   const limit = Math.min(parseInt(c.req.query('limit') ?? '50', 10), 200)
+
+  const skill = await c.env.DB.prepare(`SELECT 1 FROM skill WHERE id = ? AND ${managedSkill}`)
+    .bind(skillId)
+    .first()
+  if (!skill) return c.json({ success: false, error: 'NotFound' }, 404)
 
   const { results } = await c.env.DB.prepare(
     `SELECT si.* FROM skill_invocation si
@@ -748,6 +785,11 @@ adminAiSkillsRoutes.post('/skills/seed-anthropic', async (c) => {
 
   for (const slug of ANTHROPIC_SKILLS) {
     try {
+      const skillId = `sk_anthropic_${slug.replace(/-/g, '_')}`
+      if (await hasPersonalConflict(c.env.DB, slug, skillId)) {
+        results.push({ slug, error: '此技能名稱目前無法使用' })
+        continue
+      }
       // 1. Download SKILL.md
       const skillMdRes = await fetch(`${GITHUB_RAW}/${slug}/SKILL.md`, {
         headers: ghHeaders,
@@ -768,7 +810,7 @@ adminAiSkillsRoutes.post('/skills/seed-anthropic', async (c) => {
         (parsed.frontmatter.description as string) ?? `Anthropic official skill: ${slug}`
 
       // 3. Upload SKILL.md to R2
-      await c.env.AGENT_STORAGE.put(`skills/${slug}/SKILL.md`, skillMdContent, {
+      await c.env.AGENT_STORAGE.put(managedSkillKey(slug), skillMdContent, {
         httpMetadata: { contentType: 'text/markdown' },
       })
 
@@ -806,14 +848,13 @@ adminAiSkillsRoutes.post('/skills/seed-anthropic', async (c) => {
               headers: ghHeaders,
             })
             const content = await fileRes.arrayBuffer()
-            await c.env.AGENT_STORAGE.put(`skills/${slug}/${item.name}`, content)
+            await c.env.AGENT_STORAGE.put(managedSkillKey(slug, item.name), content)
             files.push({ path: item.name, size: content.byteLength })
           }
         }
       }
 
       // 5. Create DB records
-      const skillId = `sk_anthropic_${slug.replace(/-/g, '_')}`
       const versionId = `skv_anthropic_${slug.replace(/-/g, '_')}_1`
       const contentHash = computeContentHash(skillMdContent)
       const tokenCount = estimateTokenCount(parsed.body)
@@ -840,7 +881,13 @@ adminAiSkillsRoutes.post('/skills/seed-anthropic', async (c) => {
           `INSERT OR IGNORE INTO skill_file (id, version_id, path, blob_key, size_bytes)
            VALUES (?, ?, ?, ?, ?)`
         )
-          .bind(crypto.randomUUID(), versionId, file.path, `skills/${slug}/${file.path}`, file.size)
+          .bind(
+            crypto.randomUUID(),
+            versionId,
+            file.path,
+            managedSkillKey(slug, file.path),
+            file.size
+          )
           .run()
       }
 
@@ -900,7 +947,7 @@ async function fetchDirRecursive(
       const fileRes = await fetch(item.download_url, { headers })
       const content = await fileRes.arrayBuffer()
       const filePath = `${prefix}/${item.name}`
-      await storage.put(`skills/${skillSlug}/${filePath}`, content)
+      await storage.put(managedSkillKey(skillSlug, filePath), content)
       files.push({ path: filePath, size: content.byteLength })
     }
   }

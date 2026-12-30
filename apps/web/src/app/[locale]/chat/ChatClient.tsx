@@ -69,6 +69,12 @@ function Conversation({ userId }: { userId: string | null }) {
     setEmptySuggestions(pickRandomSuggestions(suggestionPool, 3))
   }, [suggestionPool])
 
+  const onAccessDenied = useCallback(() => {
+    setInput('')
+    setShowHistory(false)
+    handoff.current = undefined
+  }, [])
+
   // 對話狀態（送出 / 停止 / 重新生成 / session / 配額）與浮動 widget 共用同一個 hook
   const {
     messages,
@@ -84,11 +90,18 @@ function Conversation({ userId }: { userId: string | null }) {
     send,
     stop,
     regenerate,
+    revokeChat,
     newChat,
     loadSessions,
     loadMoreSessions,
     switchSession,
-  } = useChatSession({ locale, initialSessionId, startFresh, restoreInitialMessages })
+  } = useChatSession({
+    locale,
+    onAccessDenied,
+    initialSessionId,
+    startFresh,
+    restoreInitialMessages,
+  })
 
   const { containerRef, handleScroll } = useChatAutoScroll<HTMLDivElement>(
     messages,
@@ -262,6 +275,7 @@ function Conversation({ userId }: { userId: string | null }) {
                     message={msg}
                     isLast={canRegenerate && index === messages.length - 1}
                     onRegenerate={regenerate}
+                    onDraftAccessDenied={revokeChat}
                     isPending={isBusy}
                   />
                 ))}

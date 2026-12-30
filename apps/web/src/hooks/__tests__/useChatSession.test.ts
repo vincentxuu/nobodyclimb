@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { AIAskRequest, AIRequestError, AIStreamDoneEvent } from '@/lib/api/ai'
 
+const mockQueryClient = { cancelQueries: jest.fn(), invalidateQueries: jest.fn() }
+jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => mockQueryClient }))
+
 const mockUser: { current: { id: string } | null } = { current: { id: 'u1' } }
 jest.mock('@/store/authStore', () => {
   const getState = () => {
@@ -194,6 +197,7 @@ describe('useChatSession', () => {
     act(() => hook.result.current.send('hi'))
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(mocked.createChatSession).toHaveBeenCalledTimes(1)
+    expect(mocked.createChatSession).toHaveBeenCalledWith('u1')
     expect(calls[0].request.session_id).toBe('new')
     expect(hook.result.current.sessionId).toBe('new')
   })
@@ -320,6 +324,28 @@ describe('useChatSession', () => {
       status: 'error',
       toolProgress: [{ id: '1', status: 'done' }],
     })
+  })
+
+  it('收到串流草稿後只刷新本人待確認清單，停止後不接受遲到的卡片', async () => {
+    const { hook } = await setup()
+    act(() => hook.result.current.send('建立目標'))
+    const onDraft = mocked.askAIStream.mock.calls[0][7]
+    const draft = {
+      id: 'd1',
+      module: 'goals',
+      operation_id: 'op',
+      payload: { action: 'create', goal_type: 'grade', title: '冬季計畫', target: '5.11' },
+      approval_token: 'ticket',
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+    } as const
+    await act(async () => onDraft?.(draft))
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['goals', 'u1', 'pending'],
+      exact: true,
+    })
+    act(() => hook.result.current.stop())
+    await act(async () => onDraft?.(draft))
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledTimes(1)
   })
 
   it('只有已交付草稿時停止，保留草稿和已完成工具並清掉執行中的工具', async () => {
@@ -483,7 +509,7 @@ describe('useChatSession', () => {
     const hook = renderHook(() => useChatSession({ locale: 'zh', initialSessionId: 's9' }))
     await waitFor(() => expect(hook.result.current.sessionId).toBe('s9'))
     expect(mocked.getChatSessionsPage).not.toHaveBeenCalled()
-    expect(mocked.getChatMessages).toHaveBeenCalledWith('s9')
+    expect(mocked.getChatMessages).toHaveBeenCalledWith('s9', 'u1')
     expect(hook.result.current.messages[1].sources).toHaveLength(1)
     expect(hook.result.current.messages[1].suggestedQuestions).toEqual(['x'])
     expect(hook.result.current.suggestedQuestions).toEqual(['x'])
@@ -537,7 +563,7 @@ describe('useChatSession', () => {
 
     mocked.getChatSessionsPage.mockResolvedValueOnce(page(2, ['s2', 's3']))
     await act(() => hook.result.current.loadMoreSessions())
-    expect(mocked.getChatSessionsPage).toHaveBeenLastCalledWith(2, 20)
+    expect(mocked.getChatSessionsPage).toHaveBeenLastCalledWith('u1', 2, 20)
     expect(hook.result.current.sessions.map((s) => s.id)).toEqual(['s1', 's2', 's3'])
     expect(hook.result.current.hasMoreSessions).toBe(false)
   })
@@ -584,7 +610,10 @@ it('刪除失敗保留對話，重試成功才清空', async () => {
   await act(async () => {
     await hook.result.current.clearChat()
   })
-  expect(mocked.deleteChatSession.mock.calls).toEqual([['s1'], ['s1']])
+  expect(mocked.deleteChatSession.mock.calls).toEqual([
+    ['s1', 'u1'],
+    ['s1', 'u1'],
+  ])
   expect(hook.result.current.sessionId).toBeNull()
   expect(hook.result.current.clearFailed).toBe(false)
 })
@@ -675,7 +704,7 @@ it('不同帳號的刪除通知即使對話識別碼相同也不會清掉目前�
   await act(async () => {
     await sender.result.current.clearChat()
   })
-  expect(mocked.deleteChatSession).toHaveBeenCalledWith('s1')
+  expect(mocked.deleteChatSession).toHaveBeenCalledWith('s1', 'u1')
   expect(sender.result.current.sessionId).toBeNull()
   expect(other.result.current.sessionId).toBe('s1')
 })
@@ -798,7 +827,153 @@ it('切換帳號自動載入本人的對話，舊分頁與遲到的紀錄不得�
     await loading
   })
   expect(hook.result.current.sessionId).toBe('new')
+  expect(mocked.getMyQuota).toHaveBeenLastCalledWith('u2')
+  expect(mocked.getChatSessionsPage).toHaveBeenLastCalledWith('u2', 1, 1)
+  expect(mocked.getChatMessages).toHaveBeenLastCalledWith('new', 'u2')
   expect(hook.result.current.sessions).toEqual([])
   expect(hook.result.current.hasMoreSessions).toBe(false)
   expect(hook.result.current.isLoadingSessions).toBe(false)
+})
+
+it.each([
+  401,
+  403,
+  429,
+  503,
+  undefined,
+])('問答失敗 %s 僅在權限失效時清空本人的對話、歷史與配額', async (status) => {
+  const { hook, calls } = await setup()
+  await act(async () => {
+    await hook.result.current.loadSessions()
+  })
+  act(() => hook.result.current.send('私人問題'))
+  act(() => calls[0].onDone(DONE))
+  act(() => hook.result.current.send('其他問題'))
+  await act(async () => {
+    calls[1].onToken('尚未完成')
+    calls[1].onError({
+      status,
+      code: status === 429 ? 'rate_limited' : status ? 'unknown' : 'network',
+    })
+  })
+  expect(hook.result.current.isBusy).toBe(false)
+  if (status === 401 || status === 403) {
+    expect(hook.result.current.messages).toEqual([])
+    expect(hook.result.current.sessions).toEqual([])
+    expect(hook.result.current.quota).toBeNull()
+    expect(hook.result.current.sessionId).toBeNull()
+    await act(async () => {
+      hook.result.current.send('重新提問')
+    })
+    expect(calls[2].request.chat_history).toBeUndefined()
+    expect(calls[2].request.session_id).toBe('new')
+  } else {
+    expect(hook.result.current.messages[0].content).toBe('私人問題')
+    expect(hook.result.current.messages.at(-1)).toMatchObject({
+      content: '尚未完成',
+      status: 'error',
+    })
+    expect(hook.result.current.sessions).toHaveLength(1)
+    expect(hook.result.current.quota).not.toBeNull()
+    expect(hook.result.current.sessionId).toBe('s1')
+    if (status === 429) expect(mocked.getMyQuota).toHaveBeenCalledTimes(2)
+  }
+})
+
+it('建立對話被拒絕，不能繼續送出問題', async () => {
+  const { hook, calls } = await setup([])
+  mocked.createChatSession.mockRejectedValueOnce({ response: { status: 403 } })
+  await act(async () => {
+    hook.result.current.send('本人問題')
+  })
+  expect(hook.result.current.messages).toEqual([])
+  expect(hook.result.current.quota).toBeNull()
+  expect(calls).toHaveLength(0)
+})
+
+it.each([
+  '載入對話',
+  '重新整理歷史',
+  '刪除',
+  '額度',
+])('%s收到權限拒絕不保留已載入資料', async (mode) => {
+  const { hook, calls } = await setup()
+  act(() => hook.result.current.send('私人問題'))
+  act(() => calls[0].onDone(DONE))
+  const denied = { response: { status: 403 } }
+  await act(async () => {
+    if (mode === '刪除') {
+      mocked.deleteChatSession.mockRejectedValueOnce(denied)
+      await hook.result.current.clearChat()
+    } else if (mode === '重新整理歷史') {
+      mocked.getChatSessionsPage.mockRejectedValueOnce(denied)
+      await hook.result.current.loadSessions()
+    } else if (mode === '額度') {
+      mocked.getMyQuota.mockRejectedValueOnce(denied)
+      hook.result.current.send('下一題')
+      calls[1].onError({ code: 'rate_limited', status: 429 })
+    } else {
+      mocked.getChatMessages.mockRejectedValueOnce(denied)
+      await hook.result.current.switchSession('s2')
+    }
+  })
+  expect(hook.result.current.messages).toEqual([])
+  expect(hook.result.current.sessionId).toBeNull()
+  expect(hook.result.current.quota).toBeNull()
+  expect(hook.result.current.clearFailed).toBe(false)
+})
+
+it('權限失效後，並行的歷史和配額不能重新填回', async () => {
+  const { hook, calls } = await setup()
+  let quota!: () => void, list!: () => void
+  mocked.getMyQuota.mockReturnValueOnce(
+    new Promise((resolve) => {
+      quota = () => resolve(QUOTA)
+    })
+  )
+  mocked.getChatSessionsPage.mockReturnValueOnce(
+    new Promise((resolve) => {
+      list = () =>
+        resolve({
+          sessions: [{ id: 'old', title: '私人', created_at: 1, updated_at: 1 }],
+          pagination: { page: 1, limit: 20, total: 1, total_pages: 1 },
+        })
+    })
+  )
+  act(() => {
+    hook.result.current.send('第一題')
+    void hook.result.current.loadSessions()
+  })
+  act(() => calls[0].onError({ code: 'rate_limited', status: 429 }))
+  act(() => hook.result.current.send('第二題'))
+  act(() => calls[1].onError({ code: 'unknown', status: 403 }))
+  await act(async () => {
+    quota()
+    list()
+  })
+  expect(hook.result.current.sessions).toEqual([])
+  expect(hook.result.current.isLoadingSessions).toBe(false)
+  expect(hook.result.current.quota).toBeNull()
+})
+
+it('切換帳號後，前一人的拒絕無法清掉新使用者的訊息', async () => {
+  const { hook, calls } = await setup()
+  act(() => hook.result.current.send('前帳號'))
+  mockUser.current = { id: 'u2' }
+  hook.rerender()
+  await waitFor(() => expect(hook.result.current.quota).not.toBeNull())
+  act(() => hook.result.current.send('新帳號'))
+  act(() => calls[0].onError({ status: 403, code: 'unknown' }))
+  expect(hook.result.current.messages[0].content).toBe('新帳號')
+  expect(hook.result.current.isBusy).toBe(true)
+})
+
+it('同一頁的完整對話和浮動小窗收到同帳號的拒絕時同步清除', async () => {
+  const { hook: widget } = await setup()
+  const { hook: page, calls } = await setup([{ id: 's2' }])
+  act(() => page.result.current.send('私人問題'))
+  act(() => calls[0].onError({ status: 403, code: 'unknown' }))
+  expect(widget.result.current.quota).toBeNull()
+  expect(widget.result.current.sessionId).toBeNull()
+  expect(page.result.current.sessionId).toBeNull()
 })

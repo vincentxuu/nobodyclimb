@@ -25,6 +25,7 @@ interface ChatMessageProps {
   message: ChatMessageData
   isLast?: boolean
   onRegenerate?: () => void
+  onDraftAccessDenied?: () => void
   isPending?: boolean
 }
 
@@ -33,6 +34,7 @@ export const ChatMessage = memo(function ChatMessage({
   message,
   isLast = false,
   onRegenerate,
+  onDraftAccessDenied,
   isPending = false,
 }: ChatMessageProps) {
   const t = useTranslations('Chat')
@@ -140,7 +142,9 @@ export const ChatMessage = memo(function ChatMessage({
         {isStopped && <p className="pl-1 text-xs text-muted-foreground">{t('stopped')}</p>}
 
         {/* 目標變更草稿卡（僅助理訊息；票證只在記憶體，不進聊天歷史） */}
-        {!isUser && hasDrafts && <GoalDraftCards drafts={message.drafts ?? []} />}
+        {!isUser && hasDrafts && (
+          <GoalDraftCards drafts={message.drafts ?? []} onAccessDenied={onDraftAccessDenied} />
+        )}
 
         {/* 來源卡片（僅助理訊息） */}
         {!isUser && sources && sources.length > 0 && (

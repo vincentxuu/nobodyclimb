@@ -6,19 +6,41 @@ import { z } from 'zod'
 
 const nonBlankString = z.string().trim().min(1, '不能為空白')
 
+const goalTypeSchema = z.enum(['grade', 'route', 'volume', 'custom'])
+
 const targetDateSchema = z.string().date('必須是有效的 YYYY-MM-DD 日期')
 
-export const goalDraftSchema = z.discriminatedUnion('action', [
-  z
-    .object({
-      action: z.literal('create'),
-      goal_type: z.enum(['grade', 'route', 'volume', 'custom']),
+// GET /goals 只接受目前帳號的正式目標。白名單以外的欄位不進入清單快取。
+export function userGoalListSchema(owner: string) {
+  return z.array(
+    z.object({
+      id: nonBlankString,
+      user_id: z.literal(owner),
+      goal_type: goalTypeSchema,
       title: nonBlankString,
       target: nonBlankString,
-      notes: nonBlankString.optional(),
-      target_date: targetDateSchema.optional(),
+      current_value: z.string().nullable().default(null),
+      status: z.enum(['active', 'achieved']),
+      notes: z.string().nullable().default(null),
+      target_date: z.string().nullable().default(null),
+      achieved_at: z.string().nullable().default(null),
+      created_at: nonBlankString,
+      updated_at: nonBlankString,
     })
-    .strict(),
+  )
+}
+
+// 手動與助理新增目標共用相同的可寫欄位。目標類別與日期會回到正式清單。
+export const createGoalInputSchema = z.object({
+  goal_type: goalTypeSchema,
+  title: nonBlankString,
+  target: nonBlankString,
+  notes: nonBlankString.optional(),
+  target_date: targetDateSchema.optional(),
+})
+
+export const goalDraftSchema = z.discriminatedUnion('action', [
+  createGoalInputSchema.extend({ action: z.literal('create') }).strict(),
   z
     .object({
       action: z.literal('progress'),

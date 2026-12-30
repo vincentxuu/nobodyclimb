@@ -57,7 +57,7 @@ export { useAdjacentGyms, useGymDetail, useGyms, useRelatedGyms, useSearchGyms }
 export { useInfiniteScroll } from './useInfiniteScroll'
 // 響應式設計 hooks
 export { BREAKPOINTS, useIsTablet, useMediaQuery, useScreenSize } from './useMediaQuery'
-export { usePendingGoalDrafts } from './usePendingGoalDrafts'
+export { usePendingGoalDrafts, useUserGoals } from './usePendingGoalDrafts'
 export type { GalleryPhoto } from './usePhotos'
 // 照片相關 hooks
 export {

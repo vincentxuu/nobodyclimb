@@ -715,6 +715,7 @@
     "dateLabel": "Target date (optional)",
     "creating": "Creating...",
     "createGoal": "Create goal",
+    "loadError": "Could not load your climbing goals.",
     "emptyTitle": "No goals yet",
     "emptyHint": "Try telling the AI assistant about your climbing goals, or tap \"Add Goal\" above to set one!",
     "achievedWithCount": "Achieved ({count})",

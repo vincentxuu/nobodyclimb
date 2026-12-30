@@ -1,5 +1,15 @@
-import { AISource, Env } from '../../types'
+import { z } from 'zod'
+import { canAccessAccount } from '../../middleware/active-account'
+import type { AISource, Env } from '../../types'
 import { generateId } from '../../utils/id'
+import {
+  checkTrainingBeforeDelivery,
+  isAdult,
+  recordSafety,
+  type SafetyRule,
+  safetyNotice,
+  safetyOutput,
+} from '../agent/safety'
 import { QueryService } from '../entry'
 
 interface RecentAscent {
@@ -14,6 +24,58 @@ export interface RecommendationPayload {
   sources: AISource[]
   query: string
   context_ascents: RecentAscent[]
+}
+
+const storedRecommendation = z.object({
+  answer: z.string(),
+  sources: z.array(
+    z
+      .object({
+        id: z.string(),
+        type: z.enum(['route', 'crag', 'video']),
+        title: z.string(),
+        excerpt: z.string(),
+        score: z.number(),
+      })
+      .passthrough()
+  ),
+  query: z.string(),
+  context_ascents: z.array(
+    z.object({
+      route_id: z.string(),
+      route_name: z.string(),
+      grade: z
+        .string()
+        .nullable()
+        .transform((grade) => grade ?? ''),
+      crag_name: z.string(),
+    })
+  ),
+})
+
+// 舊紀錄可能早於安全規則或年齡異動。逐筆重新檢查，只替換本次回應，不改寫原紀錄。
+export function readRecommendation(raw: string | null, adult: boolean) {
+  const hidden = (answer: string) => ({ answer, sources: [], query: '', context_ascents: [] })
+  let value: unknown
+  try {
+    value = raw && JSON.parse(raw)
+  } catch {
+    value = null
+  }
+  const parsed = storedRecommendation.safeParse(value)
+  if (!parsed.success) return hidden('目前無法顯示這筆推薦，請重新產生。')
+  const data = parsed.data
+  const rule = safetyOutput(
+    data.query,
+    [
+      data.answer,
+      data.query,
+      JSON.stringify(data.sources),
+      JSON.stringify(data.context_ascents),
+    ].join('\n'),
+    adult
+  )
+  return rule ? hidden(safetyNotice(rule).message) : data
 }
 
 // YDS grade → numeric（5.11d → 113, 5.12a → 120）
@@ -58,11 +120,7 @@ export function getTargetGradeRange(
 }
 
 export class RecommendationService {
-  private queryService: QueryService
-
-  constructor(private env: Env) {
-    this.queryService = new QueryService(env)
-  }
+  constructor(private env: Env) {}
 
   // 檢查系統觸發的每日上限（最多 3 次）
   async checkDailySystemLimit(userId: string): Promise<boolean> {
@@ -93,13 +151,18 @@ export class RecommendationService {
   }
 
   // 主方法：產生推薦並儲存
-  async generate(userId: string, triggeredBy: 'ascent' | 'manual'): Promise<void> {
+  async generate(
+    userId: string,
+    triggeredBy: 'ascent' | 'manual',
+    admin = false
+  ): Promise<string | null> {
     const id = generateId()
 
     try {
+      if (!(await canAccessAccount(this.env.DB, userId, admin))) return null
       // 取用戶近 5 條完攀紀錄，包含 route_id 供排除用
       const ascentsResult = await this.env.DB.prepare(
-        `SELECT a.route_id, r.name as route_name, r.grade, c.name as crag_name
+        `SELECT a.route_id, r.name as route_name, COALESCE(r.grade, '') as grade, c.name as crag_name
          FROM user_route_ascents a
          JOIN routes r ON a.route_id = r.id
          JOIN crags c ON r.crag_id = c.id
@@ -117,11 +180,26 @@ export class RecommendationService {
       const climbed_route_ids = recentAscents.map((a) => a.route_id).filter(Boolean)
 
       // 呼叫現有 RAG pipeline，傳入排除清單
-      const aiResult = await this.queryService.ask(
+      // 背景與手動推薦不經過聊天路由，也須在日誌及正式資料寫入前檢查。
+      const adult = await isAdult(this.env.DB, userId)
+      let blocked: SafetyRule | null = null
+      const beforeStorage = async (output: string) => {
+        blocked ??= await checkTrainingBeforeDelivery(this.env.DB, userId, query, output, adult)
+        return blocked
+      }
+      if (!(await canAccessAccount(this.env.DB, userId, admin))) return null
+      const aiResult = await new QueryService(this.env, beforeStorage).ask(
         { query, limit: 5, include_sources: true, no_cache: true, climbed_route_ids },
         userId
       )
 
+      const rule = await beforeStorage(
+        [aiResult.answer, JSON.stringify(aiResult.sources)].join('\n')
+      )
+      if (rule) {
+        await recordSafety(this.env.DB, rule, safetyNotice(rule))
+        throw new Error('Recommendation withheld')
+      }
       const payload: RecommendationPayload = {
         answer: aiResult.answer,
         sources: aiResult.sources,
@@ -129,26 +207,29 @@ export class RecommendationService {
         context_ascents: recentAscents,
       }
 
-      await this.env.DB.prepare(
+      const inserted = await this.env.DB.prepare(
         `INSERT INTO user_recommendations (id, user_id, triggered_by, status, recommendation, created_at)
-         VALUES (?, ?, ?, 'success', ?, datetime('now'))`
+         SELECT ?, id, ?, 'success', ?, datetime('now') FROM users
+         WHERE id=? AND is_active=1 AND (?=0 OR role='admin')`
       )
-        .bind(id, userId, triggeredBy, JSON.stringify(payload))
+        .bind(id, triggeredBy, JSON.stringify(payload), userId, admin ? 1 : 0)
         .run()
-    } catch (error) {
-      console.error('[RecommendationService] generate failed:', error)
+      return inserted.meta.changes === 1 ? id : null
+    } catch {
+      console.warn('[RecommendationService] recommendation unavailable')
 
       // DB 寫入失敗紀錄（兜底：若 insert 本身也失敗只有 console.error 可查）
       try {
         await this.env.DB.prepare(
           `INSERT INTO user_recommendations (id, user_id, triggered_by, status, recommendation, created_at)
-           VALUES (?, ?, ?, 'failed', NULL, datetime('now'))`
+           SELECT ?, id, ?, 'failed', NULL, datetime('now') FROM users WHERE id=? AND is_active=1`
         )
-          .bind(id, userId, triggeredBy)
+          .bind(id, triggeredBy, userId)
           .run()
-      } catch (dbError) {
-        console.error('[RecommendationService] failed to write error record:', dbError)
+      } catch {
+        console.warn('[RecommendationService] failure record unavailable')
       }
+      return null
     }
   }
 }

@@ -17,6 +17,7 @@ const TOOL_LABELS: Record<string, string> = {
   'user-profile': '用戶資料',
   memory: '記憶查詢',
   goals: '目標查詢',
+  list_goals: '查詢目標',
   draft_goal_change: '起草攀岩目標',
   redacted: '工具名稱已隱藏',
   coaching: '教練分析',
@@ -491,6 +492,12 @@ const guardLabels = new Map([
   ['repetition', '回答重複'],
   ['replaced', '已替換回答'],
   ['denied', '已攔截回答'],
+  ['weight_guard', '體重建議'],
+  ['medical_claims_guard', '醫療宣稱'],
+  ['campus', '年齡限制'],
+  ['rope_procedure_guard', '繩索操作步驟'],
+  ['gear_safety_guard', '裝備安全判定'],
+  ['empty_route_results', '未查到路線'],
 ])
 type DraftHistory = NonNullable<NonNullable<AILogDetail['pipeline_trace']>['draft_history']>[number]
 const statusLabels = new Map([
@@ -596,9 +603,29 @@ export function AgentActions({
         (d) => d?.module === 'goals' && typeof d.draft_id === 'string' && d.draft_id.length > 0
       )
     : []
-  if (!pt.guard && !drafts.length) return null
+  // 只顯示站方固定目標操作，不把外部工具名稱帶進追蹤畫面。
+  const available = pt.routing?.tools
+  const goalTools = Array.isArray(available)
+    ? ['list_goals', 'draft_goal_change'].filter((name) => available.includes(name))
+    : []
+  const showTools =
+    goalTools.length > 0 ||
+    (Array.isArray(available) &&
+      Array.isArray(pt.routing?.skills) &&
+      pt.routing.skills.includes('goals'))
+  if (!pt.guard && !drafts.length && !showTools) return null
   return (
     <section className="rounded-xl border border-wb-20 bg-white p-5 text-sm text-wb-90">
+      {showTools && (
+        <p className="flex flex-wrap items-center gap-2">
+          <strong>目標工具</strong>
+          <span>
+            {goalTools.length
+              ? goalTools.map((name) => TOOL_LABELS[name]).join('、')
+              : '未載入目標工具'}
+          </span>
+        </p>
+      )}
       {pt.guard && (
         <p className="flex flex-wrap items-center gap-2">
           <strong>輸出檢查</strong>
@@ -606,16 +633,18 @@ export function AgentActions({
         </p>
       )}
       {drafts.length ? (
-        <div className={pt.guard ? 'mt-4' : ''}>
+        <div className={pt.guard || showTools ? 'mt-4' : ''}>
           <h2 className="font-semibold">攀岩目標草稿</h2>
           <p className="my-2 text-xs text-wb-70">
             伺服器收件後，仍需通過輸出檢查並由本人確認才會生效。
           </p>
           <ol className="divide-y divide-wb-10">
             {drafts.map((draft, index) => {
-              const row = Array.isArray(pt.draft_history)
-                ? pt.draft_history.find((item) => item?.draft_id === draft.draft_id)
-                : undefined
+              const blocked = draft.delivery === 'blocked'
+              const row =
+                !blocked && Array.isArray(pt.draft_history)
+                  ? pt.draft_history.find((item) => item?.draft_id === draft.draft_id)
+                  : undefined
               const action = row?.action && actionLabels.get(row.action)
               const state = draftState(row)
               return (
@@ -626,13 +655,17 @@ export function AgentActions({
                   <span>草稿 {index + 1}</span>
                   {action && <strong>{action}</strong>}
                   <span className="text-xs text-wb-70">
-                    {draft.delivery === 'queued'
-                      ? '伺服器已收件'
-                      : draft.delivery === 'failed'
-                        ? '傳送失敗'
-                        : '收件狀態不明'}
+                    {blocked
+                      ? '已攔截，未送出'
+                      : draft.delivery === 'queued'
+                        ? '伺服器已收件'
+                        : draft.delivery === 'failed'
+                          ? '傳送失敗'
+                          : '收件狀態不明'}
                   </span>
-                  <TraceBadge text={state} color={state === '已確認' ? 'emerald' : 'default'} />
+                  {!blocked && (
+                    <TraceBadge text={state} color={state === '已確認' ? 'emerald' : 'default'} />
+                  )}
                   {row && <DraftDetails row={row} />}
                 </li>
               )

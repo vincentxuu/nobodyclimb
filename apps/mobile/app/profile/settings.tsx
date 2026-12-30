@@ -398,7 +398,7 @@ export default function SettingsScreen() {
                 </Text>
                 <SettingItem
                   icon={<Flag size={20} color={SEMANTIC_COLORS.textMain} />}
-                  label="待確認的目標草稿"
+                  label="我的目標與草稿"
                   onPress={() => router.push('/profile/goal-drafts' as never)}
                 />
               </View>

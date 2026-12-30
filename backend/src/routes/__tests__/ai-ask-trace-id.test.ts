@@ -58,8 +58,11 @@ vi.mock('../../services/entry', () => ({
 import { aiRoutes } from '../ai'
 
 const db = {
-  prepare: () => ({
-    bind: () => ({ run: async () => ({ meta: { changes: 1 } }), first: async () => null }),
+  prepare: (sql: string) => ({
+    bind: () => ({
+      run: async () => ({ meta: { changes: 1 } }),
+      first: async () => (sql.includes('FROM users') ? { 1: 1 } : null),
+    }),
   }),
 }
 const executionCtx = { waitUntil: () => {}, passThroughOnException() {} }

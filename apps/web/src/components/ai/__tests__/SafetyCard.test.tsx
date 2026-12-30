@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ChatClient } from '@/app/[locale]/chat/ChatClient'
 import { ChatMessage } from '../ChatMessage'
@@ -87,7 +88,12 @@ it('純文字顯示，Markdown 不產生連結', () => {
 })
 
 it.each(['widget', 'chat'])('%s 實際聊天入口顯示一次安全卡', async (entry) => {
-  render(entry === 'widget' ? <ChatWidget /> : <ChatClient />)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  render(
+    <QueryClientProvider client={client}>
+      {entry === 'widget' ? <ChatWidget /> : <ChatClient />}
+    </QueryClientProvider>
+  )
   if (entry === 'widget') fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
   const input = screen.getByRole('textbox')
   fireEvent.change(input, { target: { value: 'PRIVATE' } })

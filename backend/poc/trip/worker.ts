@@ -56,6 +56,7 @@ export class Trip extends DurableObject<Env> {
   }
 
   private active = false
+  private readonly manual = new Map<string, Promise<void>>()
   private rows() {
     return this.sql.exec<Cell>('SELECT * FROM cells ORDER BY source').toArray()
   }
@@ -94,8 +95,14 @@ export class Trip extends DurableObject<Env> {
       )
       .toArray()
     if (allowed.length) {
-      this.sql.exec("UPDATE cells SET state='loading' WHERE source=?", source)
+      const [cell] = this.sql
+        .exec<Cell>("UPDATE cells SET state='loading' WHERE source=? RETURNING *", source)
+        .toArray()
       this.active = true
+      // 既有 alarm 可能還在等其他來源。立即重試這一格，讓下一次 alarm 共用同一個工作。
+      const task = this.load(cell).finally(() => this.manual.delete(source))
+      this.manual.set(source, task)
+      this.ctx.waitUntil(task)
       await this.ctx.storage.setAlarm(Date.now() + 10)
     }
     return this.read()
@@ -162,7 +169,7 @@ export class Trip extends DurableObject<Env> {
   async alarm() {
     this.active = true
     const pending = this.rows().filter((cell) => cell.state === 'loading')
-    await Promise.all(pending.map((cell) => this.load(cell)))
+    await Promise.all(pending.map((cell) => this.manual.get(cell.source) ?? this.load(cell)))
     if (this.rows().some((cell) => cell.state === 'loading'))
       await this.ctx.storage.setAlarm(Date.now() + 10)
   }
@@ -182,15 +189,19 @@ export default {
       return Response.json({ success: false, error: 'Invalid fixture' }, { status: 400 })
     const deadline = Date.now() + 22000
     const trip = env.TRIPS.getByName(match[1] + ':' + match[2])
-    let data = match[3]
-      ? await trip.retry(match[3])
+    const retrySource = match[3]
+    let data = retrySource
+      ? await trip.retry(retrySource)
       : req.method === 'POST'
         ? await trip.start()
         : await trip.read()
     while (
       req.method === 'POST' &&
       req.headers.get('Prefer') !== 'respond-async' &&
-      data.some((cell) => cell.state === 'loading') &&
+      // 重新起草等待所有格，單格重試只等待該來源。
+      data.some(
+        (cell) => cell.state === 'loading' && (!retrySource || cell.source === retrySource)
+      ) &&
       Date.now() < deadline
     ) {
       await new Promise((resolve) => setTimeout(resolve, Math.min(750, deadline - Date.now())))

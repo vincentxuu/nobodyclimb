@@ -5,8 +5,14 @@ import { aiRequestIssuedAt, generateAIRequestId } from '@nobodyclimb/utils'
 import { SignJWT } from 'jose'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { draftGoalChangeTool } from '../../services/agent/tools/goals'
+import { goalDraftHistory } from '../../services/agent/trace'
 import type { ToolContext } from '../../services/agent/types'
-import { createGoalDraft, enableGoalDraftRecovery } from '../../services/domain/goal-drafts'
+import {
+  cleanupExpiredGoalDrafts,
+  createGoalDraft,
+  enableGoalDraftRecovery,
+} from '../../services/domain/goal-drafts'
+import { GoalService } from '../../services/domain/goals'
 import type { Env } from '../../types'
 import { goalDraftRoutes } from '../goal-drafts'
 import { goalsRoutes } from '../goals'
@@ -80,6 +86,31 @@ function denied(response: { status: number }) {
 }
 
 describe('攀岩目標草稿 API（SQLite）', () => {
+  it('沒有新增草稿時也分批清除逾期資料，留下未到期的草稿及可復原的快照', async () => {
+    const current = await createGoalDraft(db, 'alice', create)
+    const confirmed = await createGoalDraft(db, 'bob', create)
+    const result = await confirm(confirmed, create, 'bob')
+    expect(result.status).toBe(200)
+    sqlite
+      .prepare("UPDATE goal_drafts SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?")
+      .run(confirmed.id)
+    sqlite.exec(`WITH RECURSIVE series(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM series WHERE i<501)
+      INSERT INTO goal_drafts(id,user_id,action,payload,approval_token_hash,expires_at,created_at,status)
+      SELECT 'old-'||i,'alice','create','{}','hash','2000-01-01T00:00:00.000Z','1999-12-31T00:00:00.000Z',
+        CASE WHEN i%2=0 THEN 'discarded' ELSE 'pending' END FROM series`)
+    const stale = () =>
+      sqlite.prepare("SELECT COUNT(*) AS n FROM goal_drafts WHERE id LIKE 'old-%'").get()
+    await cleanupExpiredGoalDrafts(db)
+    expect(stale()).toEqual({ n: 1 })
+    await cleanupExpiredGoalDrafts(db)
+    expect(stale()).toEqual({ n: 0 })
+    expect((await confirm(current)).status).toBe(200)
+    expect(
+      (await request(confirmed.id, 'undo', { undo_token: result.data.undo_token }, 'bob')).status
+    ).toBe(200)
+    expect(goals()).toMatchObject([{ user_id: 'alice' }])
+  })
+
   function batch(prefix: string, userId = 'alice') {
     const cards: GoalDraftCard[] = []
     const ctx = {
@@ -894,9 +925,11 @@ describe('目標草稿撤權', () => {
     const { data } = await confirm(confirmed)
     const before = goals()
     sqlite.exec("UPDATE users SET is_active=0 WHERE id='alice'")
-    denied(await confirm(pending))
-    denied(await request(pending.id, 'discard', { approval_token: pending.approval_token }))
-    denied(await request(confirmed.id, 'undo', { undo_token: data.undo_token }))
+    expect((await confirm(pending)).status).toBe(403)
+    expect(
+      (await request(pending.id, 'discard', { approval_token: pending.approval_token })).status
+    ).toBe(403)
+    expect((await request(confirmed.id, 'undo', { undo_token: data.undo_token })).status).toBe(403)
     await expect(createGoalDraft(db, 'alice', create, 'pending')).rejects.toMatchObject({
       status: 409,
     })
@@ -985,6 +1018,12 @@ describe('目標頁找回已交付草稿', () => {
         'utf8'
       )
     )
+    sqlite.exec(
+      readFileSync(
+        new URL('../../../migrations/0102_goal_draft_query_log.sql', import.meta.url),
+        'utf8'
+      )
+    )
   })
   async function list(user = 'alice', expected = user) {
     const jwt = await new SignJWT({ sub: user })
@@ -1006,6 +1045,321 @@ describe('目標頁找回已交付草稿', () => {
     expect(data).toHaveLength(1)
     return { card, body: { expected_user_id: 'alice', recovery_id: data[0].recovery_id } }
   }
+  describe('原查詢的目標草稿歸因', () => {
+    beforeEach(() => {
+      sqlite.exec(
+        'CREATE TABLE ai_query_logs(id TEXT PRIMARY KEY,user_id TEXT,pipeline_trace TEXT)'
+      )
+    })
+    function addLog(id: string, ids: string[], owner = 'alice', delivery = 'queued') {
+      const drafts = ids.map((draft_id) => ({ module: 'goals', draft_id, delivery }))
+      sqlite
+        .prepare('INSERT INTO ai_query_logs VALUES(?,?,?)')
+        .run(id, owner, JSON.stringify({ strategy: 'agent', drafts, turn_count: 2 }))
+    }
+    function trace(id = 'original') {
+      const row = sqlite.prepare('SELECT pipeline_trace FROM ai_query_logs WHERE id=?').get(id)
+      return JSON.parse(String(row?.pipeline_trace))
+    }
+    it('多卡續編、確認和捨棄各自保留，與未到期的卡片按交付順序合併', async () => {
+      seed()
+      const progress = { action: 'progress', goal_id: 'a', current_value: 'PRIVATE-1' } as const
+      const first = await createGoalDraft(db, 'alice', progress)
+      const second = await createGoalDraft(db, 'alice', { ...create, title: 'PRIVATE-title' })
+      const pending = await createGoalDraft(db, 'alice', create)
+      const cards = [first, second, pending]
+      addLog(
+        'original',
+        cards.map((card) => card.id)
+      )
+      for (const card of cards) await enableGoalDraftRecovery(db, 'alice', card, 'original')
+      const recovery = (await list()).data.find((entry: { id: string }) => entry.id === first.id)
+      const resumed = await request(first.id, 'resume', {
+        expected_user_id: 'alice',
+        recovery_id: recovery.recovery_id,
+      })
+      const [confirmed, discarded] = await Promise.all([
+        confirm(resumed.data, { ...progress, current_value: 'PRIVATE-2' }),
+        request(second.id, 'discard', { approval_token: second.approval_token }),
+      ])
+      expect([confirmed.status, discarded.status]).toEqual([200, 200])
+      const saved = trace()
+      expect(saved.turn_count).toBe(2)
+      expect(Object.keys(saved.draft_history).sort()).toEqual([first.id, second.id].sort())
+      for (const value of [
+        'PRIVATE',
+        first.approval_token,
+        resumed.data.approval_token,
+        confirmed.data.undo_token,
+        recovery.recovery_id,
+        'snapshot',
+        'payload',
+        'goal_id',
+      ])
+        expect(JSON.stringify(saved)).not.toContain(value)
+      const history = () =>
+        goalDraftHistory(db, 'alice', saved.drafts, 'original', saved.draft_history)
+      const before = await history()
+      expect(before).toMatchObject([
+        {
+          draft_id: first.id,
+          status: 'confirmed',
+          edit_summary: { changed_fields: ['current_value'], editable_count: 1 },
+        },
+        { draft_id: second.id, status: 'discarded', edit_summary: null },
+        { draft_id: pending.id, status: 'pending', edit_summary: null },
+      ])
+      sqlite.exec(
+        "UPDATE goal_drafts SET expires_at='2000',undo_expires_at='2000' WHERE status!='pending'"
+      )
+      await cleanupExpiredGoalDrafts(db)
+      expect(sqlite.prepare('SELECT id FROM goal_drafts').all()).toEqual([{ id: pending.id }])
+      expect(await history()).toEqual(before)
+    })
+    it('模型重送換票時解除舊綁定，過時交付無法搶走新提案的歸因', async () => {
+      const card = await createGoalDraft(db, 'alice', create, 'resend')
+      for (const id of ['old', 'original']) addLog(id, [card.id])
+      await enableGoalDraftRecovery(db, 'alice', card, 'old')
+      const fresh = await createGoalDraft(db, 'alice', { ...create, target: '5.13a' }, 'resend')
+      await enableGoalDraftRecovery(db, 'alice', card, 'old')
+      expect(sqlite.prepare('SELECT recovery_id,query_log_id FROM goal_drafts').get()).toEqual({
+        recovery_id: null,
+        query_log_id: null,
+      })
+      await enableGoalDraftRecovery(db, 'alice', fresh, 'original')
+      expect((await confirm(fresh)).status).toBe(200)
+      expect(trace('old').draft_history).toBeUndefined()
+      expect(await goalDraftHistory(db, 'alice', trace('old').drafts, 'old')).toEqual([])
+      expect(trace().draft_history[card.id]).toMatchObject({
+        status: 'confirmed',
+        edit_summary: { changed_fields: [], editable_count: 5 },
+      })
+    })
+    it.each([
+      'owner',
+      'id',
+      'delivery',
+      'missing',
+      'write',
+    ])('歸因不符或失敗（%s）不改寫日誌，也不影響操作', async (failure) => {
+      const card = await createGoalDraft(db, 'alice', create)
+      addLog(
+        'original',
+        [failure === 'id' ? 'f'.repeat(32) : card.id],
+        failure === 'owner' ? 'bob' : 'alice',
+        failure === 'delivery' ? 'blocked' : 'queued'
+      )
+      await enableGoalDraftRecovery(
+        db,
+        'alice',
+        card,
+        failure === 'missing' ? 'missing' : 'original'
+      )
+      if (failure === 'write')
+        sqlite.exec(`CREATE TRIGGER deny_log BEFORE UPDATE ON ai_query_logs
+        BEGIN SELECT RAISE(ABORT,'PRIVATE-error'); END;`)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const result = await confirm(card)
+        expect(result.status).toBe(200)
+        expect(
+          (await request(card.id, 'undo', { undo_token: result.data.undo_token })).status
+        ).toBe(200)
+        expect(goals()).toEqual([])
+        expect(trace().draft_history).toBeUndefined()
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('PRIVATE')
+        if (failure === 'write') expect(warn).toHaveBeenCalledTimes(2)
+      } finally {
+        warn.mockRestore()
+      }
+    })
+  })
+  async function manualGoalRequest() {
+    const token = await new SignJWT({ sub: 'alice' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuer(issuer)
+      .sign(new TextEncoder().encode(secret))
+    return (path: string, method = 'GET', payload: unknown = create) =>
+      goalsRoutes.request(
+        path,
+        {
+          method,
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: method === 'POST' ? JSON.stringify(payload) : undefined,
+        },
+        { DB: db, JWT_SECRET: secret, JWT_ISSUER: issuer } as Env
+      )
+  }
+  describe('草稿與正式目標都要以目前年齡重驗', () => {
+    const campus = { ...create, title: 'Campus Board 每週訓練' }
+    function age(band: 'adult' | 'under_18' | 'unknown') {
+      sqlite
+        .prepare(`INSERT INTO climber_privacy_settings(id,user_id,age_band) VALUES('p','alice',?)
+        ON CONFLICT(user_id) DO UPDATE SET age_band=excluded.age_band,revision=revision+1`)
+        .run(band)
+    }
+    beforeEach(() => {
+      const schema = readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8')
+      const table = schema.match(
+        /CREATE TABLE IF NOT EXISTS climber_privacy_settings \([^;]+;/
+      )?.[0]
+      if (!table) throw new Error('找不到 climber_privacy_settings 定義')
+      sqlite.exec(table)
+    })
+    it('停權後舊 JWT 不能讀取、建立、達成或刪除本人正式目標', async () => {
+      const call = await manualGoalRequest()
+      seed()
+      const before = goals()
+      sqlite.exec("UPDATE users SET is_active=0 WHERE id='alice'")
+      for (const [url, method] of [
+        ['/', 'GET'],
+        ['/progress', 'GET'],
+        ['/', 'POST'],
+        ['/a/achieve', 'POST'],
+        ['/a', 'DELETE'],
+      ]) {
+        expect((await call(url, method)).status).toBe(403)
+      }
+      expect(goals()).toEqual(before)
+      const service = new GoalService(db)
+      expect(await service.getActiveGoals('alice', true)).toEqual([])
+      expect(await service.achieveGoal('alice', 'a')).toBe(false)
+      expect(await service.updateProgress('alice', 'a', '4')).toBeNull()
+      expect(goals()).toEqual(before)
+    })
+    it('手動新增的限制與草稿一致，變更年齡後不顯示進度、不得更新或標為達成，但可刪除', async () => {
+      const call = await manualGoalRequest()
+      const input = { ...campus, goal_type: 'custom' }
+      expect((await call('/', 'POST', input)).status).toBe(409)
+      expect(goals()).toEqual([])
+      age('adult')
+      const res = await call('/', 'POST', input)
+      expect(res.status).toBe(201)
+      const { data } = await res.json()
+      expect((await (await call('/progress')).json()).data.activeGoals).toHaveLength(1)
+      age('unknown')
+      expect((await (await call('/progress')).json()).data).toEqual({
+        activeGoals: [],
+        recentlyAchieved: [],
+        suggestions: [],
+      })
+      const before = goals()
+      expect((await call('/' + data.id + '/achieve', 'POST')).status).toBe(404)
+      expect(await new GoalService(db).updateProgress('alice', data.id, '4')).toBeNull()
+      expect(goals()).toEqual(before)
+      expect((await call('/' + data.id, 'DELETE')).status).toBe(200)
+      expect(goals()).toEqual([])
+    })
+    it('手動建立目標時拒絕錯誤型別、空白與無效日期，不污染整份正式清單', async () => {
+      const call = await manualGoalRequest()
+      for (const input of [
+        null,
+        { ...create, target: {} },
+        { ...create, title: '  ' },
+        { ...create, target_date: '2030-02-30' },
+      ]) {
+        expect((await call('/', 'POST', input)).status).toBe(400)
+      }
+      expect(goals()).toEqual([])
+    })
+    it.each([
+      'progress',
+      'achieve',
+    ] as const)('不能用復原 %s 寫回不再適用的訓練', async (action) => {
+      age('adult')
+      const { data } = await confirm(await createGoalDraft(db, 'alice', campus))
+      const goal_id = data.goal_id
+      const edit = await createGoalDraft(
+        db,
+        'alice',
+        action === 'progress' ? { action, goal_id, current_value: '3' } : { action, goal_id }
+      )
+      const updated = await confirm(edit)
+      expect(updated.status).toBe(200)
+      const after = goals()
+      age('under_18')
+      const call = await manualGoalRequest()
+      expect((await (await call('/progress')).json()).data).toEqual({
+        activeGoals: [],
+        recentlyAchieved: [],
+        suggestions: [],
+      })
+      denied(await request(edit.id, 'undo', { undo_token: updated.data.undo_token }))
+      expect(goals()).toEqual(after)
+    })
+    it('一般目標也不可把目前進度手動編成受限制訓練', async () => {
+      seed()
+      const service = new GoalService(db)
+      const before = goals()
+      expect(await service.updateProgress('alice', 'a', 'Campus Board 每週兩次')).toBeNull()
+      expect(goals()).toEqual(before)
+      expect(await service.updateProgress('alice', 'a', '4')).toMatchObject({
+        id: 'a',
+        current_value: '4',
+      })
+    })
+    it.each([
+      'under_18',
+      'unknown',
+    ] as const)('成年後改為 %s，不得顯示、續編或確認原提案', async (band) => {
+      age('adult')
+      const { card, body } = await issue(campus)
+      age(band)
+      expect((await list()).data).toEqual([])
+      denied(await request(card.id, 'resume', body))
+      denied(await confirm(card))
+      denied(await confirm(card, create))
+      expect(goals()).toEqual([])
+      expect(
+        (await request(card.id, 'discard', { approval_token: card.approval_token })).success
+      ).toBe(true)
+    })
+    it('沒有成年資料時，不能起草受限提案或將合法提案改成受限訓練', async () => {
+      await expect(createGoalDraft(db, 'alice', campus)).rejects.toMatchObject({ status: 409 })
+      const { card } = await issue()
+      denied(await confirm(card, { ...create, notes: 'campus-board' }))
+      expect(goals()).toEqual([])
+      expect((await confirm(card)).success).toBe(true)
+    })
+    it('完成驗證到批次真正寫入之間年齡改變也不可套用', async () => {
+      age('adult')
+      const { card } = await issue(campus)
+      const batch = db.batch.bind(db)
+      vi.spyOn(db, 'batch').mockImplementationOnce((statements) => {
+        age('under_18')
+        return batch(statements)
+      })
+      denied(await confirm(card))
+      expect(goals()).toEqual([])
+      expect(sqlite.prepare('SELECT status FROM goal_drafts').get()?.status).toBe('pending')
+    })
+    it.each([
+      'achieve',
+      'progress',
+    ] as const)('舊正式訓練與 %s 草稿不再顯示或套用，保留本人一般目標', async (action) => {
+      age('adult')
+      const original = await createGoalDraft(db, 'alice', campus)
+      const created = await confirm(original)
+      const goal_id = created.data.goal_id
+      const { card, body } = await issue(
+        action === 'achieve' ? { action, goal_id } : { action, goal_id, current_value: '3' }
+      )
+      const other = await confirm(await createGoalDraft(db, 'alice', create))
+      age('under_18')
+      expect((await list()).data).toEqual([])
+      denied(await request(card.id, 'resume', body))
+      denied(await confirm(card))
+      const service = new GoalService(db)
+      expect((await service.getActiveGoals('alice', true)).map((g) => g.id)).toEqual([
+        other.data.goal_id,
+      ])
+      expect(goals()).toHaveLength(2)
+      expect(
+        (await request(original.id, 'undo', { undo_token: created.data.undo_token })).success
+      ).toBe(true)
+      expect(goals()).toHaveLength(1)
+    })
+  })
   it.each([
     'enable',
     'list',
@@ -1037,20 +1391,7 @@ describe('目標頁找回已交付草稿', () => {
     expect((await request(card.id, 'resume', body)).status).toBe(409)
   })
   it('目標頁僅讀取本人正式目標，跨帳號請求不能建立或修改', async () => {
-    const token = await new SignJWT({ sub: 'alice' })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setIssuer(issuer)
-      .sign(new TextEncoder().encode(secret))
-    const call = (path: string, method = 'GET') =>
-      goalsRoutes.request(
-        path,
-        {
-          method,
-          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-          body: method === 'POST' ? JSON.stringify(create) : undefined,
-        },
-        { DB: db, JWT_SECRET: secret, JWT_ISSUER: issuer } as Env
-      )
+    const call = await manualGoalRequest()
     seed()
     await issue()
     for (const [path, method] of [
@@ -1114,8 +1455,10 @@ describe('目標頁找回已交付草稿', () => {
       (await request(card.id, 'resume', { ...body, expected_user_id: 'bob' }, 'bob')).status
     ).toBe(404)
     sqlite.exec("UPDATE users SET is_active=0 WHERE id='alice'")
-    expect((await list()).data).toEqual([])
-    expect((await request(card.id, 'resume', body)).status).toBe(404)
+    const stopped = await list()
+    expect(stopped.status).toBe(403)
+    expect(stopped.data).toBeUndefined()
+    expect((await request(card.id, 'resume', body)).status).toBe(403)
     sqlite.exec(
       "UPDATE users SET is_active=1 WHERE id='alice'; UPDATE goal_drafts SET expires_at='2001-01-01T00:00:00.000Z'"
     )
@@ -1212,7 +1555,7 @@ describe('放棄與復原結果查詢', () => {
     expect((await outcome(card.id, 'alice', 'bob')).status).toBe(403)
     expect((await outcome(card.id, '')).status).toBe(401)
     sqlite.exec("UPDATE users SET is_active=0 WHERE id='alice'")
-    denied(await outcome(card.id))
+    expect((await outcome(card.id)).status).toBe(403)
     sqlite.exec(
       "UPDATE users SET is_active=1 WHERE id='alice';UPDATE goal_drafts SET expires_at='2001-01-01T00:00:00.000Z',undo_expires_at='2001-01-01T00:00:00.000Z'"
     )

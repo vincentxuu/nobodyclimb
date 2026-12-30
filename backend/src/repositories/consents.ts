@@ -101,6 +101,8 @@ export function revokeShare(db: D1Database, owner: string, id: string) {
 
 // 僅由持有資源的模組於驗證所有權與接收人資格後呼叫，沒有通用的建立分享 API。
 export interface ShareRequest {
+  // 同一次明確確認的重送沿用此值，重新分享須以新值發起。
+  operationId: string
   owner: string
   recipient: string
   scope: 'pt' | 'location' | 'reflection'
@@ -110,27 +112,53 @@ export interface ShareRequest {
   healthRevision?: number
   expiresAt: string
 }
-export function insertShare(db: D1Database, request: ShareRequest) {
-  const { owner, recipient, scope, resourceType, resourceId, revision, healthRevision, expiresAt } =
-    request
-  return db
-    .prepare(`WITH candidate AS (SELECT ? AS id,? AS user_id,? AS recipient_id,? AS scope,? AS revision,
- ? AS health_revision,? AS resource_type,? AS resource_id,? AS expires_at,NULL AS revoked_at)
- INSERT INTO consent_shares(id,user_id,recipient_id,scope,revision,health_revision,resource_type,resource_id,expires_at)
- SELECT id,user_id,recipient_id,scope,revision,health_revision,resource_type,resource_id,expires_at FROM candidate s
- WHERE ${active} AND s.revision=${activeRevision('s.scope')} RETURNING id`)
-    .bind(
-      generateId(),
-      owner,
-      recipient,
-      scope,
-      revision,
-      healthRevision ?? null,
-      resourceType,
-      resourceId,
-      expiresAt
-    )
-    .first<{ id: string }>()
+const canGrant = `${active} AND s.revision=${activeRevision('s.scope')}`
+
+export async function insertShare(db: D1Database, request: ShareRequest) {
+  const {
+    operationId,
+    owner,
+    recipient,
+    scope,
+    resourceType,
+    resourceId,
+    revision,
+    healthRevision,
+    expiresAt,
+  } = request
+  const id = generateId()
+  const details = [
+    recipient,
+    scope,
+    revision,
+    healthRevision ?? null,
+    resourceType,
+    resourceId,
+    expiresAt,
+  ]
+  // 同一交易中只為成功的新分享保留操作。重送不寫入，仍重驗整筆內容及最新同意。
+  const [, , result] = await db.batch<{ id: string }>([
+    db
+      .prepare(`WITH candidate AS (SELECT ? AS id,? AS user_id,? AS recipient_id,? AS scope,? AS revision,
+      ? AS health_revision,? AS resource_type,? AS resource_id,? AS expires_at,NULL AS revoked_at)
+      INSERT INTO consent_shares(id,user_id,recipient_id,scope,revision,health_revision,resource_type,resource_id,expires_at)
+      SELECT id,user_id,recipient_id,scope,revision,health_revision,resource_type,resource_id,expires_at FROM candidate s
+      WHERE NOT EXISTS (SELECT 1 FROM consent_share_operations WHERE user_id=s.user_id AND operation_id=?)
+        AND ${canGrant}`)
+      .bind(id, owner, ...details, operationId),
+    db
+      .prepare(`INSERT INTO consent_share_operations(share_id,user_id,operation_id)
+      SELECT ?,?,? WHERE changes()=1`)
+      .bind(id, owner, operationId),
+    db
+      .prepare(`SELECT s.id FROM consent_share_operations o
+      JOIN consent_shares s ON s.id=o.share_id AND s.user_id=o.user_id
+      WHERE o.user_id=? AND o.operation_id=?
+        AND s.recipient_id=? AND s.scope=? AND s.revision=? AND s.health_revision IS ?
+        AND s.resource_type=? AND s.resource_id=? AND s.expires_at=? AND ${canGrant}`)
+      .bind(owner, operationId, ...details),
+  ])
+  return result.results[0] ?? null
 }
 
 export function resolveShare(db: D1Database, id: string, recipient: string) {

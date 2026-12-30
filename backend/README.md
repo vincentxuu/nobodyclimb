@@ -146,7 +146,7 @@ wrangler r2 bucket create nobodyclimb-storage
 
 #### 攀登紀錄的私有照片
 
-在套用 `0096_ascent_photos.sql` 或部署 Worker 前，確認 `wrangler.toml` 的 `ASCENT_PHOTOS` 指向對應環境的獨立私有桶。部署工作流會先套用 D1 遷移。若綁定不可用，可能留下已升級的資料庫和舊版 Worker。
+在套用 `0096_ascent_photos.sql` 或部署 Worker 前，確認 `wrangler.toml` 的 `ASCENT_PHOTOS` 指向對應環境的獨立私有桶。API 部署工作流會在 D1 遷移前查核桶與公開網域，無法確認時停止。Web 與 API 分開部署，合併含前後端變更的 PR 前應先完成預檢。
 
 | 環境 | Bucket |
 |---|---|
@@ -154,7 +154,16 @@ wrangler r2 bucket create nobodyclimb-storage
 | 預覽 | `nobodyclimb-ascent-photos-preview` |
 | 正式 | `nobodyclimb-ascent-photos-production` |
 
-以唯讀查詢核對名稱和帳號，並在 Cloudflare 確認未啟用公開網址或自訂網域。確認部署身份有權綁定，並在預覽環境測試本人讀取及跨帳號拒絕。
+在 Actions 的 Deploy API to Cloudflare Workers 選擇含有預檢程式的受信任分支，指定環境並勾選 `preflight_only`。此模式只跑 `Verify private ascent photo storage`，不會建立桶、套用 D1、部署或更新密鑰。**未勾選會走部署流程**。
+
+也可在 `backend/` 使用 Python 3.11 以上執行同一支程式。由本機安全環境提供 `CLOUDFLARE_API_TOKEN`，不要把密鑰寫在指令、檔案或日誌。每個環境都要確認設定中的帳號和桶名正確、沒有共用綁定、桶可讀取、r2.dev 關閉且沒有啟用中的自訂網域。
+
+```bash
+python3 -I ../scripts/release/verify_ascent_photos.py preview
+python3 -I ../scripts/release/verify_ascent_photos.py production
+```
+
+預檢只讀取 Cloudflare 的桶資訊。另需確認部署身分有權綁定，在預覽環境實測上傳、本人讀取、跨帳號拒絕與公開改私密後撤回存取。可用 Wrangler 額外比對名稱與帳號。
 
 ```bash
 pnpm exec wrangler r2 bucket info nobodyclimb-ascent-photos-preview --env preview
@@ -162,6 +171,15 @@ pnpm exec wrangler r2 bucket info nobodyclimb-ascent-photos-production --env pro
 ```
 
 新照片透過 `/ascents/photos/<id>` 驗證可見性。舊的 HTTP(S) 圖片連結仍指向原始主機，將紀錄改為私密無法撤回已發出的網址。搬遷前應盤點來源與共用引用，驗證私有副本與紀錄綁定後，再由有權限的維護者處理舊物件及 CDN 快取。外部主機的連結需由其擁有者處理。
+
+#### 外部 MCP 工具的唯讀核准
+
+升級 `0100_mcp_read_only_review.sql` 後，既有快照預設未授權。先在 `/admin/ai/mcp` 核對伺服器設定，再重新探索並逐個審核。核准本身不呼叫工具。後台測試則會對外送出參數，和助理一樣需要有效核准。
+
+1. 連線須用 HTTPS，網址不可包含帳密或片段，不接受重新導向。金鑰只放在 Worker 的專用 secret，後台填名稱，例如 `MCP_TOKEN_CATALOG`。名稱限 `MCP_TOKEN_` 後接大寫英數和底線。另支援無驗證連線，OAuth 目前未接通。
+2. 啟用伺服器後，核對來源、工具規格、參數、資料用途和上游帳號的實際唯讀權限。伺服器須明示 `readOnlyHint=true`，不可宣告破壞性操作。重複的有效版本、缺少憑證或無法驗證的輸入規格均不可執行。技能也必須明列該工具。
+3. 變更連線或工具規格會令舊核准失效。停用再開啟仍須重新審核。舊分頁收到 409 時先載入最新快照，核對後再決定。撤銷可以阻止後續呼叫，已送出的請求無法收回。
+4. API 更新、啟停或刪除伺服器都須帶清單中的設定版本 `expected_config_revision`。核准唯讀時須同時提供設定版本與快照版本 `expected_revision`。撤銷只需指定該快照的版本。缺少版本回應 400，版本已變更回應 409。
 
 ### 5. 設定環境變數
 
@@ -512,26 +530,19 @@ pnpm deploy:production
 
 專案使用 GitHub Actions 自動部署，配置檔案位於 `.github/workflows/deploy-api.yml`。
 
-**觸發條件：**
+符合工作流路徑條件的推送會部署到對應環境。`develop` 部署 Preview，`main` 部署 Production。送往 `main` 的 PR 只執行類型檢查。手動執行時，可選擇只做照片桶預檢。
 
-- 推送到 `main` 分支且 `backend/` 目錄有變更
-- Pull Request 到 `main` 分支（僅執行 type check）
-- 手動觸發 (workflow_dispatch)
+**部署順序**
 
-**部署流程：**
+1. 建置共用套件並檢查型別，同時唯讀檢查對應環境的 `ASCENT_PHOTOS`。
+2. 確認必要密鑰後，先套用 D1 遷移。升級 `0101` 會暫時改名、複製並重建安全事件表和索引。發版前核對歷史事件數及備份，升級後比對舊事件、時間及索引。
+3. 部署 API Worker，再更新設定和同步文章。若部署於遷移後失敗，資料庫仍為新結構。先確認原因與已套用清單，勿重複手動套用 SQL。
 
-1. 安裝依賴
-2. TypeScript 類型檢查
-3. 部署到 Cloudflare Workers
-4. 執行 D1 資料庫 migration
-
-**設定 GitHub Secrets：**
-
-在 GitHub Repository Settings > Secrets and variables > Actions 中設定：
+在 GitHub Repository Settings 的 Secrets and variables → Actions 設定部署用密鑰。
 
 | Secret | 說明 |
 |--------|------|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token（需要 Workers 和 D1 權限）|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token（需要 Workers 和 D1 權限，並能查詢 R2 桶及其網域）|
 
 **建立 Cloudflare API Token：**
 

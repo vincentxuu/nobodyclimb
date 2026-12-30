@@ -341,3 +341,42 @@ it('核對放棄結果期間切換帳號，不交付晚到結果', async () => {
   })
   expect(screen.queryByText('已放棄')).toBeNull()
 })
+
+it.each([
+  ['確認', 401, false],
+  ['確認', 403, false],
+  ['放棄', 401, false],
+  ['放棄', 403, false],
+  ['復原', 401, false],
+  ['復原', 403, false],
+  ['放棄', 403, true],
+  ['復原', 401, true],
+] as const)('%s 收到 %s（斷線核對 %s）後關閉卡片，收合重開也不能讀取或重送', async (action, status, interrupted) => {
+  const view = render(<GoalDraftCards drafts={[draft]} />)
+  fireEvent.change(screen.getByDisplayValue('5.12a'), { target: { value: '5.13a' } })
+  if (action === '復原') {
+    jest
+      .mocked(confirmGoalDraft)
+      .mockResolvedValueOnce({ goal_id: 'g', undo_token: 'PRIVATE_UNDO' })
+    fireEvent.click(screen.getByRole('button', { name: '確認' }))
+    await screen.findByRole('button', { name: '復原' })
+  }
+  const failure = interrupted ? new Error('network') : httpError(status)
+  if (interrupted) jest.mocked(checkGoalDraftOutcome).mockRejectedValueOnce(httpError(status))
+  if (action === '確認') jest.mocked(confirmGoalDraft).mockRejectedValueOnce(failure)
+  if (action === '放棄') jest.mocked(discardGoalDraft).mockRejectedValueOnce(failure)
+  if (action === '復原') jest.mocked(undoGoalDraft).mockRejectedValueOnce(failure)
+  fireEvent.click(screen.getByRole('button', { name: action }))
+  const expectRevoked = () => {
+    expect(screen.queryByDisplayValue('5.13a')).toBeNull()
+    expect(screen.queryByText('目標名稱')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('這張卡片已失效')
+  }
+  await screen.findByRole('alert')
+  expectRevoked()
+  view.unmount()
+  render(<GoalDraftCards drafts={[draft]} />)
+  expectRevoked()
+  expect(checkGoalDraftOutcome).toHaveBeenCalledTimes(interrupted ? 1 : 0)
+})

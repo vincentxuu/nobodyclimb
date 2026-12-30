@@ -18,6 +18,8 @@ const report = (...args) => process.stdout.write(format(...args) + '\n')
 const dir = await mkdtemp(join(tmpdir(), 'trip-do-'))
 let mode = 'slow'
 const calls = {}
+const releaseTides = Promise.withResolvers()
+let releaseTransit = Promise.withResolvers()
 const resumeTimes = []
 const forecastTimes = []
 const start = () =>
@@ -31,6 +33,13 @@ const start = () =>
       const key = new URL(req.url).pathname.slice(1)
       assert.equal(new URL(req.url).hostname, 'fixture.invalid')
       const count = (calls[key] = (calls[key] ?? 0) + 1)
+      if (mode === 'manual') {
+        if (key === 'tides') await releaseTides.promise
+        if (key === 'transit') {
+          if (count <= 2) return new Response(null, { status: 503 })
+          await releaseTransit.promise
+        }
+      }
       if (mode === 'resume' && key === 'tides') resumeTimes.push(Date.now())
       if (mode === 'mixed' && key === 'forecast') forecastTimes.push(Date.now())
       if (mode === 'resume' && key === 'tides' && count === 1)
@@ -68,6 +77,75 @@ const ask = async (path, method = 'GET', headers = {}) => {
 const states = (rows) => rows.map((r) => r.state)
 try {
   await mf.ready
+  // 潮汐須等測試放行。逾時保護只為避免錯誤實作讓整輪測試卡死。
+  mode = 'manual'
+  const path = 'alice/manual'
+  const retryPath = path + '/retry/transit'
+  const asyncHeaders = { Prefer: 'respond-async' }
+  await ask(path, 'POST', asyncHeaders)
+  let pending = await ask(path)
+  for (let n = 0; n < 100 && pending[2].state !== 'unavailable'; n++) {
+    await sleep(50)
+    pending = await ask(path)
+  }
+  assert.deepEqual(states(pending), ['ready', 'loading', 'unavailable', 'ready'])
+  assert.deepEqual(calls, { forecast: 1, tides: 1, transit: 2, venue: 1 })
+  const watchdog = setTimeout(releaseTides.resolve, 10000)
+  let recovered
+  try {
+    const [accepted, duplicate] = await Promise.all([
+      ask(retryPath, 'POST', asyncHeaders),
+      ask(retryPath, 'POST', asyncHeaders),
+    ])
+    assert.deepEqual(accepted, duplicate)
+    assert.equal(accepted[2].state, 'loading')
+    assert.equal(accepted[2].attempts, 3, '潮汐未放行時應已取用唯一一次手動重試')
+    const foreground = ask(retryPath, 'POST')
+    releaseTransit.resolve()
+    recovered = await foreground
+    assert.deepEqual(states(recovered), ['ready', 'loading', 'ready', 'ready'])
+    assert.equal(recovered[2].value, 'transit-3')
+    for (const i of [0, 3]) assert.deepEqual(recovered[i], pending[i])
+    assert.deepEqual(await ask(retryPath, 'POST'), recovered)
+  } finally {
+    clearTimeout(watchdog)
+    releaseTransit.resolve()
+    releaseTides.resolve()
+  }
+  const filled = await ask(path, 'POST')
+  assert.deepEqual(states(filled), ['ready', 'ready', 'ready', 'ready'])
+  for (const i of [0, 2, 3]) assert.deepEqual(filled[i], recovered[i])
+  await mf.dispose()
+  mf = start()
+  await mf.ready
+  assert.deepEqual(await ask(retryPath, 'POST'), filled)
+  assert.deepEqual(calls, { forecast: 1, tides: 1, transit: 3, venue: 1 })
+  report(
+    'PASS manual retry and foreground response before releasing tides, bounded after restart',
+    calls
+  )
+  for (const key of Object.keys(calls)) delete calls[key]
+  // 保持潮汐已放行，只在第三次交通呼叫送出後、收到回覆前中斷執行環境。
+  releaseTransit = Promise.withResolvers()
+  const interrupted = 'alice/interrupted/retry/transit'
+  const beforeRestart = await ask('alice/interrupted', 'POST')
+  assert.deepEqual(states(beforeRestart), ['ready', 'ready', 'unavailable', 'ready'])
+  const claimed = await ask(interrupted, 'POST', asyncHeaders)
+  assert.equal(claimed[2].attempts, 3)
+  for (let n = 0; n < 100 && calls.transit < 3; n++) await sleep(50)
+  assert.equal(calls.transit, 3)
+  await mf.dispose()
+  releaseTransit.resolve()
+  mf = start()
+  await mf.ready
+  const afterRestart = await ask(interrupted, 'POST')
+  assert.equal(afterRestart[2].state, 'unavailable')
+  assert.equal(afterRestart[2].attempts, 3)
+  for (const i of [0, 1, 3]) assert.deepEqual(afterRestart[i], beforeRestart[i])
+  assert.deepEqual(await ask(interrupted, 'POST'), afterRestart)
+  assert.deepEqual(calls, { forecast: 1, tides: 1, transit: 3, venue: 1 })
+  report('PASS interrupted manual retry cannot spend a fourth request', calls)
+  for (const key of Object.keys(calls)) delete calls[key]
   const trials = []
   for (let attempt = 1; attempt <= 3; attempt++) {
     mode = 'stale'
@@ -243,6 +321,8 @@ try {
       { flag: 'wx' }
     )
 } finally {
+  releaseTransit.resolve()
+  releaseTides.resolve()
   await mf.dispose()
   await rm(dir, { recursive: true, force: true })
 }

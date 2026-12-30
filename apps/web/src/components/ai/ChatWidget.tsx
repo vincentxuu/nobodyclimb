@@ -58,6 +58,12 @@ function AccountChatWidget({ userId }: { userId: string | null }) {
   // 手機版鎖背景捲動、跟著鍵盤以上的可見區域定位，避免鍵盤把視窗推走
   const mobileViewportStyle = useKeyboardSafeViewport(isOpen)
 
+  const onAccessDenied = useCallback(() => {
+    setInput('')
+    setShowHistory(false)
+    setShowConfirmClear(false)
+  }, [])
+
   // 對話狀態（送出 / 停止 / 重新生成 / session / 配額）與全頁 /chat 共用同一個 hook
   const {
     messages,
@@ -75,6 +81,7 @@ function AccountChatWidget({ userId }: { userId: string | null }) {
     send,
     stop,
     regenerate,
+    revokeChat,
     newChat,
     clearChat,
     clearFailed,
@@ -82,7 +89,7 @@ function AccountChatWidget({ userId }: { userId: string | null }) {
     loadSessions,
     loadMoreSessions,
     switchSession,
-  } = useChatSession({ locale, enabled: isOpen })
+  } = useChatSession({ locale, onAccessDenied, enabled: isOpen })
 
   const { containerRef, handleScroll } = useChatAutoScroll<HTMLDivElement>(
     messages,
@@ -170,9 +177,11 @@ function AccountChatWidget({ userId }: { userId: string | null }) {
         type="button"
         onClick={() => setIsOpen(true)}
         className={cn(
-          // 個人頁的手機導覽列高 4rem，保留 1rem 間距。
-          hasProfileNav ? 'bottom-20 md:bottom-6' : 'bottom-6',
-          'fixed right-6 z-[20000] flex h-14 w-14 items-center justify-center rounded-full pointer-events-auto',
+          // 個人頁手機導覽右側預留 4rem，避免浮鈕攔截同意及撤回操作。
+          hasProfileNav
+            ? 'bottom-2 right-2 size-12 md:bottom-6 md:size-14'
+            : 'bottom-6 right-6 size-14',
+          'fixed z-[20000] flex items-center justify-center rounded-full pointer-events-auto',
           'bg-primary text-primary-foreground shadow-lg',
           'hover:bg-primary/90 hover:scale-105 transition-all',
           isOpen && 'hidden'
@@ -415,6 +424,7 @@ function AccountChatWidget({ userId }: { userId: string | null }) {
                         message={message}
                         isLast={canRegenerate && index === messages.length - 1}
                         onRegenerate={regenerate}
+                        onDraftAccessDenied={revokeChat}
                         isPending={isBusy}
                       />
                     ))}

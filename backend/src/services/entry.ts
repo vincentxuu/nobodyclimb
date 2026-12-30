@@ -35,6 +35,7 @@ import {
 import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
 import { goalDraftNotice } from './agent/grade-request'
+import type { SafetyRule } from './agent/safety'
 import { agentTrace, trackDraftDelivery } from './agent/trace'
 import type { ProgressEvent } from './agent/types'
 import {
@@ -141,11 +142,16 @@ export class QueryService {
   private lastTokenCount: number | null = null
   private lastTraceId: string | null = null
 
-  constructor(private env: Env) {
+  private outputBlocked = false
+
+  constructor(
+    private env: Env,
+    private readonly beforeStorage?: (output: string) => Promise<SafetyRule | null>
+  ) {
     this.embeddingService = new EmbeddingService(env)
   }
 
-  // 所有生成及快取路徑都在這裡補齊來源。日文只略過 OpenCC，仍須清理列表與重複標點。
+  // 所有生成及快取路徑都在這裡補齊來源。只有繁中介面需要轉換字形。
   private async finalizeResponse(
     response: AIAskResponse,
     query: string,
@@ -154,14 +160,14 @@ export class QueryService {
     const sources = await enrichRouteSources(this.env.DB, response.sources)
     const linked = injectRouteLinks(response.answer, sources, { existingLinksOnly: true })
     const answer = limitRouteRecommendations(linked, query, sources)
+    const traditional = (locale ?? 'zh') === 'zh'
     return {
       ...response,
       sources,
-      answer: normalizeResponseFormat(locale === 'ja' ? answer : toTraditionalChinese(answer)),
-      suggested_questions:
-        locale === 'ja'
-          ? response.suggested_questions
-          : response.suggested_questions.map(toTraditionalChinese),
+      answer: normalizeResponseFormat(traditional ? toTraditionalChinese(answer) : answer),
+      suggested_questions: traditional
+        ? response.suggested_questions.map(toTraditionalChinese)
+        : response.suggested_questions,
     }
   }
 
@@ -180,6 +186,7 @@ export class QueryService {
     const streamingMode = !!onToken
     const { query, chat_history } = request
     const privateContext = privateTurn(query, chat_history)
+    this.outputBlocked = false
     let no_cache = request.no_cache || privateContext
 
     // 換批依整段對話排除已展示的路線，不能用只有最近六則訊息的快取鍵。
@@ -249,7 +256,7 @@ export class QueryService {
     const personalizedContext = [memorySummary, ascentContext].filter(Boolean).join('|')
     const personalizedHash = personalizedContext ? `:p${this.hashQuery(personalizedContext)}` : ''
     const userPrefix = userId ? `${userId}:g0:${streamOpts?.onDraft ? 'cards:' : ''}` : ''
-    // 非中文介面的回答語言不同，快取鍵加 locale 後綴避免互相汙染
+    // 除預設繁中外，快取鍵加 locale 後綴，避免跨語系誤用。
     const localeSuffix = request.locale && request.locale !== 'zh' ? `:l${request.locale}` : ''
     const cacheKey = `${ANSWER_CACHE_PREFIX}${userPrefix}${this.hashQuery(query)}${historyHash}${personalizedHash}${localeSuffix}`
     const startTime = Date.now()
@@ -679,9 +686,11 @@ export class QueryService {
           // 草稿票證屬於本次操作，不能重播只剩文字的回答；起草失敗的回答也不快取，避免一小時內重複同樣的錯誤
           if (
             !no_cache &&
+            !this.outputBlocked &&
             !drafts.length &&
             !triedDraft &&
             reactResult.guard?.reason !== 'tool_call_leak' &&
+            reactResult.guard?.reason !== 'empty_route_results' &&
             ctx &&
             canCacheAnswer(request, response)
           ) {
@@ -766,7 +775,7 @@ export class QueryService {
     const onToken = async (token: string) => {
       // client 已中斷：丟 AbortError 打斷 provider 的串流讀取迴圈，不再繼續生成
       if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError')
-      const text = request.locale === 'ja' ? token : toTraditionalChinese(token)
+      const text = (request.locale ?? 'zh') === 'zh' ? toTraditionalChinese(token) : token
       await write(JSON.stringify({ type: 'token', token: text }))
     }
     const onTokenReset = async () => {
@@ -1125,7 +1134,7 @@ export class QueryService {
   }
 
   // 日誌
-  logQuery(params: {
+  async logQuery(params: {
     userId: string | null
     query: string
     response: string
@@ -1150,7 +1159,12 @@ export class QueryService {
     // 快取命中沒有呼叫 LLM，實際消耗記 0：路由層會據此退還預扣的 token（次數仍扣）。
     // 舊版是回頭查快取來源那筆 log 的 token 數再扣一次，等於同一筆生成被收兩次費。
     this.lastTokenCount = params.cacheHit ? 0 : params.tokenCount
-    return logQuery(this.env.DB, params)
+    const rule =
+      !params.cacheHit && this.beforeStorage
+        ? await this.beforeStorage(params.response + '\n' + JSON.stringify(params.sources))
+        : null
+    if (rule) this.outputBlocked = true
+    return logQuery(this.env.DB, params, rule)
   }
 
   /** 本次 ask() 實際消耗的 token 數（尚未寫過 query log 時為 null），供路由層修正配額預扣量 */

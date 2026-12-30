@@ -1,14 +1,17 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, RefreshCw, Sparkles } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { MarkdownContent } from '@/components/ai/ChatMessage'
 import { SourceCard } from '@/components/ai/SourceCard'
 import ProfilePageTitle from '@/components/profile/ProfilePageTitle'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/use-toast'
+import { goalAccessDenied } from '@/hooks/api/usePendingGoals'
 import { type Recommendation, useRecommendations, useTriggerRecommendation } from '@/lib/api/ai'
+import { ownsChat, useChatOwner } from '@/lib/chat/owner'
 import { toIntlLocale } from '@/lib/date-locale'
 
 const ITEMS_PER_PAGE = 10
@@ -89,74 +92,76 @@ function RecommendationSkeleton() {
 }
 
 export default function RecommendationTab() {
+  const owner = useChatOwner()
+  return owner ? <AccountRecommendations key={owner} owner={owner} /> : null
+}
+
+function LoadFailure({ retry }: { retry: () => void }) {
+  const t = useTranslations('ProfilePage')
+  return (
+    <div role="alert">
+      {t('toastLoadFailed')}{' '}
+      <Button variant="outline" onClick={retry}>
+        {t('retry')}
+      </Button>
+    </div>
+  )
+}
+
+function AccountRecommendations({ owner }: { owner: string }) {
+  const [denied, setDenied] = useState(false)
+  const client = useQueryClient()
+  useEffect(() => {
+    if (denied) client.removeQueries({ queryKey: ['ai-recommendations', owner] })
+  }, [client, denied, owner])
+  if (denied) return <LoadFailure retry={() => setDenied(false)} />
+  return <RecommendationList owner={owner} deny={setDenied} />
+}
+
+function RecommendationList({ owner, deny }: { owner: string; deny: (denied: boolean) => void }) {
   const t = useTranslations('ProfilePage')
   const { toast } = useToast()
-  const [offset, setOffset] = useState(0)
-  const [allItems, setAllItems] = useState<Recommendation[]>([])
-  const [total, setTotal] = useState(0)
-  const pollingCount = useRef(0)
-  const pollingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const {
+    data: rows = [],
+    isLoading,
+    isFetching,
+    hasNextPage,
+    fetchNextPage,
+    error,
+    refetch,
+  } = useRecommendations(owner, ITEMS_PER_PAGE)
+  const triggerMutation = useTriggerRecommendation(owner)
+  // 清單重讀逾時時仍保留本次生成的結果，收到同一筆後只顯示一次。
+  const generated = triggerMutation.data
+  const allItems =
+    generated && !rows.some((item) => item.id === generated.id) ? [generated, ...rows] : rows
+  const [polls, setPolls] = useState(0)
+  const isPolling = !isLoading && !error && !allItems.length && polls < 3
 
-  const [pollingDone, setPollingDone] = useState(false)
-
-  const { data, isLoading, refetch } = useRecommendations({ limit: ITEMS_PER_PAGE, offset: 0 })
-  const triggerMutation = useTriggerRecommendation()
-
-  // 初始資料載入
   useEffect(() => {
-    if (data) {
-      setAllItems(data.data)
-      setTotal(data.total)
-    }
-  }, [data])
+    if (goalAccessDenied(error)) deny(true)
+  }, [deny, error])
 
-  // 首次載入為空時，polling 等待系統推薦（最多 3 次，間隔 2s）
-  // 注意：只依賴 isLoading，避免 refetch() 觸發 data 變動導致 effect 重跑、計時器被取消的無限循環
+  // 每次讀取完成才排下一次，離開或切換帳號時移除計時器。
   useEffect(() => {
-    if (!isLoading && data?.data.length === 0) {
-      setPollingDone(false)
-      pollingCount.current = 0
-      const poll = () => {
-        if (pollingCount.current >= 3) {
-          setPollingDone(true)
-          return
-        }
-        pollingCount.current += 1
-        pollingTimer.current = setTimeout(async () => {
-          const result = await refetch()
-          if ((result.data?.data.length ?? 0) > 0) {
-            setPollingDone(true)
-          } else if (pollingCount.current >= 3) {
-            setPollingDone(true)
-          } else {
-            poll()
-          }
-        }, 2000)
-      }
-      poll()
-    }
-    return () => {
-      if (pollingTimer.current) clearTimeout(pollingTimer.current)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading])
+    if (!isPolling || isFetching || triggerMutation.isPending) return
+    const timer = setTimeout(() => {
+      if (!ownsChat(owner)) return
+      setPolls((count) => count + 1)
+      void refetch()
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [isPolling, isFetching, owner, refetch, triggerMutation.isPending, polls])
 
-  const handleLoadMore = async () => {
-    const newOffset = offset + ITEMS_PER_PAGE
-    setOffset(newOffset)
-    const { fetchRecommendations } = await import('@/lib/api/ai')
-    const more = await fetchRecommendations({ limit: ITEMS_PER_PAGE, offset: newOffset })
-    setAllItems((prev) => [...prev, ...more.data])
-    setTotal(more.total)
+  const handleLoadMore = () => {
+    if (ownsChat(owner) && hasNextPage && !isFetching) void fetchNextPage({ cancelRefetch: false })
   }
-
   const handleRetrigger = () => {
+    if (!ownsChat(owner) || triggerMutation.isPending) return
     triggerMutation.mutate(undefined, {
-      onSuccess: (newRec) => {
-        setAllItems((prev) => [newRec, ...prev])
-        setTotal((prev) => prev + 1)
-      },
       onError: (error: unknown) => {
+        if (!ownsChat(owner)) return
+        if (goalAccessDenied(error)) return deny(true)
         const msg =
           (error as { response?: { data?: { error?: string } } })?.response?.data?.error ===
           'quota_exceeded'
@@ -167,8 +172,15 @@ export default function RecommendationTab() {
     })
   }
 
-  const isPolling = !isLoading && allItems.length === 0 && !pollingDone
-  const hasMore = allItems.length < total
+  if (goalAccessDenied(error)) return null
+  if (error && !allItems.length)
+    return (
+      <LoadFailure
+        retry={() => {
+          if (ownsChat(owner)) void refetch()
+        }}
+      />
+    )
 
   return (
     <div className="space-y-4">
@@ -217,11 +229,12 @@ export default function RecommendationTab() {
             <RecommendationCard key={rec.id} recommendation={rec} defaultExpanded={idx === 0} />
           ))}
 
-          {hasMore && (
+          {hasNextPage && (
             <Button
               variant="ghost"
               className="w-full gap-1 text-muted-foreground"
               onClick={handleLoadMore}
+              disabled={isFetching}
             >
               <ChevronDown className="h-4 w-4" />
               {t('loadMore')}

@@ -715,6 +715,7 @@
     "dateLabel": "目標日（任意）",
     "creating": "作成中...",
     "createGoal": "目標を作成",
+    "loadError": "クライミングの目標を読み込めませんでした。",
     "emptyTitle": "まだ目標がありません",
     "emptyHint": "AI アシスタントにクライミングの目標を伝えるか、上の「目標を追加」ボタンから設定してみましょう！",
     "achievedWithCount": "達成済み（{count}）",

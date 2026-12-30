@@ -31,7 +31,7 @@ export const weatherTool: Tool = {
     }
 
     // 中文 locale 附加岩場名稱對應
-    if (ctx.locale === 'zh-TW') {
+    if (ctx.locale === 'zh-TW' || ctx.locale === 'zh-CN') {
       desc +=
         '\n\n常見岩場名稱對應：龍洞（Longdong）、大砲岩（Dapaoyan）、熱海（Rehai）、關子嶺（Guanziling）、壽山（Shoushan）。請使用中文名稱作為 crag 參數。'
     }

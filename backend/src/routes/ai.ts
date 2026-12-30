@@ -1,8 +1,10 @@
+import type { GoalDraftCard } from '@nobodyclimb/schemas'
 import { AI_LOCALES } from '@nobodyclimb/types'
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
+import { canAccessAccount, requireActiveAccount } from '../middleware/active-account'
 import { adminMiddleware, authMiddleware } from '../middleware/auth'
 import { checkAiRateLimit } from '../middleware/rateLimit'
 import {
@@ -23,6 +25,7 @@ import {
   isCampusBoard,
   recordSafety,
   restrictTraining,
+  type SafetyRule,
   safetyInput,
   safetyNotice,
   safetyOutput,
@@ -31,9 +34,10 @@ import { type ClefGuardrailTrace, runClefInputGuardrail } from '../services/core
 import { EmbeddingService } from '../services/core/embedding'
 import { enrichStoredRoutes } from '../services/core/route-details'
 import { goalCardResponse } from '../services/domain/goal-card-response'
-import { enableGoalDraftRecovery } from '../services/domain/goal-drafts'
+import { discardGoalDraft, enableGoalDraftRecovery } from '../services/domain/goal-drafts'
 import { memoryTurn } from '../services/domain/memory'
-import { RecommendationService } from '../services/domain/recommendation'
+import { RecommendationService, readRecommendation } from '../services/domain/recommendation'
+import { currentTrainingAccess } from '../services/domain/training'
 import { QueryService } from '../services/entry'
 import { IndexingService } from '../services/indexing'
 import {
@@ -157,7 +161,7 @@ aiRoutes.post(
       },
       400: { description: '請求格式錯誤' },
       401: { description: '未登入' },
-      403: { description: '送出前帳號已變更' },
+      403: { description: '帳號已切換或權限已失效' },
       404: { description: 'session_id 不存在或無權限' },
       429: { description: '今日配額已用盡' },
       500: { description: 'AI 服務錯誤' },
@@ -169,6 +173,7 @@ aiRoutes.post(
     c.header('Cache-Control', 'private, no-store')
   },
   authMiddleware,
+  requireActiveAccount,
   validator('json', askSchema),
   async (c) => {
     const observedAt = new Date().toISOString()
@@ -418,11 +423,37 @@ aiRoutes.post(
     const askEnv = memory
       ? { ...c.env, requestMemoryExtraction: memory.requestMemoryExtraction }
       : c.env
+    // 每輪共用同一個輸出判斷。寫日誌及快取前先檢查，送出前再核對當下年齡與完整回應。
+    // 已經攔截的輪次不得因後續模型回應或使用者設定變更而放行。
+    const drafts: GoalDraftCard[] = []
+    let blocked: SafetyRule | null = null
+    const beforeStorage = async (output: string) => {
+      if (blocked) return blocked
+      const rule = await checkTrainingBeforeDelivery(
+        db,
+        userId,
+        body.query,
+        [output, ...drafts.map((card) => JSON.stringify(card))].join('\n'),
+        adult
+      )
+      blocked ??= rule
+      return blocked
+    }
+    const withholdDrafts = async () => {
+      for (const card of drafts) {
+        try {
+          await discardGoalDraft(db, userId, card.id, card.approval_token, 'safety')
+        } catch {
+          // 已經換票或失效時不動新版本，也不讓清理錯誤阻止安全提示。
+          console.warn('[goals] blocked draft cleanup unavailable')
+        }
+      }
+    }
     // 只在正式回答送出卡片時開啟續編。失敗不得洩漏票證，也不應讓已完成的問答被重送。
-    const allowResume = async (card: unknown) => {
+    const allowResume = async (card: unknown, queryId: string) => {
       if (evalHeader === 'true') return
       try {
-        await enableGoalDraftRecovery(db, userId, card)
+        await enableGoalDraftRecovery(db, userId, card, queryId)
       } catch {
         console.warn('[goals] draft recovery unavailable')
       }
@@ -437,12 +468,13 @@ aiRoutes.post(
             .then(({ userMessageId }) => {
               if (assistant.status !== 'stopped') memory?.saved(userMessageId)
             })
-            .catch((err) => console.error('AI ask: save turn failed:', err))
+            .catch(() => console.error('AI ask: save turn failed'))
         : Promise.resolve()
 
     // SSE 串流模式
     if (streamMode) {
-      return streamSSE(c, async (stream) => {
+      let streamedText = ''
+      const response = streamSSE(c, async (stream) => {
         // 先註冊一個 waitUntil 撐住 invocation：2026-09-21 以 wrangler dev 實測，沒有它的話 client 一斷線
         // runtime 就直接取消整個 handler，onAbort 與收尾（退配額、存部分回答）都不會執行
         let releaseInvocation: () => void = () => {}
@@ -454,21 +486,18 @@ aiRoutes.post(
         const heartbeat = setInterval(() => {
           stream.write(': ping\n\n').catch(() => {})
         }, SSE_HEARTBEAT_MS)
-        // 已推送給 client 的正文，中斷時存成部分回答
-        let streamedText = ''
         // 原始模型片段可能在重試時被撤回，也可能與最後的去識別化答案不同。
         // 僅在與核准正文完全一致時沿用分段，永不直接轉送模型事件。
         const tokens: string[] = []
         let bufferedChars = 0
         const tools = new Map<string, import('../services/agent/types').ProgressEvent>()
-        let blocked: ReturnType<typeof safetyOutput> = null
         // 可執行卡片一旦交付就不能靠 token_reset 收回。等整輪通過檢查再送出。
         const pendingCards: string[] = []
         // 工具只負責排入草稿。整輪可能被安全規則擋下或中止，卡片送出後才通知成功。
         const draftCompletions = new Map<string, string>()
         // 收尾只能做一次：正常完成、client 中斷、串流失敗三者互斥
         let settled = false
-        const queryService = new QueryService(askEnv)
+        const queryService = new QueryService(askEnv, beforeStorage)
 
         // client 中斷（按停止、關頁面）：立刻中止 LLM / 工具並做收尾，不等 ask() unwind——
         // 工具執行與 Workers AI 的 AI.run 無法即時取消，等它們結束可能超過斷線後 waitUntil 的寬限期。
@@ -533,7 +562,19 @@ aiRoutes.post(
             userId,
             async (data) => {
               if (settled) return
-              const event = JSON.parse(data) as { type: string; token?: string }
+              const event = JSON.parse(data) as {
+                type: string
+                token?: string
+                draft?: GoalDraftCard
+                preview?: GoalDraftCard
+              }
+              const card =
+                event.type === 'draft'
+                  ? event.draft
+                  : event.type === 'preview'
+                    ? event.preview
+                    : undefined
+              if (card) drafts.push(card)
               // askStream 的錯誤訊息來自固定範本。生成失敗時仍須通知用戶端結束。
               if (event.type === 'error') {
                 await stream.writeSSE({ data })
@@ -622,7 +663,6 @@ aiRoutes.post(
                 bufferedChars === answer.length && tokens.join('') === answer ? tokens : [answer]
               for (const token of chunks) {
                 if (settled) return
-                streamedText += token
                 await stream.writeSSE({ data: JSON.stringify({ type: 'token', token }) })
               }
             }
@@ -640,6 +680,7 @@ aiRoutes.post(
           }
 
           if (rule) {
+            await withholdDrafts()
             const safety = safetyNotice(rule, body.locale)
             await recordSafety(db, rule, safety)
             await stream.writeSSE({ data: JSON.stringify({ type: 'safety', safety }) })
@@ -675,7 +716,7 @@ aiRoutes.post(
           for (const data of pendingCards) {
             if (abortController.signal.aborted) return
             const event = JSON.parse(data)
-            await allowResume(event.preview ?? event.draft)
+            await allowResume(event.preview ?? event.draft, result.query_id)
             if (abortController.signal.aborted) return
             await stream.writeSSE({ data })
           }
@@ -724,13 +765,32 @@ aiRoutes.post(
           releaseInvocation()
         }
       })
+      // Hono 的 writeSSE 可能在讀取端收到事件之前或之後才完成。
+      // 在回應實際被讀取時才計入中止存檔，不預讀下一段正文。
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      const bodyStream = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            const { done, value } = await reader.read()
+            if (done) return controller.close()
+            const frame = decoder.decode(value)
+            if (frame.startsWith('data: {"type":"token","token":')) {
+              streamedText += JSON.parse(frame.slice(6)).token
+            }
+            controller.enqueue(value)
+          },
+          cancel: (reason) => reader.cancel(reason),
+        },
+        { highWaterMark: 0 }
+      )
+      return new Response(bodyStream, response)
     }
 
     // 非串流模式
     try {
-      const queryService = new QueryService(askEnv)
+      const queryService = new QueryService(askEnv, beforeStorage)
       // 非串流同樣能操作草稿，票證只在這次 HTTP 回應中傳送。
-      const drafts: import('@nobodyclimb/schemas').GoalDraftCard[] = []
       const aiResult = await queryService.ask(
         body,
         userId,
@@ -758,19 +818,22 @@ aiRoutes.post(
       // Task 4.6: 輸出層防護（路由層二次保護，query.ts 已做過一次）
       const { output: filteredAnswer } = checkOutput(aiResult.answer)
 
-      const rule = await checkTrainingBeforeDelivery(
-        db,
-        userId,
-        body.query,
-        [
-          filteredAnswer,
-          ...(aiResult.suggested_questions ?? []),
-          JSON.stringify(aiResult.sources),
-          JSON.stringify(drafts),
-        ].join('\n'),
-        adult
-      )
+      const rule =
+        blocked ??
+        (await checkTrainingBeforeDelivery(
+          db,
+          userId,
+          body.query,
+          [
+            filteredAnswer,
+            ...(aiResult.suggested_questions ?? []),
+            JSON.stringify(aiResult.sources),
+            JSON.stringify(drafts),
+          ].join('\n'),
+          adult
+        ))
       if (rule) {
+        await withholdDrafts()
         const safety = safetyNotice(rule, body.locale)
         await recordSafety(db, rule, safety)
         c.header('Cache-Control', 'private, no-store')
@@ -815,7 +878,7 @@ aiRoutes.post(
 
       if (drafts.length) {
         c.header('Cache-Control', 'private, no-store')
-        await Promise.all(drafts.map(allowResume))
+        await Promise.all(drafts.map((card) => allowResume(card, aiResult.query_id)))
       }
       return c.json({
         success: true,
@@ -884,6 +947,19 @@ aiRoutes.post(
   }
 )
 
+// 切換帳號後，HTTP 重試可能使用新 JWT。畫面提供的身分只用來拒絕錯配，不能授權。
+// 保留尚未送出此欄位的舊客戶端，拒絕空值或多個版本的參數。
+const checkScreenOwner: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  const expected = c.req.queries('expected_user_id')
+  if (expected && (expected.length !== 1 || expected[0] !== c.get('userId'))) {
+    return c.json(
+      { success: false, error: 'Account Changed', message: '登入帳號已變更，請重新載入' },
+      403
+    )
+  }
+  await next()
+}
+
 // =============================================
 // GET /quota/me - 查詢當前用戶配額
 // =============================================
@@ -897,9 +973,12 @@ aiRoutes.get(
     responses: {
       200: { description: '配額資訊' },
       401: { description: '未登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId') as string
     const isAdmin = c.get('user')?.role === 'admin'
@@ -1095,9 +1174,12 @@ aiRoutes.post(
     responses: {
       200: { description: '建立成功' },
       401: { description: '需要登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId')
     const id = crypto.randomUUID()
@@ -1124,9 +1206,12 @@ aiRoutes.get(
     responses: {
       200: { description: '查詢成功' },
       401: { description: '需要登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   validator('query', sessionsQuerySchema),
   async (c) => {
     const userId = c.get('userId')
@@ -1165,10 +1250,13 @@ aiRoutes.get(
     responses: {
       200: { description: '查詢成功' },
       401: { description: '需要登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
       404: { description: 'Session 不存在或無權限' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId')
     const sessionId = c.req.param('id')
@@ -1228,10 +1316,13 @@ aiRoutes.delete(
     responses: {
       200: { description: '刪除成功' },
       401: { description: '需要登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
       404: { description: 'Session 不存在或無權限' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId')
     const sessionId = c.req.param('id')
@@ -1257,10 +1348,13 @@ aiRoutes.post(
     responses: {
       200: { description: '儲存成功' },
       401: { description: '需要登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
       404: { description: 'Session 不存在或無權限' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   validator('json', createMessageSchema),
   async (c) => {
     const userId = c.get('userId')
@@ -1326,10 +1420,11 @@ aiRoutes.post(
     description: '管理員觸發路線/岩場資料重建索引',
     responses: {
       200: { description: '索引成功' },
-      403: { description: '需要管理員權限' },
+      403: { description: '需要有效的管理員權限' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   adminMiddleware,
   validator('json', indexSchema),
   async (c) => {
@@ -1366,11 +1461,14 @@ aiRoutes.post(
     responses: {
       201: { description: '推薦生成成功' },
       401: { description: '未登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
       429: { description: '今日配額已用盡' },
       500: { description: 'AI 服務錯誤' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId') as string
     const isAdmin = c.get('user')?.role === 'admin'
@@ -1418,16 +1516,17 @@ aiRoutes.post(
 
     try {
       const recommendationService = new RecommendationService(c.env)
-      await recommendationService.generate(userId, 'manual')
+      const id = await recommendationService.generate(userId, 'manual', isAdmin)
+      if (!id) throw new Error('Recommendation unavailable')
 
-      // 取得剛插入的推薦
+      // 只讀取這次請求的結果，失敗或並行時不能以同帳號其他紀錄代替。
       const recommendation = await db
         .prepare(
           `SELECT * FROM user_recommendations
-           WHERE user_id = ? AND triggered_by = 'manual' AND status = 'success'
-           ORDER BY created_at DESC LIMIT 1`
+           WHERE id = ? AND user_id = ? AND triggered_by = 'manual' AND status = 'success'
+             AND EXISTS (SELECT 1 FROM users WHERE id=user_recommendations.user_id AND is_active=1 AND (?=0 OR role='admin'))`
         )
-        .bind(userId)
+        .bind(id, userId, isAdmin ? 1 : 0)
         .first<{
           id: string
           triggered_by: string
@@ -1436,8 +1535,9 @@ aiRoutes.post(
           created_at: string
         }>()
 
-      if (!recommendation) {
-        throw new Error('Recommendation generation failed silently')
+      const access = await currentTrainingAccess(db, userId, isAdmin)
+      if (!recommendation || !access) {
+        throw new Error('Recommendation unavailable')
       }
 
       return c.json(
@@ -1447,13 +1547,13 @@ aiRoutes.post(
             id: recommendation.id,
             triggered_by: recommendation.triggered_by,
             status: recommendation.status,
-            recommendation: JSON.parse(recommendation.recommendation),
+            recommendation: readRecommendation(recommendation.recommendation, access.allowCampus),
             created_at: recommendation.created_at,
           },
         },
         201
       )
-    } catch (error) {
+    } catch {
       if (!isAdmin) {
         await db
           .prepare(
@@ -1462,7 +1562,10 @@ aiRoutes.post(
           .bind(userId)
           .run()
       }
-      console.error('AI recommendations error:', error)
+      if (!(await canAccessAccount(db, userId, isAdmin))) {
+        return c.json({ success: false, error: 'Forbidden', message: '帳號或權限已失效' }, 403)
+      }
+      console.warn('AI recommendation unavailable')
       return c.json(
         { success: false, error: 'AIError', message: '推薦生成失敗，請稍後再試。' },
         500
@@ -1484,16 +1587,20 @@ aiRoutes.get(
     responses: {
       200: { description: '推薦歷史列表' },
       401: { description: '未登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId') as string
     const db = c.env.DB
 
-    const limitParam = parseInt(c.req.query('limit') ?? '10', 10)
-    const offset = parseInt(c.req.query('offset') ?? '0', 10)
-    const limit = Math.min(Math.max(1, limitParam), 50)
+    const limitParam = Number(c.req.query('limit') ?? 10)
+    const offsetParam = Number(c.req.query('offset') ?? 0)
+    const limit = Number.isSafeInteger(limitParam) ? Math.min(Math.max(1, limitParam), 50) : 10
+    const offset = Number.isSafeInteger(offsetParam) ? Math.max(0, offsetParam) : 0
 
     const [rows, totalRow] = await Promise.all([
       db
@@ -1520,13 +1627,16 @@ aiRoutes.get(
         .first<{ count: number }>(),
     ])
 
+    const access = await currentTrainingAccess(db, userId, c.get('user')?.role === 'admin')
+    if (!access)
+      return c.json({ success: false, error: 'Forbidden', message: '帳號或權限已失效' }, 403)
     return c.json({
       success: true,
       data: (rows.results ?? []).map((r) => ({
         id: r.id,
         triggered_by: r.triggered_by,
         status: r.status,
-        recommendation: JSON.parse(r.recommendation),
+        recommendation: readRecommendation(r.recommendation, access.allowCampus),
         created_at: r.created_at,
       })),
       total: totalRow?.count ?? 0,
@@ -1582,9 +1692,12 @@ aiRoutes.get(
     responses: {
       200: { description: '成功' },
       401: { description: '未登入' },
+      403: { description: '畫面帳號不符、帳號或權限已失效' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
+  checkScreenOwner,
   async (c) => {
     const userId = c.get('userId') as string
     c.header('Cache-Control', 'private, no-store')
@@ -1618,11 +1731,13 @@ aiRoutes.get(
       200: { description: '原始訊息' },
       400: { description: '參數錯誤' },
       401: { description: '未登入' },
+      403: { description: '帳號或權限已失效' },
       404: { description: '來源不存在' },
       409: { description: '版本或帳號已變更' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   validator('param', memoryParams),
   validator('query', memoryVersionQuery, (result, c) => {
     if (!result.success) return c.json(invalid, 400)
@@ -1648,11 +1763,13 @@ aiRoutes.put(
       200: { description: '修正成功' },
       400: { description: '內容無效' },
       401: { description: '未登入' },
+      403: { description: '帳號或權限已失效' },
       404: { description: '記憶不存在' },
       409: { description: '版本或帳號已變更' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   validator('param', memoryParams),
   validator('json', correction, (result, c) => {
     if (!result.success) return c.json(invalid, 400)
@@ -1691,10 +1808,12 @@ aiRoutes.delete(
       409: { description: '版本或帳號已變更' },
       204: { description: '刪除成功' },
       401: { description: '未登入' },
+      403: { description: '帳號或權限已失效' },
       404: { description: '記憶不存在或不屬於該用戶' },
     },
   }),
   authMiddleware,
+  requireActiveAccount,
   validator('param', memoryParams),
   validator('query', z.union([memoryVersionQuery, z.object({}).strict()]), (result, c) => {
     if (!result.success) return c.json(invalid, 400)

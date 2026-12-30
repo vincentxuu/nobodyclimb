@@ -715,6 +715,7 @@
     "dateLabel": "目标日期（可选）",
     "creating": "创建中...",
     "createGoal": "创建目标",
+    "loadError": "无法加载攀岩目标。",
     "emptyTitle": "还没设置目标",
     "emptyHint": "试试告诉 AI 助理你的攀岩目标，或点击上方「添加目标」按钮设置！",
     "achievedWithCount": "已达成（{count}）",

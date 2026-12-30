@@ -1,3 +1,5 @@
+import { safetyOutput } from '../services/agent/safety'
+
 // 保守的儲存過濾器，與分流、同意授權分開。命中時整段略過，避免局部遮蔽後仍可還原。
 const privatePatterns = [
   /痛|疼|傷|伤|腫|肿|扭到|骨折|流血|出血|麻木|復健|复健|病歷|病历|就醫|就医|診斷|诊断|心理|焦慮|焦虑|憂鬱|抑郁|恐慌|自殘|自残|自殺|自杀|不安障害|けが|ケガ|リハビリ/,
@@ -58,11 +60,10 @@ export function canCacheAnswer(
   request: { query: string; chat_history?: Array<{ content: string }>; no_cache?: boolean },
   response: unknown
 ) {
-  return (
-    !request.no_cache &&
-    !privateTurn(request.query, request.chat_history) &&
-    !hasPrivateText(JSON.stringify(response))
-  )
+  if (request.no_cache || privateTurn(request.query, request.chat_history)) return false
+  const text = JSON.stringify(response)
+  // 所有回答路徑共用。需即時核對年齡的內容也不存入回答快取。
+  return !hasPrivateText(text) && !safetyOutput(request.query, text, false)
 }
 
 // 三個模型入口共用同一個目標篩選條件，不影響使用者本人讀取。

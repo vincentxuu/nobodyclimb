@@ -71,8 +71,24 @@ export const FINAL_ANSWER_PROMPT =
  */
 const TOOL_CALL_TEXT_PATTERN = /^\[呼叫工具:/
 
+function emptyRouteNotice(locale: string) {
+  switch (locale) {
+    case 'en':
+      return 'I found no matching routes, so I can’t verify the grade or other details. Try another route name, specify the crag, or broaden the search.'
+    case 'ja':
+      return '条件に合うルートが見つかりませんでした。グレードや詳細は確認できません。岩場名やルートの別名を教えていただくか、検索条件を変えてみてください。'
+    case 'ko':
+      return '조건에 맞는 루트를 찾지 못했습니다. 난이도와 세부 정보는 확인할 수 없어요. 암장 이름이나 루트의 다른 이름을 알려 주시거나 검색 조건을 바꿔 보세요.'
+    case 'zh-CN':
+      return '目前找不到符合条件的路线，无法确认难度或其他细节。可以补充岩场名称、提供路线别名，或调整筛选条件再查一次。'
+    default:
+      return '目前找不到符合條件的路線，無法確認難度或其他細節。可以補充岩場名稱、提供路線別名，或調整篩選條件再查一次。'
+  }
+}
+
 interface EngineResult {
-  fixedGoalNotice?: true
+  fixedNotice?: 'goal' | 'empty_routes'
+  replacedLength?: number
   answer: string
   turnCount: number
   toolCallCount: number
@@ -111,6 +127,25 @@ export async function runAgentLoop(
   // 追蹤同一 tool 連續失敗次數
   const consecutiveFailures: Map<string, number> = new Map()
 
+  // 允許模型改用其他名稱或工具再查。僅取得零筆路線結果時，不向使用者轉送推測的資訊。
+  let emptyRouteSearch = false
+  let usableToolResult = false
+  const hasOnlyEmptyRoutes = () => emptyRouteSearch && !usableToolResult
+  const noRoutes = async (replacedLength: number): Promise<EngineResult> => {
+    throwIfAborted(opts.signal)
+    const answer = emptyRouteNotice(ctx.locale)
+    await opts.onToken?.(answer)
+    return {
+      answer,
+      fixedNotice: 'empty_routes',
+      replacedLength,
+      turnCount: turn,
+      toolCallCount: totalToolCalls,
+      turnTraces,
+      sources: [],
+    }
+  }
+
   // 已推送給前端、尚未作廢的正文字數；> 0 時若該輪內容不採用就要 reset
   let streamedChars = 0
   const resetStreamed = async () => {
@@ -144,7 +179,8 @@ export async function runAgentLoop(
     let cbState: string | undefined
     // 第一輪若沒呼叫工具，正文會被丟棄並強制重試，所以第一輪（有工具可用時）不串流。
     // 之後的輪次多半就是最終答案，逐 token 推送；若結果是 tool call 或被判定不是答案，再 reset。
-    const streamThisTurn = !!opts.onToken && (turn > 1 || registry.getToolNames().length === 0)
+    const streamThisTurn =
+      !!opts.onToken && !hasOnlyEmptyRoutes() && (turn > 1 || registry.getToolNames().length === 0)
     const turnOnToken = streamThisTurn
       ? createTurnTokenForwarder(opts.onToken!, (n) => {
           streamedChars += n
@@ -246,6 +282,10 @@ export async function runAgentLoop(
         reasoningChars,
       })
 
+      if (hasOnlyEmptyRoutes()) {
+        endSpan(turnSpan, { output: { empty_route_results: true } })
+        return noRoutes(response.content?.length ?? 0)
+      }
       // 沒有 tool calls 但 content 為空（典型：thinking 吃光 max_tokens），或 content 只是模仿歷史裡
       // 「[呼叫工具: xxx]」的純文字（2026-09-19 preview 實測：GLM-4.7-flash 關 thinking 後第二輪
       // 直接吐 `[呼叫工具: user_profile]`，8 個 token）→ 都不是答案，跳出 loop 走下方不帶工具的收尾 call
@@ -298,6 +338,10 @@ export async function runAgentLoop(
     for (const r of toolResults) {
       const sources = r.metadata?.sources as AgentRouteSource[] | undefined
       if (sources?.length) collectedSources.push(sources)
+      // 已知零筆的查詢不能因下一次工具失敗而解除限制。只有真正取得其他結果才能產生回答。
+      if (r.isError || r.metadata?.failed === true || r.metadata?.rejected === true) continue
+      if (r.metadata?.resultCount !== 0) usableToolResult = true
+      else if (r.toolName === 'search_routes') emptyRouteSearch = true
     }
 
     turnTraces.push({
@@ -338,7 +382,7 @@ export async function runAgentLoop(
       throwIfAborted(opts.signal)
       return {
         answer: notice,
-        fixedGoalNotice: true,
+        fixedNotice: 'goal',
         turnCount: turn,
         toolCallCount: totalToolCalls,
         turnTraces,
@@ -363,6 +407,8 @@ export async function runAgentLoop(
   }
 
   throwIfAborted(opts.signal)
+
+  if (hasOnlyEmptyRoutes()) return noRoutes(0)
 
   // maxTurns / tokenBudget 到達、或最後一輪 content 為空 → 做一次不帶 tools 的 final call
   const finalMessages = [...messages]

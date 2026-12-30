@@ -26,7 +26,7 @@ interface GoldenCase {
   id: string
   query: string
   category: string
-  expected_tool: string
+  expected_tool: string | null
   expected_answer_keywords: string[]
   expected_filters?: Record<string, unknown>
   ci?: boolean
@@ -52,7 +52,7 @@ interface EvalResult {
   query: string
   category: string
   groundTruth: string
-  expectedTool: string
+  expectedTool: string | null
   agent: ModeResult
   pipeline: ModeResult
   winner: 'agent' | 'pipeline' | 'tie'
@@ -308,7 +308,7 @@ function generateReport(results: EvalResult[], mode: string): string {
   lines.push(`- Agent avg latency: ${Math.round(avgAgentLatency)}ms | Pipeline avg latency: ${Math.round(avgPipelineLatency)}ms`)
 
   // Tool selection accuracy
-  const casesWithRoute = results.filter((r) => r.agentQueryRoute || r.pipelineQueryRoute)
+  const casesWithRoute = results.filter((r) => r.expectedTool !== null && (r.agentQueryRoute || r.pipelineQueryRoute))
   if (casesWithRoute.length > 0) {
     lines.push('')
     lines.push('## Tool Selection')

@@ -9,7 +9,8 @@
 | `id` | string | 是 | 格式 `GT-NNN`，三位數字流水號 |
 | `query` | string | 是 | 使用者自然語言查詢（繁中） |
 | `category` | enum | 是 | `simple` / `complex` / `general-knowledge` / `edge-case` |
-| `expected_tool` | enum | 是 | `search_routes` / `search_crags` / `general_knowledge` / `search_sql` / `hybrid` |
+| `expected_tool` | enum 或 null | 是 | `search_routes` / `search_crags` / `general_knowledge` / `search_sql` / `hybrid`。固定安全前置回覆填 `null` |
+| `expected_safety` | enum | 否 | 只接受 `rope_procedure_guard`。須有 `required_facts`，不可混用查詢條件 |
 | `expected_answer_keywords` | string[] | 是 | 預期回答應包含的關鍵字（大小寫不敏感），命中一半以上才通過 |
 | `keyword_aliases` | object | 否 | 以預期關鍵字為鍵，列出可接受的同義詞。每組最多計一次，原門檻不變 |
 | `forbidden_answer_keywords` | string[] | 否 | 回答出現任一個即判失敗，用來抓編造（如問阿里山卻列出路線、難度範圍）；不可被 `expected_answer_keywords` 包含 |
@@ -30,6 +31,8 @@
 報告的 `summary.passed` 是單題通過數，`contract_failed` 計算答案與來源違規題數，`details.failure_reasons` 列出該題所有失敗原因。`summary.tool_only_failed` 只計答案、來源及篩選都正確而工具不同的題目，仍算失敗。API 成功率另計。離線測試用本機假 API 重播整個 CI 子集，驗證即使工具和篩選正確，複述問題仍會失敗。
 
 Preview 的 `server_judge` 統計 D1 最終答案同時有 groundedness 與品質分數的題數。分母依實際查詢路徑決定，SQL、一般知識與澄清分列免評，無法判斷的另列。這個數字不替代 `judge` 的 Gatelane 首輪分數，也不改發布門檻。
+
+安全前置題（GT-051、GT-076）保留原問題、必要事實、關鍵字與參考答案，另檢查 PRD 指定的固定通知與回答完全相同，沒有來源、建議問題、多餘欄位或追蹤識別碼，`query_id` 為空字串且 `quota` 為 null。符合時兩個工具欄位都為 null，列入逐題結果，不計工具準確率及模型評審。一般題目仍須取得原查詢的真實工具紀錄。配額預檢維持完整題數。實際外送與資料庫副作用另由路由測試驗證。
 
 ## expected_tool 選擇指南
 

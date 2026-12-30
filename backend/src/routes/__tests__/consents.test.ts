@@ -1,14 +1,19 @@
 import { readFileSync } from 'node:fs'
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { SignJWT } from 'jose'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readSharedAscent, resolveShare, type ShareRequest } from '../../repositories/consents'
 import { grantResourceShare } from '../../services/domain/consents'
 import type { Env } from '../../types'
 import { consentRoutes } from '../consents'
+import { localD1 } from './local-d1'
 
 const migration = readFileSync(
   new URL('../../../migrations/0091_consent_records.sql', import.meta.url),
+  'utf8'
+)
+const operationMigration = readFileSync(
+  new URL('../../../migrations/0099_consent_share_operations.sql', import.meta.url),
   'utf8'
 )
 const secret = crypto.randomUUID()
@@ -24,20 +29,8 @@ beforeEach(() => {
   );
   INSERT INTO user_route_ascents VALUES ('trip-a','alice','flash',1,'private'),('foreign','carol','attempt',2,'hidden');`)
   sqlite.exec(migration)
-  db = {
-    prepare(sql: string) {
-      const stmt = sqlite.prepare(sql)
-      return {
-        bind(...args: SQLInputValue[]) {
-          return {
-            first: async () => stmt.get(...args) ?? null,
-            all: async () => ({ results: stmt.all(...args) }),
-            run: async () => stmt.run(...args),
-          }
-        },
-      }
-    },
-  } as unknown as D1Database
+  sqlite.exec(operationMigration)
+  db = localD1(sqlite)
 })
 afterEach(() => sqlite.close())
 async function call(path = '/', body?: unknown, user = 'alice', expected = user) {
@@ -63,6 +56,7 @@ const grant = { granted: true, revision: 0 }
 const ptGrant = { ...grant, pt_resources: ['pain_log', 'ascent'] }
 const withdraw = { granted: false, revision: 1 }
 const trip: ShareRequest = {
+  operationId: 'trip-1',
   owner: 'alice',
   recipient: 'bob',
   scope: 'location',
@@ -74,10 +68,11 @@ const trip: ShareRequest = {
 
 describe('同意中心', () => {
   it('新資料庫和升級的結構一致，預設不勾選且讀取不寫同意', async () => {
-    expect(readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8')).toContain(
-      migration
-    )
+    const schema = readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8')
+    expect(schema).toContain(migration)
+    expect(schema).toContain(operationMigration)
     sqlite.exec(migration)
+    sqlite.exec(operationMigration)
     expect((await call()).data).toEqual({
       consents: ['health', 'pt', 'location', 'reflection'].map((scope) => ({
         scope,
@@ -147,7 +142,10 @@ describe('同意中心', () => {
     expect(await resolveShare(db, id, 'bob')).toBeNull()
     expect(await grantResourceShare(db, trip)).toBeNull()
     expect((await call()).data.shares).toEqual([])
-    expect(await grantResourceShare(db, { ...trip, revision: 3 })).toBeTruthy()
+    expect(await grantResourceShare(db, { ...trip, revision: 3 })).toBeNull()
+    const next = { ...trip, operationId: 'after-renewal' }
+    expect(await grantResourceShare(db, next)).toBeNull()
+    expect(await grantResourceShare(db, { ...next, revision: 3 })).toBeTruthy()
   })
   it('健康內容需兩項同意，撤回健康不影響單獨分享的攀登紀錄', async () => {
     const log: ShareRequest = { ...trip, scope: 'pt', resourceType: 'pain_log', healthRevision: 1 }
@@ -156,11 +154,23 @@ describe('同意中心', () => {
     await call('/health', grant)
     expect(await grantResourceShare(db, { ...log, healthRevision: undefined })).toBeNull()
     const pain = await grantResourceShare(db, log)
-    const ascent = await grantResourceShare(db, { ...trip, scope: 'pt', resourceType: 'ascent' })
+    const ascent = await grantResourceShare(db, {
+      ...trip,
+      operationId: 'ascent-1',
+      scope: 'pt',
+      resourceType: 'ascent',
+    })
     expect(await resolveShare(db, pain!.id, 'bob')).toBeTruthy()
+    expect(await grantResourceShare(db, log)).toEqual(pain)
     await call('/health', withdraw)
+    expect(await grantResourceShare(db, log)).toBeNull()
     await call('/health', { ...grant, revision: 2 })
     expect(await resolveShare(db, pain!.id, 'bob')).toBeNull()
+    expect(await grantResourceShare(db, log)).toBeNull()
+    expect(await grantResourceShare(db, { ...log, healthRevision: 3 })).toBeNull()
+    const next = { ...log, operationId: 'health-renewed' }
+    expect(await grantResourceShare(db, next)).toBeNull()
+    expect(await grantResourceShare(db, { ...next, healthRevision: 3 })).toBeTruthy()
     expect(await resolveShare(db, ascent!.id, 'bob')).toBeTruthy()
   })
   it('分享需有效期限且單筆撤銷限定本人', async () => {
@@ -172,10 +182,121 @@ describe('同意中心', () => {
     expect((await call('/shares/' + id, undefined, 'bob')).status).toBe(404)
     expect((await call('/shares/' + id)).status).toBe(200)
     expect(await resolveShare(db, id, 'bob')).toBeNull()
-    const other = await grantResourceShare(db, trip)
-    sqlite.prepare("UPDATE consent_shares SET expires_at=datetime('now') WHERE id=?").run(other!.id)
+    expect(await grantResourceShare(db, trip)).toBeNull()
+    const next = { ...trip, operationId: 'expire-soon' }
+    const other = await grantResourceShare(db, next)
+    const expired = { ...next, expiresAt: '2000-01-01T00:00:00.000Z' }
+    sqlite
+      .prepare('UPDATE consent_shares SET expires_at=? WHERE id=?')
+      .run(expired.expiresAt, other!.id)
     expect(await resolveShare(db, other!.id, 'bob')).toBeNull()
+    expect(await grantResourceShare(db, expired)).toBeNull()
+    expect(await grantResourceShare(db, next)).toBeNull()
     expect((await call()).data.shares).toEqual([])
+  })
+})
+
+describe('分享操作重送', () => {
+  it.each([
+    '',
+    '  ',
+    ' trip-1',
+    'trip-1\n',
+    undefined,
+  ])('拒絕缺漏或前後帶空白的操作 ID %s', async (operationId) => {
+    await call('/location', grant)
+    expect(await grantResourceShare(db, { ...trip, operationId } as ShareRequest)).toBeNull()
+    expect((await call()).data.shares).toEqual([])
+  })
+  it('並行及稍後重送只建立一筆，不同操作可以分別撤銷', async () => {
+    await call('/location', grant)
+    const [first, retry] = await Promise.all([
+      grantResourceShare(db, trip),
+      grantResourceShare(db, trip),
+    ])
+    expect(first).toBeTruthy()
+    expect(retry).toEqual(first)
+    const writes = () => sqlite.prepare('SELECT total_changes() AS n').get()
+    const previous = writes()
+    expect(await grantResourceShare(db, { ...trip })).toEqual(first)
+    expect(writes()).toEqual(previous)
+    const other = { ...trip, operationId: 'trip-2' }
+    const second = await grantResourceShare(db, other)
+    expect(second!.id).not.toBe(first!.id)
+    expect(sqlite.prepare('SELECT count(*) n FROM consent_shares').get()).toEqual({ n: 2 })
+    expect((await call('/shares/' + first!.id)).status).toBe(200)
+    expect(await grantResourceShare(db, trip)).toBeNull()
+    expect(await grantResourceShare(db, other)).toEqual(second)
+    expect((await call()).data.shares).toEqual([
+      {
+        id: second!.id,
+        recipient_id: 'bob',
+        resource_type: 'trip',
+        scope: 'location',
+        expires_at: trip.expiresAt,
+      },
+    ])
+  })
+  it('同一操作同時送往不同收件人時，只能為其中一人建立分享', async () => {
+    await call('/location', grant)
+    const recipients = ['bob', 'carol']
+    const results = await Promise.all(
+      recipients.map((recipient) => grantResourceShare(db, { ...trip, recipient }))
+    )
+    expect(results.filter(Boolean)).toHaveLength(1)
+    const winner = results.findIndex(Boolean)
+    const id = results[winner]!.id
+    expect(await resolveShare(db, id, recipients[winner])).toBeTruthy()
+    expect(await resolveShare(db, id, recipients[1 - winner])).toBeNull()
+    expect((await call()).data.shares).toHaveLength(1)
+  })
+  it('重送不能更換收件人、內容、授權類別或期限', async () => {
+    await call('/location', grant)
+    await call('/reflection', grant)
+    const first = await grantResourceShare(db, trip)
+    for (const changed of [
+      { recipient: 'carol' },
+      { resourceId: 'trip-b' },
+      { scope: 'reflection', resourceType: 'reflection' },
+      { expiresAt: '2099-06-01T00:00:00.000Z' },
+    ] as const) {
+      expect(await grantResourceShare(db, { ...trip, ...changed })).toBeNull()
+    }
+    expect(await grantResourceShare(db, trip)).toEqual(first)
+    expect((await call()).data.shares).toHaveLength(1)
+  })
+  it('各帳號獨立驗證同一操作 ID，不能借用他人的同意或連結', async () => {
+    await call('/location', grant)
+    const first = await grantResourceShare(db, trip)
+    const other = { ...trip, owner: 'carol' }
+    expect(await grantResourceShare(db, other)).toBeNull()
+    await call('/location', grant, 'carol')
+    const second = await grantResourceShare(db, other)
+    expect(second!.id).not.toBe(first!.id)
+    expect(await grantResourceShare(db, other)).toEqual(second)
+    expect(await grantResourceShare(db, trip)).toEqual(first)
+    expect(await resolveShare(db, second!.id, 'bob')).toMatchObject({ user_id: 'carol' })
+    expect(await resolveShare(db, first!.id, 'bob')).toMatchObject({ user_id: 'alice' })
+  })
+  it('接收人刪帳後即使以相同 ID 重建帳號也不能重新核發', async () => {
+    await call('/location', grant)
+    expect(await grantResourceShare(db, trip)).toBeTruthy()
+    sqlite.exec("DELETE FROM users WHERE id='bob'; INSERT INTO users(id) VALUES ('bob')")
+    expect(await grantResourceShare(db, trip)).toBeNull()
+    expect(await grantResourceShare(db, { ...trip, recipient: 'carol' })).toBeNull()
+    expect((await call()).data.shares).toEqual([])
+    sqlite.exec("DELETE FROM users WHERE id='alice'")
+    expect(sqlite.prepare('SELECT * FROM consent_share_operations').all()).toEqual([])
+  })
+  it('操作寫入失敗會一併回滾分享', async () => {
+    await call('/location', grant)
+    sqlite.exec(
+      "CREATE TRIGGER fail_op BEFORE INSERT ON consent_share_operations BEGIN SELECT RAISE(ABORT,'fail_op'); END;"
+    )
+    await expect(grantResourceShare(db, trip)).rejects.toThrow('fail_op')
+    expect(sqlite.prepare('SELECT * FROM consent_shares').all()).toEqual([])
+    sqlite.exec('DROP TRIGGER fail_op')
+    expect(await grantResourceShare(db, trip)).toBeTruthy()
   })
 })
 
@@ -199,7 +320,8 @@ describe('分享撤權與停用帳號', () => {
     sqlite.prepare('UPDATE users SET is_active=1 WHERE id=?').run(account)
     expect(await resolveShare(db, link!.id, 'bob')).toBeNull()
     expect((await call()).data.shares).toEqual([])
-    const fresh = await grantResourceShare(db, trip)
+    expect(await grantResourceShare(db, trip)).toBeNull()
+    const fresh = await grantResourceShare(db, { ...trip, operationId: 'after-reactivation' })
     expect(fresh!.id).not.toBe(link!.id)
     expect(await resolveShare(db, fresh!.id, 'bob')).toBeTruthy()
   })
@@ -251,7 +373,12 @@ describe('PT 資料類別逐項決定', () => {
       pt_resources: ['pain_log', 'ascent'],
     })
     const pain: ShareRequest = { ...trip, scope: 'pt', resourceType: 'pain_log', healthRevision: 1 }
-    const ascent: ShareRequest = { ...trip, scope: 'pt', resourceType: 'ascent' }
+    const ascent: ShareRequest = {
+      ...trip,
+      operationId: 'ascent-1',
+      scope: 'pt',
+      resourceType: 'ascent',
+    }
     expect(await grantResourceShare(db, { ...pain, resourceType: 'injury_summary' })).toBeNull()
     expect(await grantResourceShare(db, { ...pain, resourceType: 'rehab_log' })).toBeNull()
     const a = await grantResourceShare(db, ascent)
@@ -274,7 +401,10 @@ describe('PT 資料類別逐項決定', () => {
     expect((await call('/pt', { ...ptGrant, revision: 2 })).status).toBe(200)
     expect(await resolveShare(db, b!.id, 'bob')).toBeNull()
     expect(await resolveShare(db, a!.id, 'bob')).toBeTruthy()
-    expect(await grantResourceShare(db, { ...pain, revision: 3 })).toBeTruthy()
+    expect(await grantResourceShare(db, { ...pain, revision: 3 })).toBeNull()
+    expect(
+      await grantResourceShare(db, { ...pain, operationId: 'pain-renewed', revision: 3 })
+    ).toBeTruthy()
     expect((await call('/pt', { ...withdraw, revision: 3 })).data).toMatchObject({
       granted: false,
       pt_resources: [],
@@ -294,6 +424,7 @@ describe('PT 資料類別逐項決定', () => {
     for (const resourceType of ['injury_summary', 'pain_log', 'rehab_log', 'ascent'] as const) {
       const link = await grantResourceShare(db, {
         ...trip,
+        operationId: resourceType,
         scope: 'pt',
         resourceType,
         ...(resourceType === 'ascent' ? {} : { healthRevision: 1 }),
@@ -303,7 +434,12 @@ describe('PT 資料類別逐項決定', () => {
     expect((await call('/', undefined, 'bob')).data.consents[1].pt_resources).toEqual([])
   })
 
-  const record: ShareRequest = { ...trip, scope: 'pt', resourceType: 'ascent' }
+  const record: ShareRequest = {
+    ...trip,
+    operationId: 'ascent-1',
+    scope: 'pt',
+    resourceType: 'ascent',
+  }
   it.each(['foreign', 'missing'])('拒絕建立非本人或不存在的攀登紀錄分享 %s', async (resourceId) => {
     await call('/pt', ptGrant)
     expect(await grantResourceShare(db, { ...record, resourceId })).toBeNull()
@@ -349,6 +485,7 @@ describe('PT 資料類別逐項決定', () => {
     expect(await resolveShare(db, link!.id, 'bob')).toBeNull()
     expect(await readSharedAscent(db, link!.id, 'bob')).toBeNull()
     expect((await call()).data.shares.map((s: { id: string }) => s.id)).toEqual([location!.id])
-    expect(await grantResourceShare(db, record)).toBeTruthy()
+    expect(await grantResourceShare(db, record)).toBeNull()
+    expect(await grantResourceShare(db, { ...record, operationId: 'ascent-renewed' })).toBeTruthy()
   })
 })

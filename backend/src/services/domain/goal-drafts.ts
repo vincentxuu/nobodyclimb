@@ -10,6 +10,8 @@ import type { GoalDraftOutcome } from '@nobodyclimb/types'
 import { aiRequestIssuedAt } from '@nobodyclimb/utils'
 import { generateId } from '../../utils/id'
 import { taipeiToday } from '../../utils/taipei-date'
+import { retainGoalDraftOutcome } from '../agent/trace'
+import { adultTrainingGuard, restrictedTraining, visibleGoals } from './goal-training'
 
 /** 草稿票證有效期（24 小時） */
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000
@@ -50,6 +52,7 @@ interface GoalDraftRow {
   goal_id: string | null
   payload: string
   operation_id: string | null
+  query_log_id: string | null
   goal_title: string | null
   approval_token_hash: string
   undo_token_hash: string | null
@@ -196,6 +199,26 @@ function assertTargetDateNotPast(draft: GoalDraft): void {
   }
 }
 
+const CLEANUP_BATCH_SIZE = 100
+
+function expiredGoalDrafts(db: D1Database, now: string) {
+  return db
+    .prepare(`DELETE FROM goal_drafts WHERE id IN (
+      SELECT id FROM goal_drafts WHERE COALESCE(undo_expires_at, expires_at) <= ?
+      ORDER BY COALESCE(undo_expires_at, expires_at) LIMIT ?
+    )`)
+    .bind(now, CLEANUP_BATCH_SIZE)
+}
+
+// 沿用每日排程，沒有新草稿時也會清掉過期資料。單次限制五批以免長時間佔用 D1。
+export async function cleanupExpiredGoalDrafts(db: D1Database): Promise<void> {
+  const now = new Date().toISOString()
+  for (let batch = 0; batch < 5; batch++) {
+    const { meta } = await expiredGoalDrafts(db, now).run()
+    if (meta.changes < CLEANUP_BATCH_SIZE) break
+  }
+}
+
 /**
  * 建立一張目標變更草稿卡。
  * progress / achieve 僅允許針對本人且仍為 active 的目標建立。
@@ -213,7 +236,12 @@ export async function createGoalDraft(
 ): Promise<GoalDraftCard> {
   const draft = goalDraftSchema.parse(payload)
   assertTargetDateNotPast(draft)
-  const { goalId, goalRevision, goalTitle, preview } = await describeProposal(db, userId, draft)
+  const { goalId, goalRevision, goalTitle, preview, snapshot } = await describeProposal(
+    db,
+    userId,
+    draft
+  )
+  const restricted = restrictedTraining(draft, snapshot)
   const approvalToken = generateSecretToken()
   const serialized = JSON.stringify(draft)
   const now = new Date()
@@ -231,11 +259,7 @@ export async function createGoalDraft(
   })
 
   // 隨建立新草稿分批清掉到期資料，避免長期留存目標快照。
-  const cleanup = db
-    .prepare(`DELETE FROM goal_drafts WHERE id IN (
-      SELECT id FROM goal_drafts WHERE COALESCE(undo_expires_at, expires_at) <= ? LIMIT 100
-    )`)
-    .bind(createdAt)
+  const cleanup = expiredGoalDrafts(db, createdAt)
 
   if (operationId) {
     const existing = await db
@@ -267,7 +291,8 @@ export async function createGoalDraft(
           `UPDATE goal_drafts
            SET payload = ?, goal_title = ?, approval_token_hash = ?
            WHERE ${ACTIVE_OWNER_SQL} AND id = ? AND user_id = ? AND operation_id = ? AND status = 'pending'
-             AND action = ? AND goal_id IS ? AND goal_revision IS ? AND expires_at > ? AND expires_at > ${DB_NOW_SQL}`
+             AND action = ? AND goal_id IS ? AND goal_revision IS ? AND expires_at > ? AND expires_at > ${DB_NOW_SQL}
+             ${restricted ? adultTrainingGuard('goal_drafts.user_id') : ''}`
         )
         .bind(
           serialized,
@@ -301,7 +326,8 @@ export async function createGoalDraft(
            id, user_id, action, goal_id, payload, operation_id, goal_title, approval_token_hash,
            status, expires_at, created_at, goal_revision
          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?
-         WHERE EXISTS(SELECT 1 FROM users WHERE id = ? AND is_active = 1)`
+         WHERE EXISTS(SELECT 1 FROM users WHERE id = ? AND is_active = 1
+           ${restricted ? adultTrainingGuard('users.id') : ''})`
         )
         .bind(
           id,
@@ -318,7 +344,10 @@ export async function createGoalDraft(
           userId
         ),
     ])
-    if (inserted.meta.changes !== 1) throw new GoalDraftError(404, 'Not Found', '找不到可用帳號')
+    if (inserted.meta.changes !== 1) {
+      if (restricted) throw new GoalDraftError(409, 'Conflict', '目前的年齡設定不適用此訓練')
+      throw new GoalDraftError(404, 'Not Found', '找不到可用帳號')
+    }
   } catch (error) {
     // 兩個重送同時建立：唯一索引擋下後者，回報衝突而不是多一張
     if (operationId && String(error).includes('UNIQUE')) {
@@ -444,8 +473,11 @@ export async function confirmGoalDraft(
   const undoExpiresAt = new Date(now.getTime() + UNDO_TTL_MS).toISOString()
   const attemptAt = nowIso
 
-  const pendingExistsSql = `EXISTS (
+  // 同時檢查最初交付、本人編輯和被修改的正式目標。年齡在批次寫入前仍可能變更。
+  const original = goalDraftSchema.parse(JSON.parse(row.payload))
+  const pendingExistsSql = (goal: GoalSnapshot | null) => `EXISTS (
     SELECT 1 FROM goal_drafts WHERE ${PENDING_DRAFT_SQL} AND expires_at > ${DB_NOW_SQL}
+    ${restrictedTraining(original, parsed, goal) ? adultTrainingGuard('goal_drafts.user_id') : ''}
   )`
   const pendingParams: Array<string | null> = [
     row.payload,
@@ -484,7 +516,7 @@ export async function confirmGoalDraft(
            target_date, achieved_at, created_at, updated_at
          )
          SELECT ?, ?, ?, ?, ?, NULL, 'active', ?, ?, NULL, ?, ?
-         WHERE ${pendingExistsSql}`
+         WHERE ${pendingExistsSql(before)}`
       )
       .bind(
         goalId,
@@ -527,7 +559,7 @@ export async function confirmGoalDraft(
            SET current_value = ?, updated_at = ?
            WHERE id = ? AND user_id = ? AND status = 'active'
              AND ${GOAL_MATCH_SQL}
-             AND ${pendingExistsSql}`
+             AND ${pendingExistsSql(before)}`
         )
         .bind(
           parsed.current_value,
@@ -544,7 +576,7 @@ export async function confirmGoalDraft(
            SET status = 'achieved', achieved_at = ?, updated_at = ?
            WHERE id = ? AND user_id = ? AND status = 'active'
              AND ${GOAL_MATCH_SQL}
-             AND ${pendingExistsSql}`
+             AND ${pendingExistsSql(before)}`
         )
         .bind(attemptAt, attemptAt, goalId, userId, ...snapshotParams(before), ...pendingParams)
     }
@@ -596,6 +628,7 @@ export async function confirmGoalDraft(
     throw new GoalDraftError(409, 'Conflict', '草稿狀態已變更或目標已更新，請重試')
   }
 
+  await retainGoalDraftOutcome(db, userId, draftId, row.query_log_id)
   return { goal_id: goalId, undo_token: undoToken }
 }
 
@@ -604,7 +637,8 @@ export async function discardGoalDraft(
   db: D1Database,
   userId: string,
   draftId: string,
-  approvalToken: string
+  approvalToken: string,
+  reason: 'user' | 'safety' = 'user'
 ): Promise<void> {
   const nowIso = new Date().toISOString()
 
@@ -620,11 +654,15 @@ export async function discardGoalDraft(
     throw new GoalDraftError(410, 'Gone', '草稿已過期')
   }
 
+  // 尚未交付的受阻提案只留防重送所需狀態。不可清除別的分頁已接手的版本。
+  const withheld = reason === 'safety'
   const result = await db
     .prepare(
       `UPDATE goal_drafts
        SET status = 'discarded', discarded_at = ?
+       ${withheld ? ", payload = '{}', goal_title = NULL, goal_revision = NULL" : ''}
        WHERE ${ACTIVE_OWNER_SQL} AND id = ? AND user_id = ? AND approval_token_hash = ? AND status = 'pending'
+         ${withheld ? 'AND recovery_id IS NULL' : ''}
          AND expires_at > ? AND expires_at > ${DB_NOW_SQL}`
     )
     .bind(nowIso, draftId, userId, tokenHash, nowIso)
@@ -633,6 +671,7 @@ export async function discardGoalDraft(
   if (result.meta.changes !== 1) {
     throw new GoalDraftError(409, 'Conflict', '草稿狀態已變更')
   }
+  if (!withheld) await retainGoalDraftOutcome(db, userId, draftId, row.query_log_id)
 }
 
 /**
@@ -681,7 +720,11 @@ export async function undoGoalDraft(
     throw new GoalDraftError(409, 'Conflict', '復原快照無效')
   }
 
-  const draftPredicate = `${ACTIVE_OWNER_SQL} AND id = ? AND user_id = ? AND undo_token_hash = ? AND status = 'confirmed' AND undo_expires_at > ?`
+  // 移除剛建立的目標仍可復原，但不能把已不適用的舊訓練寫回去。
+  const restoreGuard = restrictedTraining(snapshot.before)
+    ? adultTrainingGuard('goal_drafts.user_id')
+    : ''
+  const draftPredicate = `${ACTIVE_OWNER_SQL} ${restoreGuard} AND id = ? AND user_id = ? AND undo_token_hash = ? AND status = 'confirmed' AND undo_expires_at > ?`
   const draftParams: string[] = [row.id, userId, tokenHash, nowIso]
   const goalId = snapshot.goal_id
 
@@ -754,6 +797,7 @@ export async function undoGoalDraft(
   if ((mutation.meta.changes !== 1 && !goalAlreadyGone) || claim.meta.changes !== 1) {
     throw new GoalDraftError(409, 'Conflict', '目標已有後續修改或操作已處理，無法復原')
   }
+  await retainGoalDraftOutcome(db, userId, draftId, row.query_log_id)
 }
 
 async function describeProposal(db: D1Database, userId: string, draft: GoalDraft) {
@@ -798,32 +842,43 @@ async function describeProposal(db: D1Database, userId: string, draft: GoalDraft
 const recoveryOwner = 'EXISTS (SELECT 1 FROM users WHERE id=goal_drafts.user_id AND is_active=1)'
 
 // 只為已核准輸出且仍是同一張卡的草稿開啟續編。較晚完成的舊請求不得替新提案解鎖。
-export async function enableGoalDraftRecovery(db: D1Database, userId: string, value: unknown) {
+export async function enableGoalDraftRecovery(
+  db: D1Database,
+  userId: string,
+  value: unknown,
+  queryId?: string
+) {
   const parsed = goalDraftCardSchema.safeParse(value)
   if (!parsed.success) return
   const card = parsed.data
   const payload = JSON.stringify(card.payload)
   const hash = await approvalHash(card.id, userId, payload, card.approval_token)
+  const guard = restrictedTraining(card.payload, { title: card.goal_title })
+    ? adultTrainingGuard('goal_drafts.user_id')
+    : ''
   await db
-    .prepare(`UPDATE goal_drafts SET recovery_id=? WHERE id=? AND user_id=? AND status='pending'
-   AND recovery_id IS NULL AND expires_at>? AND expires_at > ${DB_NOW_SQL} AND approval_token_hash=? AND payload=? AND ${recoveryOwner} RETURNING id`)
-    .bind(generateId(), card.id, userId, new Date().toISOString(), hash, payload)
+    .prepare(`UPDATE goal_drafts SET recovery_id=?,query_log_id=? WHERE id=? AND user_id=? AND status='pending'
+   AND recovery_id IS NULL AND expires_at>? AND expires_at > ${DB_NOW_SQL} AND approval_token_hash=? AND payload=? AND ${recoveryOwner} ${guard} RETURNING id`)
+    .bind(generateId(), queryId ?? null, card.id, userId, new Date().toISOString(), hash, payload)
     .first()
 }
 
 export async function listPendingGoalDrafts(db: D1Database, userId: string) {
   // 一次讀取候選列與當前目標，在伺服器核對原始快照。清單僅投影必要欄位。
   const rows = await db
-    .prepare(`SELECT goal_drafts.id,goal_drafts.action,goal_title,expires_at,recovery_id,goal_revision,
+    .prepare(`SELECT goal_drafts.id,goal_drafts.action,goal_title,expires_at,recovery_id,goal_revision,goal_drafts.payload,
       g.goal_type,g.title,g.target,g.current_value,g.status,g.notes,g.target_date,g.achieved_at,g.created_at,g.updated_at
     FROM goal_drafts LEFT JOIN user_goals g ON g.id=goal_drafts.goal_id AND g.user_id=goal_drafts.user_id
     WHERE goal_drafts.user_id=? AND goal_drafts.status='pending' AND recovery_id IS NOT NULL AND expires_at>? AND expires_at > ${DB_NOW_SQL}
       AND ${recoveryOwner} AND ((action='create' AND COALESCE(json_extract(goal_drafts.payload,'$.target_date'),'9999-12-31')>=?) OR g.status='active')
     ORDER BY expires_at,goal_drafts.id`)
     .bind(userId, new Date().toISOString(), taipeiToday())
-    .all<PendingGoalDraft & GoalRow & { goal_revision: string | null }>()
+    .all<PendingGoalDraft & GoalRow & { goal_revision: string | null; payload: string }>()
+  const eligible = await visibleGoals(db, userId, rows.results, (row) =>
+    restrictedTraining(JSON.parse(row.payload) as GoalDraft, row, { title: row.goal_title })
+  )
   const visible = await Promise.all(
-    rows.results.map(async (row) => {
+    eligible.map(async (row) => {
       if (
         row.action !== 'create' &&
         (await sha256Hex(JSON.stringify(snapshotFromRow(row)))) !== row.goal_revision
@@ -868,10 +923,13 @@ export async function resumeGoalDraft(
   const guard = snapshot
     ? `AND EXISTS (SELECT 1 FROM user_goals WHERE id=? AND user_id=? AND ${GOAL_MATCH_SQL})`
     : ''
+  const ageGuard = restrictedTraining(draft, snapshot)
+    ? adultTrainingGuard('goal_drafts.user_id')
+    : ''
   const updated = await db
     .prepare(`UPDATE goal_drafts SET recovery_id=?,approval_token_hash=?
    WHERE id=? AND user_id=? AND status='pending' AND recovery_id=? AND approval_token_hash=?
-   AND expires_at>? AND expires_at > ${DB_NOW_SQL} AND payload=? AND goal_revision IS ? AND ${recoveryOwner} ${guard}
+   AND expires_at>? AND expires_at > ${DB_NOW_SQL} AND payload=? AND goal_revision IS ? AND ${recoveryOwner} ${guard} ${ageGuard}
    RETURNING id`)
     .bind(
       generateId(),

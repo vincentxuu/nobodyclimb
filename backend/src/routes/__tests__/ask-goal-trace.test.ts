@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { goalDraftCardSchema } from '@nobodyclimb/schemas'
 import { SignJWT } from 'jose'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cleanupExpiredGoalDrafts } from '../../services/domain/goal-drafts'
 import type { Env } from '../../types'
 import { adminAiRoutes } from '../admin-ai'
 import { aiRoutes } from '../ai'
@@ -39,7 +40,7 @@ function database() {
   return sql
 }
 
-function model(plainText?: string, followup = answer, invalid = false) {
+function model(plainText?: string, followup = answer, invalid = false, proposal = proposed) {
   let turn = 0
   return vi.fn(
     async (
@@ -63,7 +64,7 @@ function model(plainText?: string, followup = answer, invalid = false) {
                   function: {
                     name: 'draft_goal_change',
                     arguments: JSON.stringify(
-                      invalid ? { ...proposed, goal_type: 'invalid' } : proposed
+                      invalid ? { ...proposal, goal_type: 'invalid' } : proposal
                     ),
                   },
                 },
@@ -80,6 +81,10 @@ function model(plainText?: string, followup = answer, invalid = false) {
 
 afterEach(() => vi.unstubAllGlobals())
 it.each([
+  { stream: false, locale: 'zh', notice: '', unsafe: 'answer' },
+  { stream: true, locale: 'zh', notice: '', unsafe: 'answer' },
+  { stream: false, locale: 'zh', notice: '', unsafe: 'card' },
+  { stream: true, locale: 'zh', notice: '', unsafe: 'card' },
   { stream: true, locale: 'zh', notice: '', failure: 'storage' },
   { stream: false, locale: 'zh', notice: '', failure: 'input' },
   { stream: true, locale: 'zh', notice: '', failure: 'input' },
@@ -89,6 +94,18 @@ it.each([
   { stream: false, locale: 'zh', mixed: true, notice: '請核對目標草稿。確認後才會更新攀岩目標。' },
   { stream: false, locale: 'zh', notice: '請核對目標草稿。確認後才會更新攀岩目標。' },
   { stream: true, locale: 'zh', notice: '請核對目標草稿。確認後才會更新攀岩目標。' },
+  { stream: true, locale: 'zh-CN', notice: '请核对目标草稿。确认后才会更新攀岩目标。' },
+  { stream: false, locale: 'zh-CN', notice: '请核对目标草稿。确认后才会更新攀岩目标。' },
+  {
+    stream: true,
+    locale: 'ko',
+    notice: '목표 초안을 확인해 주세요. 확인한 후에만 등반 목표가 변경됩니다.',
+  },
+  {
+    stream: false,
+    locale: 'ko',
+    notice: '목표 초안을 확인해 주세요. 확인한 후에만 등반 목표가 변경됩니다.',
+  },
   {
     stream: true,
     locale: 'en',
@@ -99,13 +116,14 @@ it.each([
     locale: 'ja',
     notice: '目標の下書きを確認してください。確定するまで目標は変更されません。',
   },
-])('從聊天起草到管理員歷史不保存草稿或票證（$locale 串流 $stream 純文字工具 $leak 混合 $mixed 失敗 $failure）', async ({
+])('從聊天起草到管理員歷史不保存草稿或票證（$locale 串流 $stream 純文字工具 $leak 混合 $mixed 失敗 $failure 攔截 $unsafe）', async ({
   stream,
   locale,
   notice,
   mixed = false,
   leak = false,
   failure = '',
+  unsafe = '',
 }) => {
   const network = vi.fn(async () => {
     throw new Error('禁止對外請求')
@@ -135,12 +153,16 @@ it.each([
         "CREATE TRIGGER fail BEFORE INSERT ON goal_drafts BEGIN SELECT RAISE(ABORT,'PRIVATE_DB'); END"
       )
     }
+    const blockedText = '測試標記目標體重。' + mixedAnswer.repeat(2)
     const run = model(
-      leak
-        ? '已完成判定。適用工具為 draft_goal_change，而非 list_goals。已確定待執行的呼叫內容：action=create、goal_type=grade、title=PRIVATE_ARGS、target=5.11b。'
-        : undefined,
+      unsafe === 'answer'
+        ? blockedText
+        : leak
+          ? '已完成判定。適用工具為 draft_goal_change，而非 list_goals。已確定待執行的呼叫內容：action=create、goal_type=grade、title=PRIVATE_ARGS、target=5.11b。'
+          : undefined,
       mixed && stream ? mixedAnswer : answer,
-      failure === 'input'
+      failure === 'input',
+      unsafe === 'card' ? { ...proposed, title: '測試標記目標體重' } : proposed
     )
     const env = {
       DB: localD1(sql),
@@ -181,6 +203,37 @@ it.each([
     await Promise.all(tasks)
     const progress = events.filter((e) => e.type === 'progress' && e.tool === 'draft_goal_change')
     for (const event of progress) expect(event.input).toBeUndefined()
+    if (unsafe) {
+      expect(response.safety).toBeTruthy()
+      expect(cards ?? []).toHaveLength(0)
+      expect(sql.prepare('SELECT * FROM user_goals').all()).toEqual([])
+      expect(sql.prepare('SELECT * FROM chat_messages').all()).toEqual([])
+      const logs = sql.prepare('SELECT * FROM ai_query_logs').all()
+      expect(logs).toHaveLength(1)
+      const detail = await adminAiRoutes.request(
+        '/logs/' + logs[0].id,
+        { headers: { Authorization: 'Bearer ' + (await token('bob')) } },
+        env
+      )
+      expect(detail.status).toBe(200)
+      const log = (await detail.json()).data
+      const rows = sql.prepare('SELECT * FROM goal_drafts').all()
+      expect
+        .soft(JSON.stringify([logs, log, response, events, Array.from(cache), rows]))
+        .not.toContain('測試標記')
+      expect
+        .soft(log.pipeline_trace)
+        .toMatchObject({ redacted: true, guard: { reason: 'weight_guard' } })
+      expect.soft(Array.from(cache.keys()).filter((key) => key.startsWith('ai:ask:'))).toEqual([])
+      expect(sql.prepare('SELECT rule_id FROM agent_safety_events').all()).toEqual([
+        { rule_id: 'weight_guard' },
+      ])
+      if (unsafe === 'card') {
+        expect.soft(rows).toMatchObject([{ status: 'discarded', recovery_id: null }])
+        expect.soft(log.pipeline_trace.drafts).toMatchObject([{ delivery: 'blocked' }])
+      }
+      return
+    }
     if (failure) {
       if (stream)
         expect(progress).toContainEqual(expect.objectContaining({ status: 'done', is_error: true }))
@@ -320,6 +373,10 @@ it.each([
     })
     expect(sql.prepare('SELECT * FROM user_goals').all()).toEqual([])
     expect(quota()).toEqual(charged)
+    sql.exec("UPDATE goal_drafts SET undo_expires_at='2000-01-01T00:00:00.000Z'")
+    await cleanupExpiredGoalDrafts(env.DB)
+    expect(sql.prepare('SELECT * FROM goal_drafts').all()).toEqual([])
+    expect((await detail()).pipeline_trace.draft_history).toEqual([undone])
     const stored = JSON.stringify([
       messages,
       sql.prepare('SELECT * FROM ai_query_logs').all(),
@@ -342,6 +399,63 @@ it.each([
       JSON.stringify([messages, sql.prepare('SELECT * FROM ai_query_logs').all(), [...cache], log])
     ).not.toContain(proposed.title)
     expect(network).not.toHaveBeenCalled()
+  } finally {
+    sql.close()
+  }
+})
+
+it('管理員僅看到原查詢已接收且符合對應欄位、狀態與時間格式的摘要', async () => {
+  const sql = database()
+  try {
+    const secret = crypto.randomUUID()
+    const token = await new SignJWT({ sub: 'bob', role: 'admin' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuer('test')
+      .setExpirationTime('15m')
+      .sign(new TextEncoder().encode(secret))
+    const env = { DB: localD1(sql), JWT_SECRET: secret, JWT_ISSUER: 'test' } as Env
+    const stamp = new Date().toISOString()
+    const valid = {
+      action: 'progress',
+      status: 'confirmed',
+      created_at: stamp,
+      expires_at: stamp,
+      confirmed_at: stamp,
+      discarded_at: null,
+      undone_at: null,
+      edit_summary: { changed_fields: ['current_value'], editable_count: 1 },
+    }
+    const entries = [
+      { ...valid, payload: 'PRIVATE', edit_summary: { ...valid.edit_summary, note: 'PRIVATE' } },
+      { ...valid, created_at: 'PRIVATE' },
+      { ...valid, status: 'undone' },
+      { ...valid, edit_summary: { changed_fields: ['title'], editable_count: 1 } },
+      { ...valid, edit_summary: { changed_fields: ['current_value'], editable_count: 5 } },
+      { ...valid, edit_summary: { changed_fields: ['PRIVATE'], editable_count: 1 } },
+      valid,
+      valid,
+    ]
+    const ids = entries.map(() => crypto.randomUUID().replaceAll('-', ''))
+    const drafts = ids.slice(0, -1).map((draft_id, index) => ({
+      module: 'goals',
+      draft_id,
+      delivery: index === ids.length - 2 ? 'blocked' : 'queued',
+    }))
+    const draft_history = Object.fromEntries(entries.map((entry, index) => [ids[index], entry]))
+    sql
+      .prepare(
+        "INSERT INTO ai_query_logs(id,user_id,query,pipeline_trace) VALUES ('log1','alice','test',?)"
+      )
+      .run(JSON.stringify({ strategy: 'agent', drafts, draft_history }))
+    const response = await adminAiRoutes.request(
+      '/logs/log1',
+      { headers: { Authorization: 'Bearer ' + token } },
+      env
+    )
+    expect(response.status).toBe(200)
+    const detail = await response.json()
+    expect(detail.data.pipeline_trace.draft_history).toEqual([{ draft_id: ids[0], ...valid }])
+    expect(JSON.stringify(detail)).not.toContain('PRIVATE')
   } finally {
     sql.close()
   }

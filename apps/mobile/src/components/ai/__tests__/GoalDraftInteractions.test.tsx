@@ -12,6 +12,9 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 jest.mock('@/store/authStore', () => ({
   useAuthStore: { getState: () => ({ user: { id: 'alice' } }) },
 }))
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ cancelQueries: jest.fn(), invalidateQueries: jest.fn() }),
+}))
 const mockGet = jest.fn()
 const mockPost = jest.fn()
 jest.mock('@/lib/api', () => ({
@@ -207,7 +210,7 @@ it('關閉再打開時保留尚未送出的編輯欄位', () => {
 
 it.each([
   [409, /已在其他地方處理/],
-  [404, /這張卡片已失效。請到設定中的「待確認的目標草稿」查看。/],
+  [404, /這張卡片已失效。請到設定中的「我的目標與草稿」查看。/],
 ])('確認回 %s 時轉為唯讀，不顯示後端訊息', async (status, message) => {
   mockPost.mockRejectedValue({
     response: { status, data: { success: false, error: 'Conflict', message: '後端原始訊息' } },
@@ -394,4 +397,61 @@ it.each([
   await screen.findByText(/復原功能已失效|無法復原|復原期限已過/)
   expect(screen.queryByText('已復原這次變更')).toBeNull()
   expect(mockGet).toHaveBeenCalledTimes(count)
+})
+
+it.each([
+  ['確認建立', 401, false],
+  ['確認建立', 403, false],
+  ['放棄', 401, false],
+  ['放棄', 403, false],
+  ['復原', 401, false],
+  ['復原', 403, false],
+  ['放棄', 403, true],
+  ['復原', 401, true],
+] as const)('%s 收到 %s（斷線核對 %s）不回存編輯內容或票證，收合重開不能重送', async (action, status, interrupted) => {
+  const update = jest.fn()
+  const card = draft()
+  const v = render(<GoalDraftCard ownsSession={ownsSession} draft={card} onStateChange={update} />)
+  fireEvent.changeText(screen.getByLabelText('目標名稱'), '私人編輯')
+  if (action === '復原') {
+    mockPost.mockResolvedValueOnce(ok)
+    fireEvent.press(screen.getByText('確認建立'))
+    await screen.findByText('復原')
+  }
+  const failure = { response: { status, data: { message: '私人錯誤' } } }
+  if (interrupted) mockGet.mockRejectedValueOnce(failure)
+  mockPost.mockRejectedValueOnce(interrupted ? new Error('network') : failure)
+  fireEvent.press(screen.getByText(action))
+  await screen.findByText(/這張卡片已失效/)
+  expect(update).toHaveBeenLastCalledWith(card.id, { status: 'denied' })
+  expect(mockGet).toHaveBeenCalledTimes(interrupted ? 1 : 0)
+  const state = update.mock.calls.at(-1)?.[1]
+  v.unmount()
+  render(<GoalDraftCard ownsSession={ownsSession} draft={card} state={state} />)
+  expect(screen.queryByText(action)).toBeNull()
+  expect(screen.queryByText('私人編輯')).toBeNull()
+  expect(screen.queryByText('私人錯誤')).toBeNull()
+  expect(screen.queryByLabelText('目標名稱')).toBeNull()
+})
+
+it.each([
+  ['確認建立', '已建立目標'],
+  ['放棄', '已放棄這張草稿'],
+  ['復原', '已復原這次變更'],
+])('%s 暫時 503 且無法核對結果，仍可手動重試', async (action, done) => {
+  render(<GoalDraftCard ownsSession={ownsSession} draft={draft()} />)
+  if (action === '復原') {
+    mockPost.mockResolvedValueOnce(ok)
+    fireEvent.press(screen.getByText('確認建立'))
+    await screen.findByText('復原')
+    mockPost.mockClear()
+  }
+  mockPost.mockRejectedValueOnce({ response: { status: 503 } }).mockResolvedValueOnce(ok)
+  mockGet.mockRejectedValueOnce({ response: { status: 503 } })
+  fireEvent.press(screen.getByText(action))
+  await screen.findByText('操作失敗，請稍後再試。')
+  expect(mockPost).toHaveBeenCalledTimes(1)
+  fireEvent.press(screen.getByText(action))
+  await screen.findByText(new RegExp(done))
+  expect(mockPost).toHaveBeenCalledTimes(2)
 })

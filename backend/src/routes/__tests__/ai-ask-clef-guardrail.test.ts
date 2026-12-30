@@ -88,7 +88,7 @@ const db = {
         if (sql.includes('INSERT INTO ai_query_logs')) inserts.push(args)
         return { meta: { changes: 1 } }
       },
-      first: async () => null,
+      first: async () => (sql.includes('FROM users') ? { 1: 1 } : null),
     }),
   }),
 }

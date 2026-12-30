@@ -48,6 +48,11 @@ export function clearExpansionOnAccountChange(userId: string | null) {
   if (pending?.userId !== userId) pending = undefined
 }
 
+// 權限失效時，導頁途中尚未接手的草稿和票證也要丟棄。
+export function clearExpansionForOwner(userId: string) {
+  if (pending?.userId === userId) pending = undefined
+}
+
 export function takeExpandedDraft(id: string, userId: string | null, sessionId: string | null) {
   if (pending?.id !== id) return
   const expansion = pending

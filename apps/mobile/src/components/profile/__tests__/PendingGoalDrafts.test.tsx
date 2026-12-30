@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { AppState } from 'react-native'
 import { apiClient } from '@/lib/api'
 import Screen from '../../../../app/profile/goal-drafts'
 
@@ -21,7 +22,9 @@ jest.mock('@/components/ui', () => ({
   ...jest.requireActual('@/components/ui/ConfirmDialog'),
   Spinner: () => null,
 }))
-const get = apiClient.get as jest.Mock
+const apiGet = apiClient.get as jest.Mock
+const get = jest.fn()
+const getGoals = jest.fn()
 const post = apiClient.post as jest.Mock
 const expires_at = new Date(Date.now() + 3600000).toISOString()
 const row = {
@@ -40,6 +43,18 @@ const card = {
   payload: { action: 'create', goal_type: 'grade', title: '完攀', target: '5.10a' },
 }
 const ok = (data: unknown) => ({ data: { success: true, data } })
+const goal = {
+  id: 'g',
+  user_id: 'alice',
+  goal_type: 'grade',
+  title: '我的冬季計畫',
+  target: '5.11a',
+  current_value: '5.10b',
+  status: 'active',
+  target_date: '2027-01-30',
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-02T00:00:00Z',
+}
 function setup() {
   const client = new QueryClient()
   const tree = () => (
@@ -54,13 +69,22 @@ async function resume(v: ReturnType<typeof setup>) {
   fireEvent.press(await v.findByText('續編'))
   fireEvent.press(v.getByText('開啟草稿'))
 }
+const originalState = AppState.currentState
 beforeEach(() => {
+  AppState.currentState = 'active'
   jest.resetAllMocks()
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() })
   mockAuth = { status: 'signIn', user: { id: 'alice' }, isLoading: false, isAuthenticated: true }
+  apiGet.mockImplementation((path: string, options: unknown) =>
+    path === '/goals' ? getGoals(path, options) : get(path, options)
+  )
+  getGoals.mockResolvedValue(ok([]))
   get.mockResolvedValueOnce(ok([row])).mockResolvedValue(ok([]))
   post.mockResolvedValueOnce(ok(card))
 })
 afterEach(() => {
+  AppState.currentState = originalState
+  jest.restoreAllMocks()
   jest.useRealTimers()
 })
 it('清單和續編確認分離，取消時不換發票證', async () => {
@@ -137,7 +161,7 @@ it('帳號未就緒或登出時不載入', () => {
   const v = setup()
   mockAuth = { ...mockAuth, isLoading: false, status: 'signOut', isAuthenticated: false }
   v.refresh()
-  expect(get).not.toHaveBeenCalled()
+  expect(apiGet).not.toHaveBeenCalled()
 })
 it('切換帳號立即移除舊編輯內容', async () => {
   const v = setup()
@@ -250,4 +274,233 @@ it('確認送出後切換帳號，延遲回應不能顯示復原或重新查詢�
   })
   expect(v.queryByText('復原')).toBeNull()
   expect(get).toHaveBeenCalledTimes(1)
+  expect(getGoals).toHaveBeenCalledTimes(1)
+})
+
+it('載入本人的進行中與已達成目標，清單不會送出寫入或快取額外欄位', async () => {
+  getGoals.mockResolvedValue(
+    ok([
+      { ...goal, approval_token: 'PRIVATE' },
+      { ...goal, id: 'finished', status: 'achieved', title: '已完成的挑戰', current_value: null },
+    ])
+  )
+  const v = setup()
+  expect(await v.findByText(goal.title)).toBeTruthy()
+  expect(v.getByText('已完成的挑戰')).toBeTruthy()
+  expect(v.getByText('進行中')).toBeTruthy()
+  expect(v.getByText('已達成')).toBeTruthy()
+  expect(v.getAllByText('目標：5.11a')).toHaveLength(2)
+  expect(v.getByText('目前進度：5.10b')).toBeTruthy()
+  expect(v.getAllByText(/2027-01-30/)).toHaveLength(2)
+  expect(getGoals).toHaveBeenCalledWith('/goals', {
+    params: { expected_user_id: 'alice', include_achieved: true },
+    signal: expect.anything(),
+  })
+  expect(post).not.toHaveBeenCalled()
+  expect(JSON.stringify(v.client.getQueriesData({}))).not.toContain('PRIVATE')
+})
+
+it.each([
+  ok([{ ...goal, user_id: 'bob' }]),
+  ok([{ ...goal, status: 'draft' }]),
+  { data: { success: false, data: [] } },
+  ok(null),
+])('拒絕無效或不屬於本人的正式清單，不誤報空資料', async (invalid) => {
+  getGoals.mockResolvedValue(invalid)
+  const v = setup()
+  await v.findByText(/無法載入攀岩目標/)
+  expect(v.queryByText(goal.title)).toBeNull()
+  expect(v.queryByText('還沒有攀岩目標。')).toBeNull()
+  expect(getGoals).toHaveBeenCalledTimes(1)
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('目標讀取失敗可獨立重試，草稿仍可續編', async () => {
+  getGoals.mockRejectedValueOnce(new Error('offline'))
+  const v = setup()
+  await v.findByText(/無法載入攀岩目標/)
+  expect(v.queryByText('還沒有攀岩目標。')).toBeNull()
+  expect(v.getByText('續編')).toBeTruthy()
+  fireEvent.press(v.getByText('重新載入目標'))
+  await v.findByText('還沒有攀岩目標。')
+  expect(getGoals).toHaveBeenCalledTimes(2)
+  expect(get).toHaveBeenCalledTimes(1)
+})
+
+it.each([401, 403])('撤權後重讀目標收到 %s，立即收起舊目標和可執行的草稿', async (status) => {
+  getGoals.mockResolvedValueOnce(ok([goal])).mockRejectedValueOnce({ response: { status } })
+  const v = setup()
+  await v.findByText(goal.title)
+  await resume(v)
+  await v.findByText('確認建立')
+  fireEvent.press(v.getByText('重新整理'))
+  await v.findByText(/請重新確認登入狀態/)
+  expect(v.queryByText(goal.title)).toBeNull()
+  expect(v.queryByText('確認建立')).toBeNull()
+  expect(v.queryByText('還沒有攀岩目標。')).toBeNull()
+  await waitFor(() => expect(v.client.getQueriesData({ queryKey: ['goals', 'alice'] })).toEqual([]))
+  fireEvent.press(v.getByText('重新載入'))
+  await v.findByText('還沒有攀岩目標。')
+  expect(v.queryByText('確認建立')).toBeNull()
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it('切換帳號取消原查詢，遲到的目標不顯示在新帳號', async () => {
+  let finish!: () => void
+  getGoals.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve(ok([goal]))
+    })
+  )
+  const v = setup()
+  await v.findByText('續編')
+  mockAuth = { ...mockAuth, user: { id: 'bob' } }
+  v.refresh()
+  await v.findByText('還沒有攀岩目標。')
+  await act(async () => finish())
+  expect(getGoals.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(getGoals.mock.calls[1][1].params.expected_user_id).toBe('bob')
+  expect(v.queryByText(goal.title)).toBeNull()
+})
+
+it('回到前景時重新核對權限，不重現舊目標', async () => {
+  const event = jest.spyOn(AppState, 'addEventListener')
+  getGoals.mockResolvedValueOnce(ok([goal])).mockRejectedValueOnce({ response: { status: 403 } })
+  const v = setup()
+  await v.findByText(goal.title)
+  const change = event.mock.calls.find(([type]) => type === 'change')![1]
+  act(() => change('background'))
+  expect(v.queryByText(goal.title)).toBeNull()
+  act(() => change('active'))
+  await v.findByText(/請重新確認登入狀態/)
+  expect(v.queryByText(goal.title)).toBeNull()
+})
+
+it.each([false, true])('建立與復原都重新核對正式清單，初次讀取尚未完成：%s', async (slow) => {
+  let complete!: () => void
+  const first = new Promise((resolve) => {
+    complete = () => resolve(ok([]))
+  })
+  getGoals.mockResolvedValueOnce(slow ? first : ok([])).mockResolvedValueOnce(ok([goal]))
+  const v = setup()
+  await resume(v)
+  await v.findByText('確認建立')
+  expect(v.queryByText(goal.title)).toBeNull()
+  post.mockResolvedValueOnce(ok({ goal_id: 'g', undo_token: 'UNDO_PRIVATE' }))
+  fireEvent.press(v.getByText('確認建立'))
+  await v.findByText(goal.title)
+  await act(async () => complete())
+  expect(v.getByText(goal.title)).toBeTruthy()
+  post.mockResolvedValueOnce(ok({}))
+  fireEvent.press(v.getByText('復原'))
+  await v.findByText('已復原這次變更')
+  await v.findByText('還沒有攀岩目標。')
+  expect(v.queryByText(goal.title)).toBeNull()
+  expect(getGoals).toHaveBeenCalledTimes(3)
+  expect(post).toHaveBeenCalledTimes(3)
+})
+
+it.each(['progress', 'achieve'])('正式清單顯示 %s 確認及復原前後的最新資料', async (action) => {
+  const progress = action === 'progress'
+  const next = progress ? { ...goal, current_value: '5.10d' } : { ...goal, status: 'achieved' }
+  getGoals
+    .mockResolvedValueOnce(ok([goal]))
+    .mockResolvedValueOnce(ok([next]))
+    .mockResolvedValueOnce(ok([goal]))
+  get
+    .mockReset()
+    .mockResolvedValueOnce(ok([{ ...row, action }]))
+    .mockResolvedValue(ok([]))
+  const payload = progress
+    ? { action, goal_id: goal.id, current_value: next.current_value }
+    : { action, goal_id: goal.id }
+  const preview = {
+    kind: action,
+    target_id: goal.id,
+    base_version: '1'.repeat(64),
+    constraints_note: 'active_unchanged',
+    rows: [
+      {
+        key: progress ? 'current_value' : 'status',
+        from: progress ? goal.current_value : 'active',
+        to: progress ? next.current_value : 'achieved',
+        reason: action,
+        default: 'keep',
+      },
+    ],
+  }
+  post
+    .mockReset()
+    .mockResolvedValueOnce(ok({ ...card, goal_title: goal.title, payload, preview }))
+    .mockResolvedValueOnce(ok({ goal_id: goal.id, undo_token: 'UNDO_PRIVATE' }))
+    .mockResolvedValueOnce(ok({}))
+  const v = setup()
+  const before = progress ? '目前進度：5.10b' : '進行中'
+  const after = progress ? '目前進度：5.10d' : '已達成'
+  await v.findByText(before)
+  await resume(v)
+  const confirm = await v.findByText(progress ? '確認記錄' : '確認完成')
+  expect(getGoals).toHaveBeenCalledTimes(1)
+  expect(v.queryByText(after)).toBeNull()
+  fireEvent.press(confirm)
+  await v.findByText(after)
+  expect(v.queryByText(before)).toBeNull()
+  fireEvent.press(v.getByText('復原'))
+  await v.findByText(before)
+  expect(v.queryByText(after)).toBeNull()
+  expect(post.mock.calls.map(([path]) => path)).toEqual([
+    '/goals/drafts/id-a/resume',
+    '/goals/drafts/id-a/confirm',
+    '/goals/drafts/id-a/undo',
+  ])
+})
+
+it.each([
+  '續編',
+  '確認建立',
+  '放棄',
+  '復原',
+])('%s 收到 403，收起正式目標、草稿與復原操作，重試只讀清單', async (label) => {
+  getGoals.mockResolvedValue(ok([goal]))
+  const v = setup()
+  await v.findByText(goal.title)
+  if (label === '續編') {
+    post.mockReset().mockRejectedValueOnce({ response: { status: 403 } })
+    await resume(v)
+  } else {
+    await resume(v)
+    await v.findByLabelText('目標名稱')
+    if (label === '復原') {
+      post.mockResolvedValueOnce(ok({ goal_id: 'g', undo_token: 'UNDO_PRIVATE' }))
+      fireEvent.press(v.getByText('確認建立'))
+      await v.findByText('復原')
+    }
+    post.mockRejectedValueOnce({ response: { status: 403 } })
+    fireEvent.press(v.getByText(label))
+  }
+  await v.findByText(/無法查看這個帳號的目標/)
+  expect(v.queryByText(goal.title)).toBeNull()
+  expect(v.queryByText('復原')).toBeNull()
+  expect(v.queryByLabelText('目標名稱')).toBeNull()
+  const count = post.mock.calls.length
+  get.mockResolvedValueOnce(ok([row]))
+  fireEvent.press(v.getByText('重新載入'))
+  await v.findByText(goal.title)
+  await v.findByText('續編')
+  expect(post).toHaveBeenCalledTimes(count)
+})
+
+it('續編暫時 503，重讀後仍可由本人手動續編', async () => {
+  get.mockResolvedValueOnce(ok([row]))
+  post
+    .mockReset()
+    .mockRejectedValueOnce({ response: { status: 503 } })
+    .mockResolvedValueOnce(ok(card))
+  const v = setup()
+  await resume(v)
+  await v.findByText(/無法開啟草稿/)
+  expect(post).toHaveBeenCalledTimes(1)
+  await resume(v)
+  await v.findByLabelText('目標名稱')
+  expect(post).toHaveBeenCalledTimes(2)
 })

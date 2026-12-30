@@ -3,6 +3,16 @@ import { useRecommendations, useTriggerRecommendation } from '@/lib/hooks/useRec
 import RecommendationsScreen from '../index'
 
 jest.mock('@/lib/hooks/useRecommendations')
+jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ removeQueries: jest.fn() }) }))
+jest.mock('@/store/authStore', () => {
+  const getState = () => ({ user: { id: 'alice' }, isLoading: false, status: 'signIn' })
+  return {
+    useAuthStore: Object.assign(
+      (select: (s: ReturnType<typeof getState>) => unknown) => select(getState()),
+      { getState }
+    ),
+  }
+})
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }))
 jest.mock('@/components/ui/Toast', () => ({
   useToast: () => ({ show: mockToastShow }),

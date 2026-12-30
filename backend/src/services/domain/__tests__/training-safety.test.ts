@@ -29,8 +29,11 @@ function setup(age: string | null, total = 6) {
           bind(...params: unknown[]) {
             return {
               first: async () => {
+                if (sql.includes('SELECT 1 FROM users')) return { active: 1 }
                 if (sql.includes('climber_privacy_settings') && state.failAgeRead)
                   throw new Error('unavailable')
+                if (sql.includes('LEFT JOIN climber_privacy_settings'))
+                  return { age_band: state.age }
                 if (sql.includes('climber_privacy_settings'))
                   return state.age ? { age_band: state.age } : null
                 if (sql.includes('SELECT * FROM ai_training_plans') && state.plans[0])
@@ -38,9 +41,19 @@ function setup(age: string | null, total = 6) {
                 if (sql.includes('as total FROM user_route_ascents')) return { total }
                 return null
               },
-              all: async () => ({ results: state.plans.map((plan_content) => ({ plan_content })) }),
+              all: async () => {
+                if (sql.includes('climber_privacy_settings') && state.failAgeRead)
+                  throw new Error('unavailable')
+                return {
+                  results: state.plans.map((plan_content) => ({
+                    plan_content,
+                    ...(sql.includes('climber_privacy_settings') ? { age_band: state.age } : {}),
+                  })),
+                }
+              },
               run: async () => {
                 if (sql.includes('INSERT INTO ai_training_plans')) stored.push(params[5] as string)
+                return { meta: { changes: 1 } }
               },
             }
           },

@@ -1,6 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { goalPreviewCardSchema } from '@nobodyclimb/schemas'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server.node'
 import { ChatClient } from '@/app/[locale]/chat/ChatClient'
+import MobileNav from '@/app/[locale]/profile/MobileNav'
 import {
   clearExpansionOnAccountChange,
   expandChatUrl,
@@ -15,6 +17,8 @@ const mockPool = ['試問']
 const mockPush = jest.fn()
 const mockAsk = jest.fn()
 const mockConfirm = jest.fn()
+const mockDiscard = jest.fn()
+const mockUndo = jest.fn()
 const mockMessages = jest.fn()
 const mockSessions = jest.fn()
 jest.mock('@/i18n/navigation', () => ({
@@ -23,6 +27,8 @@ jest.mock('@/i18n/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
 }))
 jest.mock('next/navigation', () => ({
+  usePathname: () => window.location.pathname,
+  useRouter: () => ({ push: mockPush }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 jest.mock('next-intl', () => ({
@@ -44,19 +50,9 @@ jest.mock('@/store/authStore', () => {
 
 jest.mock('@/components/rank/RankBadge', () => ({ RankBadge: () => null }))
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  useQueryClient: () => ({ cancelQueries: jest.fn(), invalidateQueries: jest.fn() }),
 }))
-jest.mock('../ChatMessage', () => {
-  const { GoalDraftCards } = jest.requireActual('../goal-draft-cards')
-  return {
-    ChatMessage: ({ message }: { message: ChatMessageData }) => (
-      <>
-        <p>{message.content}</p>
-        {message.drafts && <GoalDraftCards drafts={message.drafts} />}
-      </>
-    ),
-  }
-})
+jest.mock('next/dynamic', () => () => ({ text }: { text: string }) => <span>{text}</span>)
 jest.mock('@/components/ai-elements/suggestion', () => ({
   Suggestions: 'div',
   Suggestion: ({ suggestion, onClick }: { suggestion: string; onClick: (q: string) => void }) => (
@@ -66,6 +62,10 @@ jest.mock('@/components/ai-elements/suggestion', () => ({
   ),
 }))
 jest.mock('@/lib/api/ai', () => ({
+  useSubmitFeedback: () => ({ mutate: jest.fn() }),
+  getApiErrorStatus: (error: { response?: { status?: number } }) => error.response?.status,
+  discardGoalDraft: (...args: unknown[]) => mockDiscard(...args),
+  undoGoalDraft: (...args: unknown[]) => mockUndo(...args),
   getMyQuota: async () => null,
   confirmGoalDraft: (...args: unknown[]) => mockConfirm(...args),
   getChatSessionsPage: () => mockSessions(),
@@ -88,20 +88,35 @@ jest.mock('@/lib/api/ai', () => ({
   },
 }))
 
-it('個人頁小窗避開手機底部導覽，離開個人頁恢復原位', () => {
+it.each(['true', 'false'])('手機導覽只在開啟聊天時預留入口空間，設定為 %s', (enabled) => {
+  const previous = process.env.NEXT_PUBLIC_ENABLE_AI_CHAT
+  try {
+    process.env.NEXT_PUBLIC_ENABLE_AI_CHAT = enabled
+    render(<MobileNav />)
+    const nav = screen.getByRole('navigation')
+    expect(nav).toHaveClass('h-16')
+    expect(nav.classList.contains('pr-16')).toBe(enabled === 'true')
+    expect(screen.getByText('navSettings')).toBeVisible()
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_ENABLE_AI_CHAT
+    else process.env.NEXT_PUBLIC_ENABLE_AI_CHAT = previous
+  }
+})
+
+it('個人頁小窗使用導覽右側的預留位置，離開個人頁恢復原位', () => {
   const initial = window.location.href
   try {
     window.history.replaceState(null, '', '/profile/consents')
     const view = render(<ChatWidget />)
     const launcher = () => screen.getByRole('button', { name: 'openWidget' })
-    expect(launcher()).toHaveClass('bottom-20', 'md:bottom-6')
+    expect(launcher()).toHaveClass('bottom-2', 'right-2', 'size-12', 'md:bottom-6', 'md:size-14')
     window.history.replaceState(null, '', '/profile/goals')
     view.rerender(<ChatWidget />)
-    expect(launcher()).toHaveClass('bottom-20')
+    expect(launcher()).toHaveClass('bottom-2', 'right-2', 'size-12')
     window.history.replaceState(null, '', '/chat')
     view.rerender(<ChatWidget />)
-    expect(launcher()).toHaveClass('bottom-6')
-    expect(launcher()).not.toHaveClass('bottom-20')
+    expect(launcher()).toHaveClass('bottom-6', 'right-6', 'size-14')
+    expect(launcher()).not.toHaveClass('bottom-2')
   } finally {
     window.history.replaceState(null, '', initial)
   }
@@ -314,4 +329,191 @@ it.each([false, true])('歷史載入中切換帳號不顯示前一人的標題�
   fireEvent.click(screen.getByRole('button', { name: 'history' }))
   await screen.findByText('B 的歷史')
   expect(screen.queryByText('A 私人歷史')).toBeNull()
+})
+
+function previewPair() {
+  const expires_at = new Date(Date.now() + 60000).toISOString()
+  return (['progress', 'achieve'] as const).map((action) => {
+    const progress = action === 'progress'
+    const goal_id = progress ? 'g1' : 'g2'
+    return goalPreviewCardSchema.parse({
+      id: action,
+      operation_id: 'op-' + action,
+      module: 'goals',
+      approval_token: 'ticket-' + action,
+      expires_at,
+      goal_title: progress ? '私人進度' : '私人達成',
+      payload: progress ? { action, goal_id, current_value: '5.11a' } : { action, goal_id },
+      preview: {
+        kind: action,
+        target_id: goal_id,
+        base_version: (progress ? 'a' : 'b').repeat(64),
+        constraints_note: 'active_unchanged',
+        rows: [
+          {
+            key: progress ? 'current_value' : 'status',
+            from: progress ? '5.10a' : 'active',
+            to: progress ? '5.11a' : 'achieved',
+            reason: action,
+            default: 'keep',
+          },
+        ],
+      },
+    })
+  })
+}
+
+async function openPreviews(full = false) {
+  mockAsk.mockReturnValue({
+    answer: '請核對變更',
+    query_id: 'q1',
+    sources: [],
+    drafts: previewPair(),
+  })
+  const view = render(full ? <ChatClient /> : <ChatWidget />)
+  if (!full) fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await screen.findByText('之前的回答')
+  fireEvent.click(screen.getByRole('button', { name: '再問' }))
+  fireEvent.change(await screen.findByDisplayValue('5.11a'), { target: { value: '5.11b' } })
+  expect(screen.getByText('drafts.preview.achieved')).toBeInTheDocument()
+  return view
+}
+
+function previewButton(action: string, button: string) {
+  return within(screen.getByRole('group', { name: 'drafts.action.' + action })).getByRole(
+    'button',
+    {
+      name: 'drafts.' + button,
+    }
+  )
+}
+
+it.each([
+  'progress',
+  'achieve',
+])('同一輪兩份預覽可以個別保留、確認 %s、放棄另一張再復原', async (action) => {
+  await openPreviews()
+  expect(mockConfirm).not.toHaveBeenCalled()
+  expect(mockDiscard).not.toHaveBeenCalled()
+  const other = action === 'progress' ? 'achieve' : 'progress'
+  mockConfirm.mockResolvedValueOnce({
+    goal_id: action === 'progress' ? 'g1' : 'g2',
+    undo_token: 'undo-' + action,
+  })
+  fireEvent.click(previewButton(action, 'confirm'))
+  await screen.findByRole('button', { name: 'drafts.undo' })
+  expect(mockConfirm).toHaveBeenCalledWith(action, {
+    approval_token: 'ticket-' + action,
+    payload:
+      action === 'progress'
+        ? { action, goal_id: 'g1', current_value: '5.11b' }
+        : { action, goal_id: 'g2' },
+  })
+  expect(previewButton(other, 'confirm')).toBeEnabled()
+  if (other === 'progress') expect(screen.getByDisplayValue('5.11b')).toBeEnabled()
+  await act(async () => {
+    fireEvent.click(previewButton(other, 'discard'))
+  })
+  expect(mockDiscard).toHaveBeenCalledWith(other, 'ticket-' + other)
+  await act(async () => {
+    fireEvent.click(previewButton(action, 'undo'))
+  })
+  expect(mockUndo).toHaveBeenCalledWith(action, 'undo-' + action)
+  expect(mockConfirm).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  401, 403, 503,
+])('小窗一張預覽確認收到 %i，只有無權時清除兩張卡、舊訊息與輸入', async (status) => {
+  await openPreviews()
+  fireEvent.change(screen.getByRole('textbox', { name: 'inputAria' }), {
+    target: { value: '未送出' },
+  })
+  mockConfirm.mockRejectedValueOnce({ response: { status } })
+  await act(async () => {
+    fireEvent.click(previewButton('progress', 'confirm'))
+  })
+  expect(mockConfirm).toHaveBeenCalledTimes(1)
+  if (status === 503) {
+    expect(screen.getByDisplayValue('5.11b')).toBeEnabled()
+    expect(previewButton('achieve', 'confirm')).toBeEnabled()
+    expect(screen.getByText('請核對變更')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('未送出')).toBeInTheDocument()
+    return
+  }
+  expect(screen.queryByText('之前的回答')).toBeNull()
+  expect(screen.queryByText('請核對變更')).toBeNull()
+  expect(screen.queryByDisplayValue('未送出')).toBeNull()
+  expect(screen.queryAllByRole('group', { name: /^drafts\.action\./ })).toHaveLength(0)
+  expect(screen.queryByRole('button', { name: 'drafts.confirm' })).toBeNull()
+})
+
+it('全頁放棄達成預覽收到 403，也清空同帳號小窗的輸入、歷史與復原票證', async () => {
+  window.history.replaceState(null, '', '/chat?session=s1')
+  await openPreviews(true)
+  mockConfirm.mockResolvedValueOnce({ goal_id: 'g1', undo_token: 'undo-progress' })
+  fireEvent.click(previewButton('progress', 'confirm'))
+  await screen.findByRole('button', { name: 'drafts.undo' })
+  render(<ChatWidget />)
+  fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await waitFor(() => expect(screen.getAllByText('之前的回答')).toHaveLength(2))
+  const inputs = screen.getAllByRole('textbox', { name: 'inputAria' })
+  expect(inputs).toHaveLength(2)
+  for (const input of inputs) fireEvent.change(input, { target: { value: '私人輸入' } })
+  mockDiscard.mockRejectedValueOnce({ response: { status: 403 } })
+  await act(async () => {
+    fireEvent.click(previewButton('achieve', 'discard'))
+  })
+  expect(mockDiscard).toHaveBeenCalledWith('achieve', 'ticket-achieve')
+  expect(screen.queryAllByText('之前的回答')).toHaveLength(0)
+  expect(screen.queryAllByDisplayValue('私人輸入')).toHaveLength(0)
+  expect(screen.queryByRole('button', { name: 'drafts.undo' })).toBeNull()
+  expect(window.location.search).not.toContain('session=')
+})
+
+it('前帳號的草稿拒絕晚到時，不清除新帳號的歷史和輸入', async () => {
+  const view = await openPreviews()
+  let fail!: () => void
+  mockConfirm.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = () => reject({ response: { status: 403 } })
+      })
+  )
+  fireEvent.click(previewButton('progress', 'confirm'))
+  mockUser = { id: 'u2' }
+  mockMessages.mockResolvedValueOnce([{ id: 'b', role: 'assistant', content: '新帳號回答' }])
+  view.rerender(<ChatWidget />)
+  fireEvent.click(screen.getByRole('button', { name: 'openWidget' }))
+  await screen.findByText('新帳號回答')
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '新帳號輸入' } })
+  await act(async () => {
+    fail()
+  })
+  expect(screen.getByText('新帳號回答')).toBeInTheDocument()
+  expect(screen.getByDisplayValue('新帳號輸入')).toBeInTheDocument()
+})
+
+it('展開途中復原收到 401，不把同輪的另一張票證和未送出輸入交給全頁', async () => {
+  await openPreviews()
+  mockConfirm.mockResolvedValueOnce({ goal_id: 'g1', undo_token: 'undo-progress' })
+  fireEvent.click(previewButton('progress', 'confirm'))
+  const undo = await screen.findByRole('button', { name: 'drafts.undo' })
+  fireEvent.change(screen.getByRole('textbox', { name: 'inputAria' }), {
+    target: { value: '交接草稿' },
+  })
+  let fail!: () => void
+  mockUndo.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = () => reject({ response: { status: 401 } })
+      })
+  )
+  fireEvent.click(undo)
+  fireEvent.click(screen.getByRole('button', { name: 'expand' }))
+  const expansion = new URL(mockPush.mock.calls[0][0], location.href).searchParams.get('expand')!
+  await act(async () => {
+    fail()
+  })
+  expect(takeExpandedDraft(expansion, 'u1', 's1')).toBeUndefined()
 })

@@ -19,11 +19,16 @@ export function useAiMemory() {
   return useQuery({
     queryKey: memoryKey(owner),
     enabled: !!owner,
+    retry: false,
+    staleTime: 0,
     gcTime: 0,
     placeholderData: undefined,
     queryFn: async ({ signal }) => {
       checkOwner(owner)
-      const { data } = await apiClient.get<{ data: UserMemory[] }>('/ai/memory', { signal })
+      const { data } = await apiClient.get<{ data: UserMemory[] }>('/ai/memory', {
+        signal,
+        params: { expected_user_id: owner },
+      })
       checkOwner(owner)
       const memories = data?.data ?? []
       if (memories.some((item) => item.user_id !== owner)) throw new Error('記憶帳號不符')
