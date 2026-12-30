@@ -3,6 +3,7 @@ import type { AgentResult, ToolContext } from './types'
 
 export interface RoutingTrace {
   path: 'greeting' | 'system' | 'privacy' | 'general_knowledge' | 'direct' | 'loop'
+  answerSource?: 'equipment-guide'
   skills: string[]
   tools: string[]
   fallback?: 'general_knowledge' | 'direct'

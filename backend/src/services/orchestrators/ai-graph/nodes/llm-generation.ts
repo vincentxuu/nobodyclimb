@@ -3,6 +3,7 @@ import { checkOutput } from '../../../../utils/guardrails'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import { limitRouteRecommendations } from '../../../core/recommendation-count'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
+import { answerEquipmentQuestion } from '../../equipment-guide'
 import {
   buildHybridCandidateSources,
   mergeCarryOverSources,
@@ -22,6 +23,15 @@ export async function llmGenerationNode(state: GraphState): Promise<Partial<Grap
   const { query } = request
 
   const effectiveLlmModel = state.effectiveLlmModel ?? pipelineConfig.llm_model
+
+  if (state.queryType === 'general-knowledge') {
+    const guide = await answerEquipmentQuestion(state)
+    if (guide) {
+      // 非串流圖會繼續評分，judge 必須收到與交付給使用者相同的正文。
+      const { answer } = guide.earlyReturn
+      return { ...guide, answer, parsedAnswer: answer, rawAnswer: answer, suggestedQuestions: [] }
+    }
+  }
 
   const span = startSpan(state.langfuseTrace ?? null, 'llm-generation', {
     model: effectiveLlmModel,
