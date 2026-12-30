@@ -29,6 +29,7 @@ import {
   safetyInput,
   safetyNotice,
   safetyOutput,
+  safetyOutputText,
 } from '../services/agent/safety'
 import { type ClefGuardrailTrace, runClefInputGuardrail } from '../services/core/clef-guardrail'
 import { EmbeddingService } from '../services/core/embedding'
@@ -433,7 +434,7 @@ aiRoutes.post(
         db,
         userId,
         body.query,
-        [output, ...drafts.map((card) => JSON.stringify(card))].join('\n'),
+        safetyOutputText(output, ...drafts.map((card) => JSON.stringify(card))),
         adult
       )
       blocked ??= rule
@@ -625,13 +626,13 @@ aiRoutes.post(
               db,
               userId,
               body.query,
-              [
+              safetyOutputText(
                 result.answer,
                 ...(result.suggested_questions ?? []),
-                JSON.stringify(result.sources),
+                result.sources,
                 ...pendingCards,
-                ...Array.from(tools.values(), (event) => JSON.stringify(event)),
-              ].join('\n'),
+                ...Array.from(tools.values(), (event) => JSON.stringify(event))
+              ),
               adult
             ))
           if (settled) return
@@ -824,12 +825,12 @@ aiRoutes.post(
           db,
           userId,
           body.query,
-          [
+          safetyOutputText(
             filteredAnswer,
             ...(aiResult.suggested_questions ?? []),
-            JSON.stringify(aiResult.sources),
-            JSON.stringify(drafts),
-          ].join('\n'),
+            aiResult.sources,
+            drafts
+          ),
           adult
         ))
       if (rule) {

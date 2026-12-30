@@ -769,7 +769,11 @@ async function runGoldenEvaluation(args: ReturnType<typeof parseArgs>): Promise<
     }
 
     if (internal && !traceData?.pipeline_trace && !fixedSafety) {
-      results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: '未取得本人評測紀錄' } })
+      const reason = data.safety != null
+        ? 'unexpected_safety'
+        : queryId ? 'missing_pipeline_trace' : 'missing_query_id'
+      console.error('未取得本人評測紀錄 (' + reason + ')')
+      results.push({ id: tc.id, query: tc.query, status: 'error', details: { error: '未取得本人評測紀錄', reason } })
       break
     }
 

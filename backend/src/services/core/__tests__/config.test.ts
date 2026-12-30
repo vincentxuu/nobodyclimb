@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildAgentBasePrompt,
+  buildGeneralKnowledgePrompt,
+  GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
   OMIT_MISSING_FIELDS_RULE,
   SQL_RESULT_ASSEMBLY_PROMPT,
 } from '../../../utils/ai-prompts'
@@ -68,6 +70,14 @@ describe('loadPipelineConfig followup_model', () => {
       'regex'
     )
   })
+})
+
+it.each([undefined, '', '自訂通識提示'])('通識回答保留提示且限制操作教學 %s', (base) => {
+  const prompt = buildGeneralKnowledgePrompt(base)
+  expect(prompt.startsWith(base || GENERAL_KNOWLEDGE_SYSTEM_PROMPT)).toBe(true)
+  expect(prompt).toContain('無序清單')
+  expect(prompt).toContain('正文與建議問題都不得提供或邀請繩索、確保或救援的操作教學')
+  expect(prompt).toContain('不得保證個別器材安全')
 })
 
 it('組裝舊版 D1 格式和 SQL 提示時移除描述占位句，保留自訂規則', async () => {

@@ -248,6 +248,14 @@ Markdown 規則（嚴格遵守）：
 2. （必須是問句，以？結尾）
 3. （必須是問句，以？結尾）`
 
+// 自訂通識提示與 Agent 快速回答也要遵循相同的安全界線。
+export function buildGeneralKnowledgePrompt(base?: string): string {
+  return `${base || GENERAL_KNOWLEDGE_SYSTEM_PROMPT}
+
+器材租借或選購問題請依攀登類型分組，用簡短段落或無序清單說明用途與差異，不要寫成操作順序。
+正文與建議問題都不得提供或邀請繩索、確保或救援的操作教學，也不得保證個別器材安全。實作問題請引導使用者向合格的現場教練學習。`
+}
+
 // HyDE（Hypothetical Document Embeddings）：生成假設性理想答案文件
 export const HYDE_PROMPT = `請根據以下攀岩問題，生成一段假設性的理想答案文件（100字以內）。
 使用繁體中文，盡量包含攀岩術語（岩場名稱、難度、攀登類型等）。

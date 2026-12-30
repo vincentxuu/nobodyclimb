@@ -13,7 +13,7 @@ import {
 import { canCacheAnswer, privateTurn } from '../utils/ai-privacy'
 import {
   AGENTIC_DECISION_PROMPT,
-  GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
+  buildGeneralKnowledgePrompt,
   HYDE_PROMPT,
   JUDGE_PROMPT,
   MULTI_QUERY_EXPANSION_PROMPT,
@@ -35,7 +35,7 @@ import {
 import { toTraditionalChinese } from '../utils/opencc'
 import { TimeoutError, withTimeout } from '../utils/timeout'
 import { goalDraftNotice } from './agent/grade-request'
-import type { SafetyRule } from './agent/safety'
+import { type SafetyRule, safetyOutputText } from './agent/safety'
 import { agentTrace, trackDraftDelivery } from './agent/trace'
 import type { ProgressEvent } from './agent/types'
 import {
@@ -343,10 +343,8 @@ export class QueryService {
         TOOL_SELECTION_PROMPT,
         ['query', 'crags', 'areas', 'regions']
       ),
-      GENERAL_KNOWLEDGE_SYSTEM_PROMPT: resolvePrompt(
-        dbPrompts['general_knowledge_system_prompt'],
-        GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
-        []
+      GENERAL_KNOWLEDGE_SYSTEM_PROMPT: buildGeneralKnowledgePrompt(
+        dbPrompts['general_knowledge_system_prompt']
       ),
       HYDE_PROMPT: resolvePrompt(dbPrompts['hyde_prompt'], HYDE_PROMPT, ['query']),
       JUDGE_PROMPT: resolvePrompt(dbPrompts['judge_prompt'], JUDGE_PROMPT, [
@@ -1161,7 +1159,7 @@ export class QueryService {
     this.lastTokenCount = params.cacheHit ? 0 : params.tokenCount
     const rule =
       !params.cacheHit && this.beforeStorage
-        ? await this.beforeStorage(params.response + '\n' + JSON.stringify(params.sources))
+        ? await this.beforeStorage(safetyOutputText(params.response, params.sources))
         : null
     if (rule) this.outputBlocked = true
     return logQuery(this.env.DB, params, rule)
