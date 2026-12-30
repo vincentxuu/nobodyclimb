@@ -13,6 +13,9 @@ import {
   Zap,
 } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
+import { AgentCostCard } from '@/components/admin/ai-log-detail/agent-timeline'
+import { AIConfigError, resolveExecutionMode } from '@/components/admin/ai-settings/execution-mode'
+import { Link } from '@/i18n/navigation'
 import { useAIConfig, useAILogDetail, useUpdateAIConfig } from '@/lib/api/admin-ai'
 import { askAI } from '@/lib/api/ai'
 
@@ -20,37 +23,32 @@ import { askAI } from '@/lib/api/ai'
 // 狀態面板
 // =============================================
 
-function StatusPanel() {
-  const { data: config, isLoading } = useAIConfig()
-  const { mutate: updateConfig, isPending } = useUpdateAIConfig()
-  const [saved, setSaved] = useState(false)
+const DEFAULT_ORCHESTRATOR = '@cf/zai-org/glm-4.7-flash'
 
-  const isReact = config?.['rag_strategy'] === 'react'
+type AgentModel = { model?: string; provider?: string }
 
-  const toggle = useCallback(() => {
-    const next = isReact ? 'baseline' : 'react'
-    updateConfig(
-      { rag_strategy: next },
-      {
-        onSuccess: () => {
-          setSaved(true)
-          setTimeout(() => setSaved(false), 2500)
-        },
-      }
-    )
-  }, [isReact, updateConfig])
-
-  // 解析 orchestrator 模型
-  let orchestratorModel = '@cf/meta/llama-4-scout-17b-16e-instruct'
+function readAgentModels(config?: Record<string, string>): Record<string, AgentModel> {
   try {
-    const models = JSON.parse(config?.['agent_models'] ?? '{}') as Record<
-      string,
-      { model?: string }
-    >
-    if (models.orchestrator?.model) orchestratorModel = models.orchestrator.model
+    const models = JSON.parse(config?.agent_models ?? config?.react_models ?? '{}')
+    return models && typeof models === 'object' && !Array.isArray(models) ? models : {}
   } catch {
-    /* fallback */
+    return {}
   }
+}
+
+// 與後端 loadModelMap 一致。推導值僅供顯示，保留原設定供個別角色更新。
+function modelName(key: string, entry: AgentModel | undefined, fallback: string) {
+  if (entry?.provider === 'github') return fallback
+  if (entry?.provider === 'opencode-go') {
+    if (key !== 'judge') return fallback
+    return typeof entry.model === 'string' ? entry.model : 'jev-1.14'
+  }
+  return typeof entry?.model === 'string' ? entry.model : fallback
+}
+
+function StatusPanel() {
+  const { data: config, isLoading, isFetching, isError, refetch } = useAIConfig()
+  const update = useUpdateAIConfig()
 
   if (isLoading) {
     return (
@@ -61,50 +59,56 @@ function StatusPanel() {
     )
   }
 
+  if (isError || !config) return <AIConfigError onRetry={() => void refetch()} />
+  const isAgent = resolveExecutionMode(config.ai_mode, config.rag_strategy) === 'agent'
+  const orchestratorModel = modelName(
+    'orchestrator',
+    readAgentModels(config).orchestrator,
+    DEFAULT_ORCHESTRATOR
+  )
+  const turns = Number.parseInt(config.agent_max_turns ?? config.react_max_turns, 10) || 3
+  const budget = Number.parseInt(config.agent_token_budget ?? config.react_token_budget, 10) || 8000
+  const pending = update.isPending || isFetching
   return (
     <div className="rounded-xl border border-wb-20 bg-white overflow-hidden">
-      <div className="border-b border-wb-10 px-5 py-4 flex items-center justify-between">
+      <div className="border-b border-wb-10 px-5 py-4 flex flex-wrap gap-3 items-center justify-between">
         <div className="flex items-center gap-3">
           <Bot className="h-5 w-5 text-wb-60" />
           <div>
             <h2 className="text-sm font-semibold text-wb-100">Agent 狀態</h2>
-            <p className="mt-0.5 text-xs text-wb-50">當前 RAG 策略設定</p>
+            <p className="mt-0.5 text-xs text-wb-70">切換模式會影響此環境的所有使用者。</p>
           </div>
         </div>
         <div className="flex items-center gap-3">
-          {saved && (
-            <span className="flex items-center gap-1.5 text-sm text-emerald-600">
-              <CheckCircle className="h-4 w-4" />
-              已套用
+          {update.isError && (
+            <span role="alert" className="text-sm text-red-700">
+              切換失敗，請重試。
             </span>
           )}
           <button
-            onClick={toggle}
-            disabled={isPending}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
-              isReact
-                ? 'bg-red-50 border border-red-200 text-red-600 hover:bg-red-100'
+            type="button"
+            onClick={() => update.mutate({ ai_mode: isAgent ? 'pipeline' : 'agent' })}
+            disabled={pending}
+            className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
+              isAgent
+                ? 'bg-red-50 border border-red-200 text-red-700 hover:bg-red-100'
                 : 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
             }`}
           >
-            {isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Power className="h-4 w-4" />
-            )}
-            {isReact ? '停用 Agent' : '啟用 Agent'}
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
+            {isAgent ? '停用 Agent' : '啟用 Agent'}
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-4 divide-x divide-wb-10">
+      <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-wb-10" aria-live="polite">
         <StatCell
-          label="目前策略"
-          value={config?.['rag_strategy'] ?? 'baseline'}
-          accent={isReact ? 'emerald' : 'gray'}
+          label="執行模式"
+          value={isAgent ? 'Agent' : 'Pipeline'}
+          accent={isAgent ? 'emerald' : 'gray'}
         />
-        <StatCell label="最大 Turn 數" value={config?.['agent_max_turns'] ?? '3'} mono />
-        <StatCell label="Token 預算" value={config?.['agent_token_budget'] ?? '8000'} mono />
+        <StatCell label="最大 Turn 數" value={String(turns)} mono />
+        <StatCell label="Token 預算" value={String(budget)} mono />
         <StatCell
           label="Orchestrator 模型"
           value={orchestratorModel.split('/').pop() ?? orchestratorModel}
@@ -130,14 +134,14 @@ function StatCell({
   title?: string
 }) {
   return (
-    <div className="px-5 py-4">
-      <p className="text-xs text-wb-50">{label}</p>
+    <div className="min-w-0 px-5 py-4">
+      <p className="text-xs text-wb-70">{label}</p>
       <p
-        className={`mt-1 text-sm font-semibold truncate ${
+        className={`mt-1 text-sm font-semibold [overflow-wrap:anywhere] ${
           accent === 'emerald'
-            ? 'text-emerald-600'
+            ? 'text-emerald-700'
             : accent === 'gray'
-              ? 'text-wb-50'
+              ? 'text-wb-90'
               : 'text-wb-100'
         } ${mono ? 'font-mono' : ''}`}
         title={title}
@@ -239,22 +243,16 @@ const AGENT_TEXT_PROVIDERS = [
 ]
 
 function ModelSettingsPanel() {
-  const { data: config, isLoading } = useAIConfig()
+  const { data: config, isLoading, isError } = useAIConfig()
   const { mutate: updateConfig, isPending } = useUpdateAIConfig()
   const [expanded, setExpanded] = useState(false)
   const [saved, setSaved] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, { provider: string; model: string }>>({})
 
-  const currentModels: Record<string, { model?: string; provider?: string }> = (() => {
-    try {
-      return JSON.parse(config?.['agent_models'] ?? '{}')
-    } catch {
-      return {}
-    }
-  })()
+  const currentModels = readAgentModels(config)
 
   const defaults: Record<string, string> = {
-    orchestrator: '@cf/zai-org/glm-5.3-flash',
+    orchestrator: DEFAULT_ORCHESTRATOR,
     hyde: '@cf/zai-org/glm-4.7-flash',
     multiQuery: '@cf/zai-org/glm-4.7-flash',
     textToSql: '@cf/zai-org/glm-4.7-flash',
@@ -304,7 +302,7 @@ function ModelSettingsPanel() {
     [updateConfig]
   )
 
-  if (isLoading) return null
+  if (isLoading || isError || !config) return null
 
   return (
     <div className="rounded-xl border border-wb-20 bg-white overflow-hidden">
@@ -316,7 +314,7 @@ function ModelSettingsPanel() {
           <Zap className="h-5 w-5 text-wb-60" />
           <div className="text-left">
             <h2 className="text-sm font-semibold text-wb-100">模型設定</h2>
-            <p className="mt-0.5 text-xs text-wb-50">每個 Agent 角色可獨立選擇模型</p>
+            <p className="mt-0.5 text-xs text-wb-70">每個 Agent 角色可獨立選擇模型</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -341,7 +339,7 @@ function ModelSettingsPanel() {
           </div>
           <div className="divide-y divide-wb-10">
             {AGENT_MODEL_ROLES.map(({ key, label, description, category }) => {
-              const current = currentModels[key]?.model ?? defaults[key] ?? ''
+              const current = modelName(key, currentModels[key], defaults[key] ?? '')
               const options = MODEL_OPTIONS[category] ?? TEXT_MODELS
               if (key === 'orchestrator' || key === 'hyde' || key === 'judge') {
                 const providers =
@@ -370,7 +368,7 @@ function ModelSettingsPanel() {
                   >
                     <div>
                       <p className="text-sm font-medium text-wb-100">{label}</p>
-                      <p className="text-xs text-wb-50">{description}</p>
+                      <p className="text-xs text-wb-70">{description}</p>
                       {!supported && (
                         <p className="text-xs text-wb-60">原供應商已不支援，請儲存新的模型設定。</p>
                       )}
@@ -447,7 +445,7 @@ function ModelSettingsPanel() {
                 <div key={key} className="flex items-center justify-between px-5 py-3">
                   <div>
                     <p className="text-sm font-medium text-wb-100">{label}</p>
-                    <p className="text-xs text-wb-50">{description}</p>
+                    <p className="text-xs text-wb-70">{description}</p>
                   </div>
                   <select
                     value={current}
@@ -478,7 +476,7 @@ function ModelSettingsPanel() {
                 <div key={key} className="flex items-center justify-between px-5 py-3">
                   <div>
                     <p className="text-sm font-medium text-wb-100">{label}</p>
-                    <p className="text-xs text-wb-50">{description}</p>
+                    <p className="text-xs text-wb-70">{description}</p>
                   </div>
                   <select
                     value={current}
@@ -503,14 +501,14 @@ function ModelSettingsPanel() {
 }
 
 // =============================================
-// React Trace 顯示
+// 查詢追蹤
 // =============================================
 
-interface ReactTraceProps {
+interface QueryTraceProps {
   logId: string
 }
 
-function ReactTrace({ logId }: ReactTraceProps) {
+function QueryTrace({ logId }: QueryTraceProps) {
   const { data: log, isLoading } = useAILogDetail(logId)
   const [expanded, setExpanded] = useState(true)
 
@@ -524,51 +522,49 @@ function ReactTrace({ logId }: ReactTraceProps) {
   }
 
   const pt = log?.pipeline_trace
-  const isReact = pt?.strategy === 'react'
+  const isAgent = pt?.strategy === 'agent' || pt?.strategy === 'react'
   const strategy = pt?.strategy ?? log?.pipeline?.query_parsing?.query_type ?? '—'
 
   return (
     <div className="rounded-xl border border-wb-20 bg-white overflow-hidden">
-      <button
-        onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center justify-between px-5 py-3 hover:bg-wb-05 transition-colors"
-      >
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 px-5">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex min-w-0 items-center gap-2 py-3"
+        >
           <Zap className="h-4 w-4 text-wb-50" />
           <span className="text-sm font-medium text-wb-80">執行 Trace</span>
           <span
-            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-              isReact ? 'bg-emerald-100 text-emerald-700' : 'bg-wb-10 text-wb-60'
+            className={`rounded-full px-2 py-0.5 text-xs font-medium [overflow-wrap:anywhere] ${
+              isAgent ? 'bg-emerald-100 text-emerald-800' : 'bg-wb-10 text-wb-70'
             }`}
           >
             {strategy}
           </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <a
-            href={`/admin/ai/logs/${logId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 text-xs text-wb-50 hover:text-wb-80 transition-colors"
-          >
-            完整日誌
-            <ExternalLink className="h-3 w-3" />
-          </a>
           {expanded ? (
             <ChevronDown className="h-4 w-4 text-wb-40" />
           ) : (
             <ChevronRight className="h-4 w-4 text-wb-40" />
           )}
-        </div>
-      </button>
+        </button>
+        <Link
+          href={`/admin/ai/logs/${logId}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1 py-3 text-xs text-wb-70 hover:text-wb-90"
+        >
+          完整日誌
+          <ExternalLink className="h-3 w-3" />
+        </Link>
+      </div>
 
       {expanded && (
         <div className="border-t border-wb-10 px-5 py-4 space-y-4">
-          {isReact ? (
+          {isAgent ? (
             <>
-              {/* ReAct 核心指標 */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <TraceMetric
                   label="Turn 數"
                   value={String(pt?.turn_count ?? '—')}
@@ -586,52 +582,11 @@ function ReactTrace({ logId }: ReactTraceProps) {
                 />
               </div>
 
-              {/* Per Model Stats */}
-              {pt?.per_model_stats && pt.per_model_stats.length > 0 && (
-                <div>
-                  <p className="mb-2 text-xs font-medium text-wb-60">各模型用量</p>
-                  <div className="rounded-lg border border-wb-15 overflow-hidden">
-                    <div className="grid grid-cols-[1fr_80px_80px_90px_90px] gap-0 bg-wb-05 px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-wb-50">
-                      <span>模型</span>
-                      <span className="text-right">Input</span>
-                      <span className="text-right">Output</span>
-                      <span className="text-right">USD</span>
-                      <span className="text-right">TWD</span>
-                    </div>
-                    <div className="divide-y divide-wb-10">
-                      {pt.per_model_stats.map((s, i) => (
-                        <div
-                          key={i}
-                          className="grid grid-cols-[1fr_80px_80px_90px_90px] gap-0 px-4 py-2.5 text-xs items-center"
-                        >
-                          <div>
-                            <p className="font-mono text-wb-80 truncate" title={s.model}>
-                              {s.model.split('/').pop() ?? s.model}
-                            </p>
-                            <p className="text-[10px] text-wb-40">{s.provider}</p>
-                          </div>
-                          <span className="text-right font-mono text-wb-70">
-                            {(s.inputTokens ?? s.prompt_tokens ?? 0).toLocaleString()}
-                          </span>
-                          <span className="text-right font-mono text-wb-70">
-                            {(s.outputTokens ?? s.completion_tokens ?? 0).toLocaleString()}
-                          </span>
-                          <span className="text-right font-mono text-wb-70">
-                            ${(s.cost_usd ?? 0).toFixed(6)}
-                          </span>
-                          <span className="text-right font-mono text-wb-70">
-                            NT${(s.cost_twd ?? 0).toFixed(4)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
+              <AgentCostCard pipelineTrace={pt} />
             </>
           ) : (
-            // 非 react 策略
-            <div className="grid grid-cols-3 gap-3">
+            // Pipeline 查詢
+            <div className="grid gap-3 sm:grid-cols-3">
               <TraceMetric
                 label="查詢類型"
                 value={log?.pipeline?.query_parsing?.query_type ?? '—'}
@@ -672,6 +627,7 @@ function TraceMetric({ label, value, desc }: { label: string; value: string; des
 interface QueryResult {
   answer: string
   logId: string | null
+  hasDraft: boolean
 }
 
 function TestQueryPanel() {
@@ -692,6 +648,7 @@ function TestQueryPanel() {
       setResult({
         answer: res.answer,
         logId: res.query_id ?? null,
+        hasDraft: Boolean(res.drafts?.length),
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : '查詢失敗，請稍後再試')
@@ -720,8 +677,8 @@ function TestQueryPanel() {
       <div className="rounded-xl border border-wb-20 bg-white overflow-hidden">
         <div className="border-b border-wb-10 px-5 py-4">
           <h2 className="text-sm font-semibold text-wb-100">測試查詢</h2>
-          <p className="mt-0.5 text-xs text-wb-50">
-            以管理員身份直接呼叫 AI 問答 API，不受配額限制。按 ⌘Enter 送出。
+          <p className="mt-0.5 text-xs text-wb-70">
+            使用本人的管理員帳號查詢，可能產生待確認的目標草稿。請至聊天頁測試卡片。按 ⌘Enter 送出。
           </p>
         </div>
         <div className="px-5 py-4 space-y-3">
@@ -784,11 +741,19 @@ function TestQueryPanel() {
               <p className="whitespace-pre-wrap text-sm text-wb-90 leading-relaxed">
                 {result.answer}
               </p>
+              {result.hasDraft && (
+                <Link
+                  href="/profile/goals"
+                  className="mt-3 inline-block text-sm text-wb-90 underline"
+                >
+                  查看或放棄本人的目標草稿
+                </Link>
+              )}
             </div>
           </div>
 
           {/* Trace */}
-          {result.logId && <ReactTrace logId={result.logId} />}
+          {result.logId && <QueryTrace logId={result.logId} />}
         </div>
       )}
     </div>
@@ -804,7 +769,9 @@ export default function AgentPage() {
     <div className="max-w-2xl space-y-6">
       <div>
         <h1 className="text-xl font-bold text-wb-100">Agent</h1>
-        <p className="mt-1 text-sm text-wb-60">啟用 / 停用 Agent 策略，並在此直接測試查詢效果</p>
+        <p className="mt-1 text-sm text-wb-70">
+          設定執行模式並測試查詢。目標草稿需啟用 Agent 與對應工具。
+        </p>
       </div>
 
       <StatusPanel />
