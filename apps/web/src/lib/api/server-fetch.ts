@@ -6,6 +6,7 @@
  */
 
 import { API_BASE_URL as DEFAULT_API_BASE_URL } from '../constants'
+import type { ApiResponse, Biography } from '../types'
 import type {
   ApiArea,
   ApiCrag,
@@ -83,6 +84,18 @@ async function serverFetch<T>(path: string): Promise<T | null> {
     return response.json()
   } catch (error) {
     console.error(`[Server Fetch] HTTP failed to fetch ${path}:`, error)
+    return null
+  }
+}
+
+// 人物誌可隨時轉為私密，搜尋摘要只採用本次未登入查詢確認公開的內容。
+export async function fetchPublicBiography(slug: string) {
+  try {
+    const response = await serverFetch<ApiResponse<Biography>>(
+      `/biographies/slug/${encodeURIComponent(slug)}`
+    )
+    return response?.success && response.data?.visibility === 'public' ? response.data : null
+  } catch {
     return null
   }
 }

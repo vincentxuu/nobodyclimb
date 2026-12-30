@@ -226,6 +226,8 @@ export interface RewriteFollowUpParams {
 
 const REWRITE_LANGUAGE: Record<AiLocale, string> = {
   zh: '繁體中文',
+  'zh-CN': '简体中文',
+  ko: '한국어',
   en: 'English',
   ja: '日本語',
 }

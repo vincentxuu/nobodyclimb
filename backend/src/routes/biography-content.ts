@@ -1,11 +1,40 @@
 import { Hono } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import { describeRoute } from 'hono-openapi'
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth'
 import { BiographyContentCrudRepository } from '../repositories/biography-content-crud-repository'
+import { VISIBLE_BIOGRAPHY_SQL } from '../repositories/biography-content-repository'
 import { BiographyContentInteractionsService } from '../services/biography-content-interactions-service'
 import { Bindings } from '../types'
 
 export const biographyContentRoutes = new Hono<{ Bindings: Bindings }>()
+
+biographyContentRoutes.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  await next()
+})
+
+// 留言與反應也需核對原內容，不能只憑內容 ID 讀取或操作。
+function visibleContent(type?: ContentTypeParam) {
+  return createMiddleware<{ Bindings: Bindings }>(async (c, next) => {
+    const kind = type ?? c.req.param('contentType')
+    if (!kind || !isValidContentType(kind))
+      return c.json({ success: false, error: '無效的內容類型' }, 400)
+    const table = {
+      'core-stories': 'biography_core_stories',
+      'one-liners': 'biography_one_liners',
+      stories: 'biography_stories',
+    }[kind]
+    const viewer = c.get('userId') ?? null
+    const allowed =
+      await c.env.DB.prepare(`SELECT 1 FROM ${table} t JOIN biographies b ON t.biography_id=b.id
+   WHERE t.id=? AND t.is_hidden=0 AND ${VISIBLE_BIOGRAPHY_SQL}`)
+        .bind(c.req.param('id'), viewer, viewer)
+        .first()
+    if (!allowed) return c.json({ success: false, error: '找不到內容' }, 404)
+    await next()
+  })
+}
 
 // ═══════════════════════════════════════════
 // 輔助函數 - 初始化 Repository 和 Service
@@ -248,16 +277,17 @@ biographyContentRoutes.get(
   async (c) => {
     const biographyId = c.req.param('biographyId')
     const db = c.env.DB
+    const viewer = c.get('userId') ?? null
 
     const answers = await db
       .prepare(
         `SELECT ca.question_id, ca.option_id, ca.custom_text, ca.follow_up_text,
                 co.label as option_label, co.value as option_value
-         FROM choice_answers ca
+         FROM choice_answers ca JOIN biographies b ON b.id=ca.biography_id
          LEFT JOIN choice_options co ON ca.option_id = co.id
-         WHERE ca.biography_id = ?`
+         WHERE ca.biography_id = ? AND ${VISIBLE_BIOGRAPHY_SQL}`
       )
-      .bind(biographyId)
+      .bind(biographyId, viewer, viewer)
       .all()
 
     return c.json({
@@ -319,7 +349,7 @@ biographyContentRoutes.get(
     const { contentRepo, interactionsService } = getRepositories(c.env.DB)
 
     // 取得核心故事列表
-    let stories = await contentRepo.getCoreStories(biographyId)
+    let stories = await contentRepo.getCoreStories(biographyId, userId)
 
     // 如果使用者已登入，加入按讚狀態
     if (userId && stories.length > 0) {
@@ -381,6 +411,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent('core-stories'),
   async (c) => {
     const storyId = c.req.param('id')
     const userId = c.get('userId')
@@ -405,6 +436,8 @@ biographyContentRoutes.get(
       200: { description: '成功取得留言列表' },
     },
   }),
+  optionalAuthMiddleware,
+  visibleContent('core-stories'),
   async (c) => {
     const storyId = c.req.param('id')
     const { interactionsService } = getRepositories(c.env.DB)
@@ -428,6 +461,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent('core-stories'),
   async (c) => {
     const storyId = c.req.param('id')
     const userId = c.get('userId')
@@ -500,7 +534,7 @@ biographyContentRoutes.get(
     const userId = c.get('userId')
     const { contentRepo, interactionsService } = getRepositories(c.env.DB)
 
-    let oneLiners = await contentRepo.getOneLiners(biographyId)
+    let oneLiners = await contentRepo.getOneLiners(biographyId, userId)
 
     if (userId && oneLiners.length > 0) {
       oneLiners = await interactionsService.addLikeStatusToContents('one_liner', oneLiners, userId)
@@ -597,6 +631,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent('one-liners'),
   async (c) => {
     const oneLinerId = c.req.param('id')
     const userId = c.get('userId')
@@ -621,6 +656,8 @@ biographyContentRoutes.get(
       200: { description: '成功取得留言列表' },
     },
   }),
+  optionalAuthMiddleware,
+  visibleContent('one-liners'),
   async (c) => {
     const oneLinerId = c.req.param('id')
     const { interactionsService } = getRepositories(c.env.DB)
@@ -644,6 +681,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent('one-liners'),
   async (c) => {
     const oneLinerId = c.req.param('id')
     const userId = c.get('userId')
@@ -688,7 +726,7 @@ biographyContentRoutes.get(
     const categoryId = c.req.query('category_id')
     const { contentRepo, interactionsService } = getRepositories(c.env.DB)
 
-    let stories = await contentRepo.getStories(biographyId, categoryId)
+    let stories = await contentRepo.getStories(biographyId, categoryId, userId)
 
     if (userId && stories.length > 0) {
       stories = await interactionsService.addLikeStatusToContents('story', stories, userId)
@@ -786,6 +824,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent('stories'),
   async (c) => {
     const storyId = c.req.param('id')
     const userId = c.get('userId')
@@ -810,6 +849,8 @@ biographyContentRoutes.get(
       200: { description: '成功取得留言列表' },
     },
   }),
+  optionalAuthMiddleware,
+  visibleContent('stories'),
   async (c) => {
     const storyId = c.req.param('id')
     const { interactionsService } = getRepositories(c.env.DB)
@@ -833,6 +874,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent('stories'),
   async (c) => {
     const storyId = c.req.param('id')
     const userId = c.get('userId')
@@ -876,7 +918,7 @@ biographyContentRoutes.get(
     const userId = c.get('userId')
     const { contentRepo, interactionsService } = getRepositories(c.env.DB)
 
-    let story = await contentRepo.getCoreStoryById(storyId)
+    let story = await contentRepo.getCoreStoryById(storyId, userId)
     if (!story) {
       return c.json({ success: false, error: '找不到核心故事' }, 404)
     }
@@ -912,7 +954,7 @@ biographyContentRoutes.get(
     const userId = c.get('userId')
     const { contentRepo, interactionsService } = getRepositories(c.env.DB)
 
-    let oneLiner = await contentRepo.getOneLinerById(oneLinerId)
+    let oneLiner = await contentRepo.getOneLinerById(oneLinerId, userId)
     if (!oneLiner) {
       return c.json({ success: false, error: '找不到一句話' }, 404)
     }
@@ -948,7 +990,7 @@ biographyContentRoutes.get(
     const userId = c.get('userId')
     const { contentRepo, interactionsService } = getRepositories(c.env.DB)
 
-    let story = await contentRepo.getStoryById(storyId)
+    let story = await contentRepo.getStoryById(storyId, userId)
     if (!story) {
       return c.json({ success: false, error: '找不到小故事' }, 404)
     }
@@ -1066,6 +1108,7 @@ biographyContentRoutes.post(
     },
   }),
   authMiddleware,
+  visibleContent(),
   async (c) => {
     const contentTypeParam = c.req.param('contentType')
     const contentId = c.req.param('id')
@@ -1108,6 +1151,8 @@ biographyContentRoutes.get(
       400: { description: '無效的內容類型' },
     },
   }),
+  optionalAuthMiddleware,
+  visibleContent(),
   async (c) => {
     const contentTypeParam = c.req.param('contentType')
     const contentId = c.req.param('id')
@@ -1139,6 +1184,8 @@ biographyContentRoutes.get(
       400: { description: '無效的內容類型或反應類型' },
     },
   }),
+  optionalAuthMiddleware,
+  visibleContent(),
   async (c) => {
     const contentTypeParam = c.req.param('contentType')
     const contentId = c.req.param('id')
@@ -1178,6 +1225,7 @@ biographyContentRoutes.get(
     },
   }),
   optionalAuthMiddleware,
+  visibleContent(),
   async (c) => {
     const contentTypeParam = c.req.param('contentType')
     const contentId = c.req.param('id')

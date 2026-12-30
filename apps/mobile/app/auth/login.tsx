@@ -5,9 +5,9 @@
  */
 
 import { FONT_SIZE, RADIUS, SEMANTIC_COLORS, SPACING } from '@nobodyclimb/constants'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ArrowRight, Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react-native'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   KeyboardAvoidingView,
   Platform,
@@ -26,19 +26,22 @@ import { useAuthStore } from '@/store/authStore'
 
 export default function LoginScreen() {
   const router = useRouter()
-  const { isAuthenticated, login, isLoading } = useAuthStore()
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>()
+  const destination = returnTo === 'ascents' ? '/profile/ascents' : '/'
+  const { status, login, isLoading } = useAuthStore()
+  const checkedSession = useRef(false)
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
 
-  // 已登入用戶自動重導向到首頁
+  // 僅處理進入畫面時已登入的情況，避免與登入或新戶設定的導頁競爭。
   useEffect(() => {
-    if (isAuthenticated) {
-      router.replace('/')
-    }
-  }, [isAuthenticated, router])
+    if (checkedSession.current || status === 'idle') return
+    checkedSession.current = true
+    if (status === 'signIn') router.replace(destination)
+  }, [status, router, destination])
 
   // 處理登入
   const handleLogin = useCallback(async () => {
@@ -51,14 +54,14 @@ export default function LoginScreen() {
     try {
       const result = await login(email, password)
       if (result.success) {
-        router.replace('/')
+        router.replace(destination)
       } else {
         setError(result.error || '登入失敗，請檢查您的帳號密碼')
       }
     } catch (err: any) {
       setError(err.message || '登入失敗，請檢查您的帳號密碼')
     }
-  }, [email, password, login, router])
+  }, [email, password, login, router, destination])
 
   // 清除錯誤
   const clearError = useCallback(() => {
@@ -155,7 +158,7 @@ export default function LoginScreen() {
                 <Button
                   variant="primary"
                   onPress={handleLogin}
-                  disabled={isLoading}
+                  disabled={isLoading || status === 'idle'}
                   style={styles.submitButton}
                 >
                   {isLoading ? (
@@ -172,7 +175,7 @@ export default function LoginScreen() {
                 </Button>
               </YStack>
 
-              {GOOGLE_AUTH_CONFIGURED && (
+              {GOOGLE_AUTH_CONFIGURED && status === 'signOut' && (
                 <>
                   {/* 分隔線 */}
                   <XStack alignItems="center" width="100%" gap={SPACING.md}>
@@ -183,7 +186,7 @@ export default function LoginScreen() {
                     <View style={styles.divider} />
                   </XStack>
 
-                  <GoogleAuthButton mode="login" onError={setError} />
+                  <GoogleAuthButton mode="login" onError={setError} destination={destination} />
                 </>
               )}
 

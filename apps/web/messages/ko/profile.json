@@ -25,6 +25,53 @@
     "navBookmarks": "북마크",
     "navSettings": "설정",
     "navMyBiography": "내 클라이머 프로필",
+    "consent": {
+      "title": "동의 관리",
+      "settingsHint": "데이터 사용 권한과 공유 링크 관리",
+      "manageMemory": "AI 메모리 확인 및 삭제",
+      "deleteConversation": "AI 메모리와 대화는 따로 삭제해야 합니다. AI 도우미의 기록에서 대화를 선택한 뒤 휴지통 아이콘을 누르고 삭제를 확인하세요.",
+      "intro": "항목별로 동의할 수 있습니다. 공유 대상과 기록은 별도로 선택합니다. 동의를 철회하면 관련 공유가 중단되고 저장된 기록은 유지됩니다.",
+      "grant": "동의하기",
+      "withdraw": "동의 철회",
+      "on": "동의함",
+      "off": "미동의",
+      "sharing": "공유 중인 기록",
+      "empty": "사용 중인 공유 링크가 없습니다.",
+      "recipient": "받는 계정 {id}",
+      "expires": "만료 시간 {date}",
+      "revoke": "공유 중단",
+      "revokeLabel": "{id} 계정과 {resource} 공유 중단",
+      "loadError": "설정을 불러올 수 없습니다. 다시 시도하세요.",
+      "saveError": "변경 결과를 확인할 수 없습니다. 현재 설정을 확인하세요.",
+      "conflict": "다른 화면에서 설정이 변경되었습니다. 최신 상태를 확인하세요.",
+      "saving": "저장 중…",
+      "saved": "설정이 변경되었습니다.",
+      "health": {
+        "name": "건강 데이터",
+        "description": "부상, 통증 보고 및 재활 기록 저장을 허용합니다."
+      },
+      "pt": {
+        "name": "물리치료사와 공유",
+        "description": "공유를 허용할 기록 유형을 선택하세요. 공유할 대상과 기록은 별도로 지정해야 합니다. 건강 기록은 건강 데이터 사용 동의도 필요합니다. 선택을 해제하고 저장하면 해당 유형의 공유 링크가 즉시 만료됩니다.",
+        "save": "공유 범위 저장"
+      },
+      "location": {
+        "name": "위치 보고",
+        "description": "지정한 안전 연락처에 이동 중 위치를 알리도록 허용합니다."
+      },
+      "reflection": {
+        "name": "등반 심리 기록",
+        "description": "등반 전후의 자기 평가와 회고 저장을 허용합니다."
+      },
+      "resource": {
+        "injury_summary": "진료 요약",
+        "pain_log": "통증 보고",
+        "rehab_log": "재활 기록",
+        "ascent": "등반 기록",
+        "trip": "여정",
+        "reflection": "회고"
+      }
+    },
     "settingsTitle": "계정 설정",
     "tabProfile": "개인 정보",
     "tabSecurity": "보안 설정",
@@ -64,6 +111,24 @@
     "crag": "자연 암장",
     "allCrags": "전체 암장",
     "reset": "초기화",
+    "climberPrivacy": {
+      "title": "등반 기록 공개 설정",
+      "description": "연령대는 직접 선택할 수 있습니다. 만 18세 미만의 새 기록은 기본적으로 비공개입니다. 기존 기록은 변경되지 않습니다.",
+      "age": "연령대",
+      "unknown": "미입력",
+      "minor": "만 18세 미만",
+      "adult": "만 18세 이상",
+      "visibility": "새 기록 공개 범위",
+      "default": "시스템 기본값 ({value})",
+      "private": "나만 보기",
+      "public": "전체 공개",
+      "current": "현재 저장된 공개 범위는 ‘{value}’입니다.",
+      "save": "공개 설정 저장",
+      "loadError": "공개 설정을 불러올 수 없습니다.",
+      "saveError": "저장하지 못했습니다. 현재 설정을 확인해 주세요.",
+      "conflict": "다른 기기에서 설정이 변경되었습니다. 최신 설정을 확인해 주세요.",
+      "saved": "공개 설정을 저장했습니다."
+    },
     "ascentsEmpty": "아직 등반 기록이 없어요",
     "ascentsEmptyDesc": "루트 페이지에서 등반을 기록해 보세요!",
     "pagination": "{page} / {totalPages} 페이지",
@@ -263,13 +328,26 @@
     "toastMemoryDeleted": "메모리가 삭제되었어요",
     "toastQuotaExceeded": "오늘의 AI 사용량을 모두 썼어요. 내일 초기화돼요",
     "toastRecommendationFailed": "추천을 생성하지 못했어요. 잠시 후 다시 시도해 주세요",
-    "aiMemoryEmptyHint": "AI 어시스턴트와 대화하면 클라이밍 취향과 습관을 자동으로 기억해요. 좋아하는 암장이나 목표 난이도를 알려 주세요!",
+    "aiMemoryEmptyHint": "AI 도우미에게 좋아하는 암장이나 등반 스타일을 알려 주세요.",
     "aiMemoryFilterAll": "전체 {count}",
     "aiMemoryFilterPreference": "선호 {count}",
     "aiMemoryFilterBehavior": "행동 {count}",
     "aiMemoryFilterFact": "사실 {count}",
     "aiMemoryFilterEmpty": "이 분류에 메모리가 없어요",
-    "photoAlt": "사진"
+    "photoAlt": "사진",
+    "memoryKeyBodyDimensions": "키와 팔 길이",
+    "memoryKeyTransport": "선호 교통수단",
+    "memoryKeyDiet": "식단 선호도",
+    "memoryKeySession": "평소 등반 유형",
+    "correctMemory": "수정",
+    "manualMemory": "직접 수정함",
+    "manualMemoryHint": "저장하면 AI가 이 기억을 자동으로 덮어쓰지 않습니다.",
+    "toastMemoryCorrected": "기억을 수정했습니다",
+    "memoryConflict": "기억이 변경되었거나 삭제되었습니다. 최신 정보를 확인하세요.",
+    "memoryInvalid": "항목에 맞는 내용을 입력하고 민감한 정보는 제외하세요.",
+    "showMemorySource": "원본 메시지 보기",
+    "hideMemorySource": "원본 메시지 숨기기",
+    "memorySourceMissing": "원본 메시지를 찾을 수 없습니다. 삭제되었을 수 있습니다."
   },
   "ProfileDashboard": {
     "title": "내 클라이머 프로필",
@@ -617,6 +695,16 @@
     }
   },
   "ProfileGoals": {
+    "drafts": {
+      "title": "목표 초안",
+      "hint": "이어서 편집하면 이전 카드는 무효가 되고, 해당 카드에서 확정하지 않은 수정 사항은 반영되지 않아요. 확인을 눌러야 목표가 변경됩니다.",
+      "resume": "이어서 편집",
+      "expires": "{date} 만료",
+      "loadError": "초안을 불러올 수 없습니다.",
+      "retry": "새로고침",
+      "stale": "초안이 만료되었거나 변경되었습니다. 최신 목록을 확인해 주세요.",
+      "failed": "초안을 열 수 없습니다. 잠시 후 다시 시도해 주세요."
+    },
     "navLabel": "클라이밍 목표",
     "pageTitle": "클라이밍 목표",
     "pageSubtitle": "목표를 세우고 클라이밍 진행 상황을 추적하세요",
@@ -627,6 +715,7 @@
     "dateLabel": "목표 날짜 (선택)",
     "creating": "만드는 중...",
     "createGoal": "목표 만들기",
+    "loadError": "클라이밍 목표를 불러오지 못했어요.",
     "emptyTitle": "아직 설정한 목표가 없어요",
     "emptyHint": "AI 어시스턴트에게 클라이밍 목표를 말해 보거나, 위의 ‘목표 추가’ 버튼을 눌러 설정해 보세요!",
     "achievedWithCount": "달성 ({count})",

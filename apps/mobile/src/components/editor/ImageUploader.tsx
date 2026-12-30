@@ -5,10 +5,10 @@
  */
 
 import { RADIUS, SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
-import { Image } from 'expo-image'
+import { Image, type ImageProps } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { Camera, Image as ImageIcon, X } from 'lucide-react-native'
-import { useCallback, useState } from 'react'
+import { type ComponentType, useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, Layout } from 'react-native-reanimated'
 import { Text } from '@/components/ui'
@@ -28,16 +28,18 @@ interface ImageUploaderProps {
   quality?: number
   allowMultiple?: boolean
   showCamera?: boolean
+  preview?: ComponentType<{ uri: string; style: ImageProps['style'] }>
   uploadHandler?: (uri: string) => Promise<string>
 }
 
 interface ImagePreviewProps {
+  preview?: ImageUploaderProps['preview']
   image: ImageItem
   onRemove: () => void
   index: number
 }
 
-function ImagePreview({ image, onRemove, index }: ImagePreviewProps) {
+function ImagePreview({ image, onRemove, index, preview: Preview }: ImagePreviewProps) {
   return (
     <Animated.View
       entering={FadeIn.duration(200).delay(index * 50)}
@@ -45,8 +47,17 @@ function ImagePreview({ image, onRemove, index }: ImagePreviewProps) {
       layout={Layout.springify()}
       style={styles.imagePreview}
     >
-      <Image source={{ uri: image.uri }} style={styles.previewImage} contentFit="cover" />
-      <Pressable style={styles.removeButton} onPress={onRemove}>
+      {Preview ? (
+        <Preview uri={image.uri} style={styles.previewImage} />
+      ) : (
+        <Image source={{ uri: image.uri }} style={styles.previewImage} contentFit="cover" />
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`移除第 ${index + 1} 張照片`}
+        style={styles.removeButton}
+        onPress={onRemove}
+      >
         <X size={16} color={WB_COLORS[0]} />
       </Pressable>
     </Animated.View>
@@ -61,8 +72,20 @@ export function ImageUploader({
   quality = 0.8,
   allowMultiple = true,
   showCamera = true,
+  preview,
   uploadHandler,
 }: ImageUploaderProps) {
+  // 上傳期間使用者可能已移除照片，完成時只附加到最新清單。
+  const latest = useRef(images)
+  latest.current = images
+  const append = useCallback(
+    (added: typeof images) => {
+      const next = [...latest.current, ...added].slice(0, maxImages)
+      latest.current = next
+      onChange(next)
+    },
+    [onChange, maxImages]
+  )
   const [isUploading, setIsUploading] = useState(false)
 
   // 從圖庫選擇圖片
@@ -102,14 +125,14 @@ export function ImageUploader({
           })
         )
 
-        onChange([...images, ...newImages])
+        append(newImages)
       } catch (_error) {
         Alert.alert('上傳失敗', '圖片上傳失敗，請稍後再試')
       } finally {
         setIsUploading(false)
       }
     }
-  }, [images, onChange, maxImages, allowMultiple, aspectRatio, quality, uploadHandler])
+  }, [images, append, maxImages, allowMultiple, aspectRatio, quality, uploadHandler])
 
   // 從相機拍照
   const handleTakePhoto = useCallback(async () => {
@@ -146,14 +169,14 @@ export function ImageUploader({
           height: result.assets[0].height,
         }
 
-        onChange([...images, newImage])
+        append([newImage])
       } catch (_error) {
         Alert.alert('上傳失敗', '圖片上傳失敗，請稍後再試')
       } finally {
         setIsUploading(false)
       }
     }
-  }, [images, onChange, maxImages, aspectRatio, quality, uploadHandler])
+  }, [images, append, maxImages, aspectRatio, quality, uploadHandler])
 
   // 移除圖片
   const handleRemoveImage = useCallback(
@@ -197,6 +220,7 @@ export function ImageUploader({
                 image={image}
                 onRemove={() => handleRemoveImage(image.id)}
                 index={index}
+                preview={preview}
               />
             ))}
           </View>

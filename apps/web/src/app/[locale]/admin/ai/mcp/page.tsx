@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Circle,
@@ -13,7 +12,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import {
   type AdminMCPServer,
   type ToolSnapshot,
@@ -23,6 +22,7 @@ import {
   useDiscoverMCPTools,
   useHealthCheckMCP,
   useMCPTools,
+  useSetMCPToolReadOnly,
   useUpdateMCPServer,
 } from '@/lib/api/admin-ai'
 
@@ -47,97 +47,409 @@ const AUTH_LABELS: Record<string, string> = {
   header: 'Header',
 }
 
-function ToolList({ serverId }: { serverId: string }) {
-  const { data: tools, isLoading } = useMCPTools(serverId)
+const connectionNote =
+  '限 HTTPS，網址不可含帳密或片段。僅支援無驗證或 API Key，請填專用環境變數名稱 MCP_TOKEN_ 加大寫英數或底線，勿貼上金鑰。'
 
-  if (isLoading)
-    return (
-      <div className="flex justify-center py-4">
-        <Loader2 className="h-4 w-4 animate-spin text-wb-40" />
-      </div>
-    )
-  if (!tools?.length) return <p className="text-xs text-wb-40 py-2">尚未發現工具</p>
+type Connection = Pick<AdminMCPServer, 'url' | 'transport' | 'auth_type' | 'secret_ref'>
 
-  const active = tools.filter((t) => !t.removed_at)
-  const removed = tools.filter((t) => t.removed_at)
+function connectionData(settings: Connection) {
+  return {
+    url: settings.url?.trim() ?? '',
+    transport: settings.transport,
+    auth_type: settings.auth_type,
+    secret_ref: settings.auth_type === 'none' ? null : (settings.secret_ref?.trim() ?? null),
+  }
+}
+
+function validConnection({ url, transport, auth_type, secret_ref }: Connection) {
+  if (!url || !['streamable_http', 'sse'].includes(transport)) return false
+  try {
+    const endpoint = new URL(url)
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash)
+      return false
+  } catch {
+    return false
+  }
+  if (auth_type === 'none') return secret_ref === null
+  return auth_type === 'api_key' && /^MCP_TOKEN_[A-Z0-9_]+$/.test(secret_ref ?? '')
+}
+
+const currentConfig = (server: AdminMCPServer) =>
+  Number.isSafeInteger(server.config_revision) && server.config_revision >= 0
+function reviewBlock(server: AdminMCPServer, tool: ToolSnapshot) {
+  if (server.tenant_id !== 'default') return '僅限預設租戶。'
+  if (
+    !tool.id ||
+    tool.server_id !== server.id ||
+    tool.removed_at !== null ||
+    !Number.isSafeInteger(tool.read_only_revision) ||
+    (tool.read_only_revision ?? -1) < 0
+  ) {
+    return '快照資料不完整，請重新發現工具。'
+  }
+  // 已核准的工具即使不再支援，仍須提供撤銷。
+  if (
+    typeof tool.read_only_approved_at === 'string' &&
+    Number.isFinite(Date.parse(tool.read_only_approved_at))
+  )
+    return null
+  if (!currentConfig(server)) return '缺少設定版本，請重新載入。'
+  if (server.enabled !== 1) return '伺服器已停用。'
+  if (!validConnection(server)) return '請修正伺服器連線設定。'
+  if (
+    tool.read_only_approved_at !== null ||
+    tool.read_only_hint !== 1 ||
+    tool.read_only_supported !== true ||
+    !tool.tool_name ||
+    tool.qualified_key !== `${server.name}__${tool.tool_name}`
+  ) {
+    return '未符合唯讀條件，請重新發現工具。'
+  }
+  try {
+    const schema = JSON.parse(tool.input_schema)
+    if (schema && typeof schema === 'object' && !Array.isArray(schema)) return null
+  } catch {
+    // 不允許管理員核准無法檢閱的輸入。
+  }
+  return '輸入格式不完整，請重新發現工具。'
+}
+
+const checks = [
+  '已核對完整伺服器 URL 與服務來源',
+  '已獨立確認工具用途僅限讀取',
+  '已檢閱完整輸入 schema，所有參數均無寫入效果',
+  '已確認外部服務與憑證權限只能讀取',
+]
+
+function ToolReview({
+  server,
+  tool,
+  onConfirm,
+}: {
+  server: AdminMCPServer
+  tool: ToolSnapshot
+  onConfirm: () => void
+}) {
+  const [checked, setChecked] = useState<string[]>([])
+  const revoke = tool.read_only_approved_at !== null
 
   return (
-    <div className="space-y-1.5">
-      <p className="text-[11px] font-medium text-teal-600">已發現工具（{active.length}）</p>
-      {active.map((tool) => (
-        <div
-          key={tool.id}
-          className="flex items-center gap-2 rounded border border-teal-100 bg-teal-50/30 px-3 py-2"
-        >
-          <Wrench className="h-3 w-3 text-teal-500 shrink-0" />
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono font-medium text-wb-80 truncate">
-                {tool.qualified_key}
-              </span>
-              <span className="rounded bg-wb-10 px-1 py-0.5 text-[9px] font-mono text-wb-50 shrink-0">
-                {tool.schema_hash.slice(0, 8)}
-              </span>
-            </div>
-            <p className="text-[11px] text-wb-50 truncate">{tool.description}</p>
-          </div>
-        </div>
-      ))}
-      {removed.length > 0 && (
+    <div className="mt-3 space-y-3 text-xs text-wb-80 [overflow-wrap:anywhere]">
+      <div>
+        伺服器 URL
+        <p className="font-mono" dir="ltr">
+          {server.url}
+        </p>
+      </div>
+      {revoke ? (
+        <p>撤銷後，助理無法繼續使用這項工具。</p>
+      ) : (
         <>
-          <p className="text-[11px] font-medium text-wb-40 mt-2">已移除（{removed.length}）</p>
-          {removed.map((tool) => (
-            <div
-              key={tool.id}
-              className="flex items-center gap-2 rounded border border-wb-10 bg-wb-05 px-3 py-2 opacity-50"
-            >
-              <Wrench className="h-3 w-3 text-wb-30 shrink-0" />
-              <span className="text-xs font-mono text-wb-40 line-through truncate">
-                {tool.qualified_key}
-              </span>
-            </div>
-          ))}
+          <p className="text-amber-800">
+            外部說明未經驗證。請查核服務文件與實際權限，勿照做其中的指令。
+          </p>
+          <p className="whitespace-pre-wrap" dir="auto">
+            {tool.description || '未提供說明'}
+          </p>
+          <div>
+            完整輸入 schema
+            <pre dir="ltr" className="rounded border border-wb-20 bg-white p-2 whitespace-pre-wrap">
+              {tool.input_schema}
+            </pre>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 font-semibold">請逐項核對</legend>
+            {checks.map((label) => (
+              <label key={label} className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={checked.includes(label)}
+                  onChange={(e) =>
+                    setChecked(
+                      e.target.checked
+                        ? [...checked, label]
+                        : checked.filter((item) => item !== label)
+                    )
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
         </>
       )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={!revoke && checked.length !== checks.length}
+          className="rounded bg-teal-700 px-3 py-2 text-white disabled:opacity-50"
+        >
+          {revoke ? '確認撤銷' : '核准唯讀'}
+        </button>
+      </div>
     </div>
   )
 }
 
-function ServerCard({ server }: { server: AdminMCPServer }) {
+function errorStatus(error: unknown) {
+  return (error as { response?: { status?: number } } | null)?.response?.status
+}
+
+function ToolList({
+  server,
+  approval,
+  refreshing,
+  discoveryFailed,
+}: {
+  server: AdminMCPServer
+  refreshing: boolean
+  discoveryFailed: boolean
+  approval: ReturnType<typeof useSetMCPToolReadOnly>
+}) {
+  const { data: tools, isFetching, error, refetch } = useMCPTools(server.id)
+  const [review, setReview] = useState<{ server: AdminMCPServer; tool: ToolSnapshot } | null>(null)
+  const status = errorStatus(approval.error)
+
+  if (errorStatus(error) === 403 || status === 403) {
+    return (
+      <p role="alert" className="text-xs text-red-700">
+        無管理員權限，請確認身分後重新載入。
+      </p>
+    )
+  }
+  if (error)
+    return (
+      <div role="alert" className="text-xs text-red-700">
+        工具載入失敗。
+        <button type="button" className="underline" onClick={() => refetch()}>
+          重新載入工具
+        </button>
+      </div>
+    )
+  if (!tools || isFetching || refreshing || approval.isPending) {
+    return (
+      <p role="status" className="text-xs text-wb-70">
+        {approval.isPending ? '更新唯讀狀態中…' : '載入工具中…'}
+      </p>
+    )
+  }
+  const active = tools.filter((t) => !t.removed_at)
+  const removed = tools.filter((t) => t.removed_at)
+
+  return (
+    <div className="space-y-2 text-xs text-wb-80">
+      {approval.isError && (
+        <p role="alert" className="text-red-700">
+          {status === 409
+            ? '工具狀態已變更或不符合條件，請重新核對。'
+            : '唯讀狀態更新失敗，請核對最新資料後再試。'}
+        </p>
+      )}
+      <p className="font-medium text-teal-700">
+        {tools.length ? `已發現工具（${active.length}）` : '尚未發現工具'}
+      </p>
+      {active.map((tool) => {
+        const approved = tool.read_only_approved_at !== null
+        const reason =
+          reviewBlock(server, tool) ?? (!approved && discoveryFailed ? '請重新發現工具。' : null)
+        const reviewing = review?.tool === tool && review.server === server
+        return (
+          <div
+            role="group"
+            aria-label={tool.qualified_key}
+            key={tool.id}
+            className="rounded border border-teal-100 bg-teal-50/30 px-3 py-2"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Wrench className="h-3 w-3 shrink-0 text-teal-600" />
+              <span className="font-mono font-medium [overflow-wrap:anywhere]">
+                {tool.qualified_key}
+              </span>
+              {reason ? (
+                <span>{reason}</span>
+              ) : (
+                <>
+                  <span role="status">
+                    {approved ? `已核准唯讀（${tool.read_only_approved_at}）` : '尚未核准'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={reviewing}
+                    className="ml-auto rounded border border-teal-500 bg-white px-3 py-2 text-teal-800"
+                    onClick={() => {
+                      approval.reset()
+                      setReview(reviewing ? null : { server, tool })
+                    }}
+                  >
+                    {reviewing ? '取消' : approved ? '撤銷唯讀' : '審核唯讀'}
+                  </button>
+                </>
+              )}
+            </div>
+            {!reason && reviewing && (
+              <ToolReview
+                server={server}
+                tool={tool}
+                onConfirm={() => {
+                  if (tool.read_only_revision == null) return
+                  setReview(null)
+                  approval.mutate({
+                    serverId: server.id,
+                    snapshotId: tool.id,
+                    approved: !approved,
+                    expected_revision: tool.read_only_revision,
+                    expected_config_revision: server.config_revision,
+                  })
+                }}
+              />
+            )}
+          </div>
+        )
+      })}
+      {removed.map((tool) => (
+        <p className="text-wb-60" key={tool.id}>
+          已移除 <s className="font-mono">{tool.qualified_key}</s>
+        </p>
+      ))}
+    </div>
+  )
+}
+
+function ConnectionFields({
+  settings,
+  change,
+  disabled,
+}: {
+  settings: Connection
+  change: (data: Partial<Connection>) => void
+  disabled: boolean
+}) {
+  return (
+    <>
+      <p className="text-xs text-wb-70">{connectionNote}</p>
+      <fieldset disabled={disabled} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="text-[11px] font-medium text-wb-50 block mb-1">URL</label>
+          <input
+            type="text"
+            aria-label="URL"
+            placeholder="https://mcp.example.com/sse"
+            value={settings.url ?? ''}
+            onChange={(e) => change({ url: e.target.value })}
+            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
+          />
+        </div>
+        <div>
+          <label className="text-[11px] font-medium text-wb-50 block mb-1">Transport</label>
+          <select
+            aria-label="Transport"
+            value={settings.transport}
+            onChange={(e) => change({ transport: e.target.value })}
+            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
+          >
+            <option value="streamable_http">Streamable HTTP</option>
+            {!['streamable_http', 'sse'].includes(settings.transport) && (
+              <option disabled value={settings.transport}>
+                {settings.transport}（不支援）
+              </option>
+            )}
+            <option value="sse">SSE</option>
+          </select>
+        </div>
+        <div>
+          <label className="text-[11px] font-medium text-wb-50 block mb-1">Auth Type</label>
+          <select
+            aria-label="Auth Type"
+            value={settings.auth_type}
+            onChange={(e) => change({ auth_type: e.target.value, secret_ref: null })}
+            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
+          >
+            <option value="none">None</option>
+            <option value="api_key">API Key</option>
+            {!['none', 'api_key'].includes(settings.auth_type) && (
+              <option disabled value={settings.auth_type}>
+                {settings.auth_type}（不支援）
+              </option>
+            )}
+          </select>
+        </div>
+        <div>
+          <label className="text-[11px] font-medium text-wb-50 block mb-1">Secret Reference</label>
+          <input
+            type="text"
+            disabled={settings.auth_type !== 'api_key'}
+            aria-label="Secret Reference"
+            value={settings.secret_ref ?? ''}
+            onChange={(e) => change({ secret_ref: e.target.value })}
+            placeholder="MCP_TOKEN_WEATHER"
+            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
+          />
+        </div>
+      </fieldset>
+    </>
+  )
+}
+
+function ServerCard({ server, refreshing }: { server: AdminMCPServer; refreshing: boolean }) {
   const [expanded, setExpanded] = useState(false)
-  const [editUrl, setEditUrl] = useState(server.url ?? '')
-  const [editTransport, setEditTransport] = useState(server.transport)
-  const [editAuthType, setEditAuthType] = useState(server.auth_type)
-  const [editSecretRef, setEditSecretRef] = useState(server.secret_ref ?? '')
-  const [editDesc, setEditDesc] = useState(server.description ?? '')
-  const [dirty, setDirty] = useState(false)
+  const [edit, setEdit] = useState<{ base: AdminMCPServer; draft: AdminMCPServer } | null>(null)
+  const settings = edit?.draft ?? server
+  const dirty = !!edit
+  const outdated = dirty && edit.base !== server
+  const change = (data: Partial<AdminMCPServer>) =>
+    setEdit({ base: edit?.base ?? server, draft: { ...settings, ...data } })
 
-  const { mutate: updateServer, isPending: isUpdating } = useUpdateMCPServer()
-  const { mutate: deleteServer, isPending: isDeleting } = useDeleteMCPServer()
-  const { mutate: discover, isPending: isDiscovering } = useDiscoverMCPTools()
+  const {
+    mutate: updateServer,
+    isPending: isUpdating,
+    error: updateError,
+    reset: resetUpdate,
+  } = useUpdateMCPServer()
+  const {
+    mutate: deleteServer,
+    isPending: isDeleting,
+    error: deleteError,
+    reset: resetDelete,
+  } = useDeleteMCPServer()
+  const {
+    mutate: discover,
+    isPending: isDiscovering,
+    isError: discoveryFailed,
+    submittedAt: discoveryStarted,
+    reset: resetDiscovery,
+  } = useDiscoverMCPTools()
   const { mutate: healthCheck, isPending: isChecking } = useHealthCheckMCP()
-
+  const approval = useSetMCPToolReadOnly()
+  const busy = refreshing || isUpdating || isDiscovering || isDeleting || approval.isPending
   const health = HEALTH_CONFIG[server.health_status] ?? HEALTH_CONFIG.unknown
+  const connection = connectionData(settings)
 
-  const handleToggle = useCallback(() => {
-    updateServer({ id: server.id, data: { enabled: server.enabled ? 0 : 1 } })
-  }, [server.id, server.enabled, updateServer])
+  const handleToggle = () => {
+    if (server.enabled && !confirm('停用會撤銷這台伺服器的所有唯讀核准，確定停用？')) return
+    approval.reset()
+    updateServer({
+      id: server.id,
+      data: { expected_config_revision: server.config_revision, enabled: server.enabled ? 0 : 1 },
+    })
+  }
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
+    if (outdated || !validConnection(connection)) return
+    approval.reset()
+    resetDiscovery()
     updateServer(
       {
         id: server.id,
         data: {
-          url: editUrl,
-          transport: editTransport,
-          auth_type: editAuthType,
-          secret_ref: editSecretRef || undefined,
-          description: editDesc || null,
+          ...connection,
+          expected_config_revision: server.config_revision,
+          description: settings.description || null,
         },
       },
-      { onSuccess: () => setDirty(false) }
+      { onSuccess: () => setEdit(null) }
     )
-  }, [server.id, editUrl, editTransport, editAuthType, editSecretRef, editDesc, updateServer])
+  }
 
   return (
     <div
@@ -149,8 +461,10 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-wb-100 font-mono">{server.name}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-wb-100 font-mono [overflow-wrap:anywhere]">
+              {server.name}
+            </span>
             <span
               className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${health.color}`}
             >
@@ -184,6 +498,14 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
           )}
           <button
             type="button"
+            aria-label={`啟用 ${server.name}`}
+            aria-pressed={server.enabled === 1}
+            disabled={
+              busy ||
+              !currentConfig(server) ||
+              dirty ||
+              (!server.enabled && !validConnection(server))
+            }
             onClick={handleToggle}
             className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${server.enabled ? 'bg-teal-500' : 'bg-wb-30'}`}
           >
@@ -193,6 +515,8 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
           </button>
           <button
             type="button"
+            aria-label={`管理 ${server.name}`}
+            aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
             className="rounded p-1 text-wb-40 hover:text-wb-70"
           >
@@ -201,90 +525,70 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
         </div>
       </div>
 
+      {deleteError && (
+        <p role="alert" className="px-5 pb-3 text-xs text-red-700">
+          無法刪除，請重新核對伺服器設定和權限。
+        </p>
+      )}
+      {(updateError || outdated) && (
+        <p role="alert" className="px-5 pb-3 text-xs text-red-700">
+          {outdated || errorStatus(updateError) === 409
+            ? '連線設定已變更，請重新載入後再編輯。'
+            : '設定更新失敗，請確認權限與連線設定。'}
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => {
+              setEdit(null)
+              resetUpdate()
+            }}
+          >
+            載入最新設定
+          </button>
+        </p>
+      )}
       {expanded && (
         <div className="border-t border-wb-10 px-5 py-4 space-y-4 bg-wb-05/50">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-[11px] font-medium text-wb-50 block mb-1">URL</label>
-              <input
-                type="text"
-                value={editUrl}
-                onChange={(e) => {
-                  setEditUrl(e.target.value)
-                  setDirty(true)
-                }}
-                className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-medium text-wb-50 block mb-1">Transport</label>
-              <select
-                value={editTransport}
-                onChange={(e) => {
-                  setEditTransport(e.target.value)
-                  setDirty(true)
-                }}
-                className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
-              >
-                <option value="streamable_http">Streamable HTTP</option>
-                <option value="http">HTTP</option>
-                <option value="sse">SSE</option>
-                <option value="stdio">stdio</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-[11px] font-medium text-wb-50 block mb-1">Auth Type</label>
-              <select
-                value={editAuthType}
-                onChange={(e) => {
-                  setEditAuthType(e.target.value)
-                  setDirty(true)
-                }}
-                className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
-              >
-                <option value="none">None</option>
-                <option value="api_key">API Key</option>
-                <option value="bearer">Bearer Token</option>
-                <option value="oauth">OAuth</option>
-                <option value="header">Custom Header</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-[11px] font-medium text-wb-50 block mb-1">
-                Secret Reference
-              </label>
-              <input
-                type="text"
-                value={editSecretRef}
-                onChange={(e) => {
-                  setEditSecretRef(e.target.value)
-                  setDirty(true)
-                }}
-                placeholder="secret manager key"
-                className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
-              />
-            </div>
-          </div>
+          <ConnectionFields settings={settings} change={change} disabled={busy || outdated} />
 
           <div>
             <label className="text-[11px] font-medium text-wb-50 block mb-1">說明</label>
             <input
               type="text"
-              value={editDesc}
-              onChange={(e) => {
-                setEditDesc(e.target.value)
-                setDirty(true)
-              }}
+              disabled={busy || outdated}
+              aria-label="說明"
+              value={settings.description ?? ''}
+              onChange={(e) => change({ description: e.target.value })}
               className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          {dirty && (
+            <p className="text-xs text-amber-800">
+              變更連線或憑證會撤銷全部唯讀核准。儲存後請重新發現工具並逐項核對。
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {dirty && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => {
+                  setEdit(null)
+                  resetUpdate()
+                }}
+                className="text-xs underline"
+              >
+                放棄編輯
+              </button>
+            )}
             {dirty && (
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={isUpdating}
+                disabled={
+                  busy || !currentConfig(server) || outdated || !validConnection(connection)
+                }
                 className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-50"
               >
                 {isUpdating ? '儲存中...' : '儲存'}
@@ -292,8 +596,11 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
             )}
             <button
               type="button"
-              onClick={() => discover(server.id)}
-              disabled={isDiscovering}
+              onClick={() => {
+                approval.reset()
+                discover(server.id)
+              }}
+              disabled={busy || dirty || !validConnection(server)}
               className="flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-100 disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${isDiscovering ? 'animate-spin' : ''}`} />
@@ -302,7 +609,7 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
             <button
               type="button"
               onClick={() => healthCheck(server.id)}
-              disabled={isChecking}
+              disabled={busy || isChecking || dirty || !validConnection(server)}
               className="flex items-center gap-1.5 rounded-lg border border-wb-20 bg-white px-3 py-1.5 text-xs font-medium text-wb-70 hover:bg-wb-10 disabled:opacity-50"
             >
               <Circle className={`h-3 w-3 ${isChecking ? 'animate-pulse' : ''}`} />
@@ -313,10 +620,11 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
                 type="button"
                 onClick={() => {
                   if (confirm(`確定要刪除 MCP Server「${server.name}」？`)) {
-                    deleteServer(server.id)
+                    resetDelete()
+                    deleteServer({ id: server.id, config_revision: server.config_revision })
                   }
                 }}
-                disabled={isDeleting}
+                disabled={busy || dirty || !currentConfig(server)}
                 className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 ml-auto"
               >
                 <Trash2 className="h-3 w-3" />
@@ -325,7 +633,20 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
             )}
           </div>
 
-          <ToolList serverId={server.id} />
+          {discoveryFailed && (
+            <p role="alert" className="text-xs text-red-700">
+              探索失敗，請確認連線與權限後重新發現工具。
+            </p>
+          )}
+          {!dirty && !isUpdating && !isDiscovering && !isDeleting && (
+            <ToolList
+              key={discoveryStarted}
+              server={server}
+              approval={approval}
+              refreshing={refreshing}
+              discoveryFailed={discoveryFailed}
+            />
+          )}
         </div>
       )}
     </div>
@@ -334,23 +655,23 @@ function ServerCard({ server }: { server: AdminMCPServer }) {
 
 function AddServerDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
-  const [transport, setTransport] = useState('streamable_http')
-  const [authType, setAuthType] = useState('none')
-  const [secretRef, setSecretRef] = useState('')
+  const [settings, setSettings] = useState<Connection>({
+    url: '',
+    transport: 'streamable_http',
+    auth_type: 'none',
+    secret_ref: null,
+  })
   const [desc, setDesc] = useState('')
 
-  const { mutate: create, isPending } = useCreateMCPServer()
+  const { mutate: create, isPending, isError } = useCreateMCPServer()
+  const connection = connectionData(settings)
 
   const handleSubmit = () => {
-    if (!name.trim() || !url.trim()) return
+    if (!name.trim() || !validConnection(connection)) return
     create(
       {
         name: name.trim(),
-        url: url.trim(),
-        transport,
-        auth_type: authType,
-        secret_ref: secretRef || undefined,
+        ...connection,
         description: desc || undefined,
       },
       { onSuccess: () => onClose() }
@@ -361,83 +682,51 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
     <div className="rounded-xl border border-teal-200 bg-teal-50/30 p-5 space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-teal-800">新增 MCP Server</h3>
-        <button type="button" onClick={onClose} className="text-wb-40 hover:text-wb-70">
+        <button
+          type="button"
+          aria-label="關閉新增視窗"
+          onClick={onClose}
+          className="text-wb-40 hover:text-wb-70"
+        >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="text-[11px] font-medium text-wb-50 block mb-1">名稱 *</label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="weather-api"
-            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
-          />
-        </div>
-        <div>
-          <label className="text-[11px] font-medium text-wb-50 block mb-1">URL *</label>
-          <input
-            type="text"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://mcp.example.com/sse"
-            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
-          />
-        </div>
-        <div>
-          <label className="text-[11px] font-medium text-wb-50 block mb-1">Transport</label>
-          <select
-            value={transport}
-            onChange={(e) => setTransport(e.target.value)}
-            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
-          >
-            <option value="streamable_http">Streamable HTTP</option>
-            <option value="http">HTTP</option>
-            <option value="sse">SSE</option>
-          </select>
-        </div>
-        <div>
-          <label className="text-[11px] font-medium text-wb-50 block mb-1">Auth Type</label>
-          <select
-            value={authType}
-            onChange={(e) => setAuthType(e.target.value)}
-            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
-          >
-            <option value="none">None</option>
-            <option value="api_key">API Key</option>
-            <option value="bearer">Bearer Token</option>
-            <option value="oauth">OAuth</option>
-          </select>
-        </div>
+      <div>
+        <label className="text-[11px] font-medium text-wb-50 block mb-1">名稱 *</label>
+        <input
+          type="text"
+          aria-label="名稱"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="weather-api"
+          className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
+        />
       </div>
-      {authType !== 'none' && (
-        <div>
-          <label className="text-[11px] font-medium text-wb-50 block mb-1">Secret Reference</label>
-          <input
-            type="text"
-            value={secretRef}
-            onChange={(e) => setSecretRef(e.target.value)}
-            placeholder="MCP_TOKEN_WEATHER"
-            className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs font-mono text-wb-80 focus:border-teal-300 focus:outline-hidden"
-          />
-        </div>
-      )}
+      <ConnectionFields
+        settings={settings}
+        change={(data) => setSettings({ ...settings, ...data })}
+        disabled={isPending}
+      />
       <div>
         <label className="text-[11px] font-medium text-wb-50 block mb-1">說明</label>
         <input
           type="text"
+          aria-label="說明"
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
           placeholder="天氣 API MCP Server"
           className="w-full rounded border border-wb-20 bg-white px-2.5 py-1.5 text-xs text-wb-80 focus:border-teal-300 focus:outline-hidden"
         />
       </div>
+      {isError && (
+        <p role="alert" className="text-xs text-red-700">
+          建立失敗，請確認名稱與連線設定。
+        </p>
+      )}
       <button
         type="button"
         onClick={handleSubmit}
-        disabled={!name.trim() || !url.trim() || isPending}
+        disabled={!name.trim() || !validConnection(connection) || isPending}
         className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-50"
       >
         {isPending ? '建立中...' : '建立'}
@@ -447,7 +736,7 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
 }
 
 export default function AdminMCPPage() {
-  const { data: servers, isLoading, error } = useAdminMCPServers()
+  const { data: servers, isLoading, isFetching, error, refetch } = useAdminMCPServers()
   const [showAdd, setShowAdd] = useState(false)
 
   if (isLoading) {
@@ -460,8 +749,14 @@ export default function AdminMCPPage() {
 
   if (error) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
-        載入失敗
+      <div
+        role="alert"
+        className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700"
+      >
+        {errorStatus(error) === 403 ? '無管理員權限，請確認身分。' : '伺服器載入失敗。'}
+        <button type="button" className="underline" onClick={() => refetch()}>
+          重新載入
+        </button>
       </div>
     )
   }
@@ -475,7 +770,9 @@ export default function AdminMCPPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lg font-bold text-wb-100">MCP Servers</h1>
-          <p className="text-xs text-wb-50 mt-0.5">管理外部 MCP Server 連線與工具發現</p>
+          <p className="text-xs text-wb-50 mt-0.5">
+            管理外部 MCP Server 連線、工具探索與逐項唯讀核准
+          </p>
         </div>
         <button
           type="button"
@@ -513,7 +810,9 @@ export default function AdminMCPPage() {
             <p className="text-xs text-wb-40 mt-1">點擊「新增 Server」連接外部服務</p>
           </div>
         ) : (
-          list.map((server) => <ServerCard key={server.id} server={server} />)
+          list.map((server) => (
+            <ServerCard key={server.id} server={server} refreshing={isFetching} />
+          ))
         )}
       </div>
     </div>

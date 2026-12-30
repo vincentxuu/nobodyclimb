@@ -26,6 +26,11 @@ id = "local"
 binding = "AGENT_STORAGE"
 bucket_name = "nobodyclimb-agent-local"
 
+# 專用私有儲存空間，禁止啟用 r2.dev 或公開網域。
+[[r2_buckets]]
+binding = "ASCENT_PHOTOS"
+bucket_name = "nobodyclimb-ascent-photos-local"
+
 # Workers AI Binding (local dev)
 [ai]
 binding = "AI"
@@ -131,6 +136,11 @@ bucket_name = "nobodyclimb-storage-preview"
 binding = "AGENT_STORAGE"
 
 bucket_name = "nobodyclimb-agent-preview"
+
+# 專用私有儲存空間，禁止啟用 r2.dev 或公開網域。
+[[env.preview.r2_buckets]]
+binding = "ASCENT_PHOTOS"
+bucket_name = "nobodyclimb-ascent-photos-preview"
 
 
 
@@ -262,6 +272,11 @@ bucket_name = "nobodyclimb-storage"
 binding = "AGENT_STORAGE"
 
 bucket_name = "nobodyclimb-agent-production"
+
+# 專用私有儲存空間，禁止啟用 r2.dev 或公開網域。
+[[env.production.r2_buckets]]
+binding = "ASCENT_PHOTOS"
+bucket_name = "nobodyclimb-ascent-photos-production"
 
 
 

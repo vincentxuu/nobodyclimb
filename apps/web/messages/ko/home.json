@@ -85,6 +85,41 @@
     "meta": {
       "title": "대만 클라이밍 커뮤니티 플랫폼",
       "description": "대만 클라이밍 커뮤니티 플랫폼. 롱동, 컨딩, Guanziling, Defulan 등 자연 암장과 실내 클라이밍장을 둘러보고, 루트·난이도 정보와 클라이밍 영상을 만나 보세요."
+    },
+    "assistant": {
+      "title": "클라이밍 도우미",
+      "climbing": {
+        "label": "나의 등반",
+        "description": "등반 기록 보기 및 추가"
+      },
+      "crags": {
+        "label": "암장과 루트",
+        "description": "암장과 루트 찾기"
+      },
+      "trips": {
+        "label": "등반 계획",
+        "description": "등반 여행 후기 읽기"
+      },
+      "training": {
+        "label": "훈련과 회복",
+        "description": "훈련 계획 관련 글 보기"
+      },
+      "gear": {
+        "label": "장비",
+        "description": "다른 클라이머의 장비 후기 읽기"
+      },
+      "learning": {
+        "label": "배우기",
+        "description": "입문 가이드로 시작하기"
+      },
+      "community": {
+        "label": "커뮤니티와 행사",
+        "description": "클라이밍 행사 알아보기"
+      },
+      "injury": {
+        "label": "다쳤나요?",
+        "description": "부상 예방 관련 글 읽기"
+      }
     }
   }
 }

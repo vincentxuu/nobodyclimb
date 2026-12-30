@@ -20,6 +20,7 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { AscentPhoto } from '@/components/ascent/AscentPhoto'
 import { Text } from '@/components/ui'
 import type { PhotoItem } from '@/lib/hooks/useRoutePhotos'
 import { useRoutePhotos } from '@/lib/hooks/useRoutePhotos'
@@ -138,16 +139,20 @@ export function RoutePhotosSection({
           <View style={styles.photoGrid}>
             {photos.slice(0, MAX_VISIBLE).map((photo, index) => (
               <Pressable
-                key={`${photo.source}-${photo.storyId || index}`}
+                key={`${photo.source}-${photo.ascentId || photo.storyId}-${index}`}
                 style={styles.photoItem}
                 onPress={() => openLightbox(index)}
               >
-                <Image
-                  source={{ uri: photo.url }}
-                  style={styles.photoImage}
-                  contentFit="cover"
-                  transition={200}
-                />
+                {photo.ascentId ? (
+                  <AscentPhoto uri={photo.url} style={styles.photoImage} contentFit="cover" />
+                ) : (
+                  <Image
+                    source={{ uri: photo.url }}
+                    style={styles.photoImage}
+                    contentFit="cover"
+                    transition={200}
+                  />
+                )}
                 {/* Overlay for "+N more" on last visible photo */}
                 {index === MAX_VISIBLE - 1 && photos.length > MAX_VISIBLE && (
                   <View style={styles.moreOverlay}>
@@ -191,14 +196,21 @@ export function RoutePhotosSection({
 
           {/* Main photo area */}
           <Pressable style={styles.lightboxContent} onPress={closeLightbox}>
-            {currentPhoto && (
-              <Image
-                source={{ uri: currentPhoto.url }}
-                style={styles.lightboxImage}
-                contentFit="contain"
-                transition={150}
-              />
-            )}
+            {currentPhoto &&
+              (currentPhoto.ascentId ? (
+                <AscentPhoto
+                  uri={currentPhoto.url}
+                  style={styles.lightboxImage}
+                  contentFit="contain"
+                />
+              ) : (
+                <Image
+                  source={{ uri: currentPhoto.url }}
+                  style={styles.lightboxImage}
+                  contentFit="contain"
+                  transition={150}
+                />
+              ))}
           </Pressable>
 
           {/* Photo info */}

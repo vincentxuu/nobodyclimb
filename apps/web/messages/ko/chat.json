@@ -1,5 +1,11 @@
 {
   "Chat": {
+    "safety": {
+      "emergency": "긴급 도움",
+      "see_doctor": "진료 권장",
+      "info": "안전 안내",
+      "unavailable": "안전 안내를 표시할 수 없습니다. 다시 시도해 주세요."
+    },
     "title": "NobodyClimb AI",
     "watchVideo": "YouTube에서 보기",
     "watchRouteVideo": "YouTube에서 {route} 동영상 보기",
@@ -11,6 +17,8 @@
     "confirmClear": "정말 삭제할까요?",
     "confirm": "확인",
     "cancel": "취소",
+    "clearFailed": "삭제 여부를 확인할 수 없습니다. 대화 기록을 확인하거나 다시 시도하세요.",
+    "clearing": "대화 삭제 중…",
     "clearChat": "대화 삭제",
     "newChat": "새 대화",
     "history": "대화 기록",
@@ -82,6 +90,8 @@
     "toolActivity": {
       "running": "{label} 중…",
       "runningProgress": "{label} 중…({done}/{total})",
+      "failedOne": "{label} 미완료",
+      "failedMany": "완료되지 않은 단계 {count}개",
       "doneOne": "{label} 완료",
       "doneMany": "조회 단계 {count}개 완료",
       "expand": "도구 사용 과정 펼치기",
@@ -109,6 +119,11 @@
       "recommend_agent": "맞춤 추천"
     },
     "drafts": {
+      "pendingNotice": "초안 · 확인 후에만 반영됩니다",
+      "reviewGradeTitle": "목표 이름에 이전 난이도가 남아 있어요. 수정할지 확인해 주세요.",
+      "reviewGradeNotes": "메모에 이전 난이도가 남아 있어요. 수정할지 확인해 주세요.",
+      "createBasis": "채팅에서 말한 목표를 바탕으로 작성했어요",
+      "changeBasis": "요청 내용과 저장된 목표를 바탕으로 작성했어요",
       "action": {
         "create": "목표 만들기",
         "progress": "목표 진행 상황 업데이트",
@@ -128,6 +143,15 @@
         "currentValue": "현재 진행 상황",
         "goalType": "목표 유형"
       },
+      "preview": {
+        "from": "현재",
+        "to": "변경 예정",
+        "empty": "미설정",
+        "active": "진행 중",
+        "achieved": "달성 완료",
+        "edit": "새 진행 상황 편집",
+        "constraint": "목표가 진행 중이고 변경되지 않은 경우에만 적용할 수 있어요."
+      },
       "achieveHint": "확인하면 이 목표가 달성됨으로 기록됩니다.",
       "confirm": "확인",
       "confirming": "확인 중…",
@@ -145,7 +169,7 @@
         "action": "작업에 실패했습니다. 잠시 후 다시 시도해 주세요",
         "alreadyHandled": "이 초안은 이미 다른 곳에서 처리되었거나 목표가 변경되었습니다. 필요하면 AI에게 새 초안을 요청하세요.",
         "expired": "이 초안은 만료되었습니다. AI에게 새 초안을 요청하세요.",
-        "notFound": "이 초안 또는 관련 목표를 더 이상 사용할 수 없습니다.",
+        "notFound": "이 카드는 더 이상 사용할 수 없습니다. ‘클라이밍 목표’에서 최신 상태를 확인하세요.",
         "conflict": "목표가 이후 변경되었거나 이미 처리되어 되돌릴 수 없습니다.",
         "undoExpired": "되돌리기 기한이 지나 이 변경을 되돌릴 수 없습니다."
       }

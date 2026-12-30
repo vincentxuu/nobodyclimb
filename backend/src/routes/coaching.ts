@@ -8,8 +8,10 @@ import type { PersonalityTypeCode } from '@nobodyclimb/types'
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
 import { authMiddleware } from '../middleware/auth'
+import { isAdult, isCampusBoard } from '../services/agent/safety'
 import { analyzeWeaknessesStructured } from '../services/agent/sub-agents/weakness-analysis'
 import { gradeToNumeric } from '../services/core/climbing-schema'
+import { GoalService } from '../services/domain/goals'
 import type { Env } from '../types'
 
 export const coachingRoutes = new Hono<{ Bindings: Env }>()
@@ -35,18 +37,23 @@ coachingRoutes.get(
     responses: {
       200: { description: '成功取得教練分析' },
       401: { description: '未授權' },
+      403: { description: '帳號已切換或無法使用' },
     },
   }),
   authMiddleware,
   async (c) => {
     const userId = c.get('userId')
+    c.header('Cache-Control', 'private, no-store')
+    const expected = c.req.query('expected_user_id')
+    if (expected !== undefined && expected !== userId)
+      return c.json({ success: false, error: 'Account Changed', message: '帳號已切換' }, 403)
     const db = c.env.DB
 
     const [user, recentAscents, stats, typeDistribution] = await Promise.all([
       db
         .prepare(
           `SELECT u.id, COALESCE(u.display_name, u.username) AS name, u.personality_type
-           FROM users u WHERE u.id = ?`
+           FROM users u WHERE u.id = ? AND u.is_active = 1`
         )
         .bind(userId)
         .first<{ id: string; name: string; personality_type: string | null }>(),
@@ -93,6 +100,8 @@ coachingRoutes.get(
         .all<{ route_type: string; cnt: number }>(),
     ])
 
+    if (!user) return c.json({ success: false, error: 'Forbidden', message: '帳號無法使用' }, 403)
+
     const ascents = recentAscents.results ?? []
     const gradeNumerics = ascents.map((a) => gradeToNumeric(a.grade)).filter((n) => n > 0)
     const maxGrade = gradeNumerics.length > 0 ? Math.max(...gradeNumerics) : null
@@ -119,7 +128,7 @@ coachingRoutes.get(
       })),
     }
 
-    const personalityTypeCode = user?.personality_type ?? null
+    const personalityTypeCode = user.personality_type
 
     // Personality
     let personality = null
@@ -141,7 +150,11 @@ coachingRoutes.get(
     }
 
     // Weaknesses
+    const adult = await isAdult(c.env.DB, userId)
+    const allowed = (text: string) => adult || !isCampusBoard(text)
     const weaknesses = analyzeWeaknessesStructured(trainingData, personalityTypeCode)
+      .filter((item) => allowed(item.description))
+      .map((item) => ({ ...item, exercises: item.exercises.filter(allowed) }))
 
     // Level recommendation
     const levelRec = TRAINING_BY_LEVEL.find((l) => l.level === levelKey)
@@ -150,7 +163,7 @@ coachingRoutes.get(
       const exercises = levelRec.recommendedExerciseIds
         .map((id) => {
           const ex = getExerciseById(id)
-          if (!ex) return null
+          if (!ex || !allowed(id) || !allowed(ex.nameZh)) return null
           return {
             nameZh: ex.nameZh,
             reps: ex.reps,
@@ -164,8 +177,8 @@ coachingRoutes.get(
       levelRecommendation = {
         label: levelRec.labelZh,
         daysPerWeek: levelRec.daysPerWeek,
-        focusAreas: [...levelRec.focusAreas],
-        avoid: [...levelRec.avoid],
+        focusAreas: levelRec.focusAreas.filter(allowed),
+        avoid: levelRec.avoid.filter(allowed),
         exercises,
       }
     }
@@ -208,22 +221,11 @@ coachingRoutes.get(
       status: string
     }> = []
     try {
-      const goalsResult = await db
-        .prepare(
-          "SELECT title, target, current_progress, status FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 5"
-        )
-        .bind(userId)
-        .all<{
-          title: string
-          target: string
-          current_progress: string | null
-          status: string
-        }>()
-
-      goals = (goalsResult.results ?? []).map((g) => ({
+      const active = await new GoalService(db).getActiveGoals(userId, false, 5)
+      goals = active.map((g) => ({
         title: g.title,
         target: g.target,
-        currentProgress: g.current_progress,
+        currentProgress: g.current_value,
         status: g.status,
       }))
     } catch {

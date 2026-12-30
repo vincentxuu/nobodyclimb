@@ -1,6 +1,5 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ArrowRight,
@@ -29,16 +28,15 @@ import type {
   CoachingTrainingProgress,
   CoachingWeakness,
 } from '@/lib/api/ai'
-import { getCoachingAnalysis } from '@/lib/api/ai'
+import { useCoachingAnalysis } from '@/lib/api/ai'
+import { useAuthStore } from '@/store/authStore'
 
 export default function TrainingPage() {
   const t = useTranslations('ProfileTraining')
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['coaching-analysis'],
-    queryFn: getCoachingAnalysis,
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-  })
+  const owner = useAuthStore((state) =>
+    state.status === 'signIn' && !state.isLoading ? (state.user?.id ?? '') : ''
+  )
+  const { data, isLoading, error } = useCoachingAnalysis(owner)
 
   return (
     <ProfilePageLayout>

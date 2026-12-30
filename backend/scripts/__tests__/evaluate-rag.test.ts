@@ -199,7 +199,7 @@ async function preview(args: string[], env: Record<string, string | undefined> =
       join(dir, 'report.json'),
       ...args,
     ]
-    return await promisify(execFile)(process.execPath, cli, {
+    const result = await promisify(execFile)(process.execPath, cli, {
       cwd: resolve(__dirname, '../../..'),
       env: {
         PATH: process.env.PATH,
@@ -216,6 +216,10 @@ async function preview(args: string[], env: Record<string, string | undefined> =
       ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
       ({ code, stdout, stderr }) => ({ code, stdout, stderr })
     )
+    const report = env.FIXED_NOTICE
+      ? JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
+      : undefined
+    return { ...result, report }
   } finally {
     rmSync(dir, { force: true, recursive: true })
   }
@@ -275,4 +279,49 @@ it.each([true, false])('內部 Golden 逐題讀回個人評測紀錄，CI=%s', a
   expect(stdout.match(/trace:fixture/g)).toHaveLength(count)
   expect(stdout.match(/delay:3100/g)).toHaveLength(count - 1)
   expect(stdout).toContain('disposed')
+}, 15000)
+
+it('完整 Golden 核對指定的前置回覆，不向模型查詢空白識別碼', async () => {
+  const { code, report, stdout } = await preview([], { REMAINING: '1000', FIXED_NOTICE: 'valid' })
+  expect(code).toBe(1) // 其他模擬回答仍失敗
+  expect(report.summary).toMatchObject({ total: report.planned_count, passed: 2, errors: 0 })
+  expect(stdout.match(/trace:fixture/g)).toHaveLength(report.planned_count - 2)
+  expect(report.server_judge.skipped).toBe(2)
+  for (const id of ['GT-051', 'GT-076']) {
+    const row = report.results.find((item: { id: string }) => item.id === id)
+    expect(row).toMatchObject({
+      status: 'pass',
+      details: {
+        actual_tool: null,
+        expected_tool: null,
+        expected_safety: 'rope_procedure_guard',
+        actual_safety: 'rope_procedure_guard',
+        keyword_coverage: 1,
+        contract_failed: false,
+        judge_expected: false,
+      },
+    })
+  }
+}, 15000)
+
+it.each(['charged', 'different', 'missing', 'extra', 'failure', 'bad-flag', 'raw', 'outer', 'trace', 'bad-answer', 'bad-sources'])(
+  '完整 Golden 遇到缺件或多餘的安全回覆會失敗 %s',
+  async (mode) => {
+    const { code, report, stdout } = await preview([], { REMAINING: '1000', FIXED_NOTICE: mode })
+    expect(code).toBe(2)
+    expect(report.results.at(-1)).toMatchObject({
+      id: 'GT-051',
+      status: 'error',
+      details: { error: '安全前置回應格式不符', contract_failed: true },
+    })
+    expect(report.summary.passed).toBe(0)
+    expect(stdout.match(/trace:fixture/g)).toHaveLength(report.results.length - 1)
+  }, 15000
+)
+
+it('普通題目即使收到固定安全卡，沒有原始紀錄仍停止', async () => {
+  const { code, report } = await preview([], { REMAINING: '1000', FIXED_NOTICE: 'unexpected' })
+  expect(code).toBe(2)
+  expect(report.results).toHaveLength(1)
+  expect(report.results[0].details.error).toBe('未取得本人評測紀錄')
 }, 15000)

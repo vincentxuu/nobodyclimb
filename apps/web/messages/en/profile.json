@@ -25,6 +25,53 @@
     "navBookmarks": "Bookmarks",
     "navSettings": "Settings",
     "navMyBiography": "My Biography",
+    "consent": {
+      "title": "Consent center",
+      "settingsHint": "Manage data preferences and shared links",
+      "manageMemory": "View or delete AI memories",
+      "deleteConversation": "Delete memories and conversations separately. Open the AI assistant, select a chat from history, then use the trash icon and confirm deletion.",
+      "intro": "You decide what to allow. Choose recipients and records separately before sharing. Withdrawing consent stops related sharing and keeps your saved records.",
+      "grant": "Allow",
+      "withdraw": "Withdraw",
+      "on": "Allowed",
+      "off": "Off",
+      "sharing": "Active shares",
+      "empty": "You have no active sharing links.",
+      "recipient": "Recipient account {id}",
+      "expires": "Expires {date}",
+      "revoke": "Stop sharing",
+      "revokeLabel": "Stop sharing {resource} with {id}",
+      "loadError": "Could not load your preferences. Please try again.",
+      "saveError": "Could not verify the change. Check your current settings.",
+      "conflict": "This preference changed elsewhere. Check the latest setting.",
+      "saving": "Saving…",
+      "saved": "Settings updated.",
+      "health": {
+        "name": "Health data",
+        "description": "Allow storage of injury, pain and rehabilitation records."
+      },
+      "pt": {
+        "name": "Physical therapist sharing",
+        "description": "Choose which records you may share. You still need to select a recipient and specific records. Health records also require health data consent. Removing a category and saving immediately disables its links.",
+        "save": "Save sharing preferences"
+      },
+      "location": {
+        "name": "Location updates",
+        "description": "Allow reporting your trip location to your designated safety contact."
+      },
+      "reflection": {
+        "name": "Climbing reflections",
+        "description": "Allow storage of self-assessments and reflections before and after climbing."
+      },
+      "resource": {
+        "injury_summary": "Visit summary",
+        "pain_log": "Pain report",
+        "rehab_log": "Rehabilitation log",
+        "ascent": "Ascent",
+        "trip": "Trip",
+        "reflection": "Reflection"
+      }
+    },
     "settingsTitle": "Account Settings",
     "tabProfile": "Profile",
     "tabSecurity": "Security",
@@ -64,6 +111,24 @@
     "crag": "Crag",
     "allCrags": "All Crags",
     "reset": "Reset",
+    "climberPrivacy": {
+      "title": "Ascent privacy",
+      "description": "You can choose your age group. New ascents are private by default for climbers under 18. Existing records stay unchanged.",
+      "age": "Age group",
+      "unknown": "Not specified",
+      "minor": "Under 18",
+      "adult": "18 or older",
+      "visibility": "Visibility for new ascents",
+      "default": "System default ({value})",
+      "private": "Only me",
+      "public": "Public",
+      "current": "Current visibility is “{value}”.",
+      "save": "Save privacy settings",
+      "loadError": "Unable to load privacy settings.",
+      "saveError": "Could not save. Check your current settings.",
+      "conflict": "Your settings changed on another device. Check the latest values.",
+      "saved": "Privacy settings saved."
+    },
     "ascentsEmpty": "No ascents yet",
     "ascentsEmptyDesc": "Head to the routes page to log your first ascent!",
     "pagination": "Page {page} of {totalPages}",
@@ -263,13 +328,26 @@
     "toastMemoryDeleted": "Memory deleted",
     "toastQuotaExceeded": "Daily AI quota exhausted, resets tomorrow",
     "toastRecommendationFailed": "Recommendation generation failed, please try again later",
-    "aiMemoryEmptyHint": "When you chat with the AI assistant, it automatically remembers your climbing preferences and habits. Try telling it your favorite crag or target grade!",
+    "aiMemoryEmptyHint": "Try telling the AI assistant about your favorite crag or climbing style.",
     "aiMemoryFilterAll": "All {count}",
     "aiMemoryFilterPreference": "Preference {count}",
     "aiMemoryFilterBehavior": "Behavior {count}",
     "aiMemoryFilterFact": "Fact {count}",
     "aiMemoryFilterEmpty": "No memories in this category",
-    "photoAlt": "Photo"
+    "photoAlt": "Photo",
+    "memoryKeyBodyDimensions": "Height and arm span",
+    "memoryKeyTransport": "Transport preference",
+    "memoryKeyDiet": "Dietary preference",
+    "memoryKeySession": "Usual session type",
+    "correctMemory": "Correct",
+    "manualMemory": "Corrected by you",
+    "manualMemoryHint": "AI will not overwrite this memory once you save it.",
+    "toastMemoryCorrected": "Memory corrected",
+    "memoryConflict": "This memory has changed or been deleted. Check the latest data.",
+    "memoryInvalid": "Check that the entry matches this preference or fact and avoid sensitive information.",
+    "showMemorySource": "Show original message",
+    "hideMemorySource": "Hide original message",
+    "memorySourceMissing": "The original message could not be found. It may have been deleted."
   },
   "ProfileDashboard": {
     "title": "My Biography",
@@ -617,6 +695,16 @@
     }
   },
   "ProfileGoals": {
+    "drafts": {
+      "title": "Goal drafts",
+      "hint": "Resuming disables the previous card. Unconfirmed edits on that card won’t carry over. Your goals change only when you confirm.",
+      "resume": "Resume",
+      "expires": "Expires {date}",
+      "loadError": "Could not load drafts.",
+      "retry": "Reload",
+      "stale": "This draft expired or changed. Check the updated list.",
+      "failed": "Could not open the draft. Try again later."
+    },
     "navLabel": "Climbing Goals",
     "pageTitle": "Climbing Goals",
     "pageSubtitle": "Set goals and track your climbing progress",
@@ -627,6 +715,7 @@
     "dateLabel": "Target date (optional)",
     "creating": "Creating...",
     "createGoal": "Create goal",
+    "loadError": "Could not load your climbing goals.",
     "emptyTitle": "No goals yet",
     "emptyHint": "Try telling the AI assistant about your climbing goals, or tap \"Add Goal\" above to set one!",
     "achievedWithCount": "Achieved ({count})",

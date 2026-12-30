@@ -1,7 +1,6 @@
 import type { Env } from '../../../types'
 import { checkInput, checkOutput, GuardrailError } from '../../../utils/guardrails'
 import type { LangfuseParent } from '../../../utils/langfuse'
-import { extractMemoriesFromQuery } from '../../domain/memory'
 import { createProvider } from '../../orchestrators/ai-graph/providers'
 import type { ProviderName as LegacyProviderName } from '../../orchestrators/ai-graph/providers/types'
 import { runAsyncJudge } from '../guards'
@@ -245,15 +244,25 @@ export function createBuiltinHooks(deps: {
       onFailure: 'fail_closed',
       async execute(payload): Promise<GateResult> {
         const answer = payload.answer as string
-        if (answer.length < outputGuardCfg.min_answer_length) {
-          return { allow: false, reason: 'too_short', replacement: outputGuardCfg.fallback_message }
-        }
-        if (new RegExp(outputGuardCfg.tool_call_pattern).test(answer.trim())) {
+        if (
+          /draft_goal_change/i.test(
+            answer.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '')
+          ) ||
+          new RegExp(outputGuardCfg.tool_call_pattern).test(answer.trim())
+        ) {
           return {
             allow: false,
             reason: 'tool_call_leak',
             replacement: outputGuardCfg.fallback_message,
           }
+        }
+        // 伺服器產生的草稿與查無路線提示長度固定，仍執行其餘輸出檢查。
+        if (
+          payload.fixedNotice !== 'goal' &&
+          payload.fixedNotice !== 'empty_routes' &&
+          answer.length < outputGuardCfg.min_answer_length
+        ) {
+          return { allow: false, reason: 'too_short', replacement: outputGuardCfg.fallback_message }
         }
         const outputCheck = checkOutput(answer)
         if (outputCheck.trace.system_prompt_leaked) {
@@ -378,8 +387,8 @@ export function createBuiltinHooks(deps: {
       timeoutMs: 10000,
       onFailure: 'fail_open',
       async execute(payload): Promise<void> {
-        if (!userId) return
-        await extractMemoriesFromQuery(payload.query as string, userId, env.DB, env.AI)
+        if (!userId || payload.skipMemory) return
+        env.requestMemoryExtraction?.()
       },
     },
   ]

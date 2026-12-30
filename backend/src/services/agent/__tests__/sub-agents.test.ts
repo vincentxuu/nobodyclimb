@@ -76,10 +76,11 @@ const mockCache: AgentCache = {
 
 function stubEnv(dbOverride?: Partial<D1Database>): Env {
   const db = {
-    prepare: () => ({
+    prepare: (sql: string) => ({
       bind: () => ({
         all: async () => ({ results: [] }),
-        first: async () => null,
+        first: async () =>
+          sql.includes('SELECT personality_type FROM users') ? { personality_type: null } : null,
       }),
     }),
     ...dbOverride,
@@ -233,7 +234,7 @@ describe('coachingSubAgent.gatherContext', () => {
           all: async () => {
             throw new Error('no such table: user_goals')
           },
-          first: async () => null,
+          first: async () => ({ personality_type: null }),
         }),
       }),
     } as unknown as D1Database
@@ -249,10 +250,10 @@ describe('coachingSubAgent.gatherContext', () => {
         bind: () => ({
           all: async () => ({
             results: [
-              { title: '挑戰 5.12', target: '5.12a', current_progress: '5.11c', status: 'active' },
+              { title: '挑戰 5.12', target: '5.12a', current_value: '5.11c', status: 'active' },
             ],
           }),
-          first: async () => null,
+          first: async () => ({ personality_type: null }),
         }),
       }),
     } as unknown as D1Database
@@ -416,10 +417,17 @@ describe('coachingSubAgent level exercise context', () => {
 // ---------------------------------------------------------------------------
 
 describe('coachingSubAgent AI training history context', () => {
-  it('includes training history when AI plans and progress exist', async () => {
+  it.each([
+    ['一般課表', '最大力量', true],
+    ['不適用的歷史課表', '合成標記目標體重', false],
+  ] as const)('教練上下文保留進度與回饋，依安全規則篩選%s', async (_case, title, visible) => {
+    const events: unknown[] = []
     const historyDb = {
       prepare: (sql: string) => ({
-        bind: () => ({
+        bind: (...args: unknown[]) => ({
+          run: async () => {
+            if (sql.includes('agent_safety_events')) events.push(args[1])
+          },
           all: async () => {
             if (sql.includes('training_progress')) {
               return {
@@ -449,10 +457,15 @@ describe('coachingSubAgent AI training history context', () => {
                 source: 'ai',
                 plan_content: JSON.stringify({
                   days: [
-                    { title: '最大力量', exercises: [{ name: '指力板' }, { name: '核心' }] },
+                    { title, exercises: [{ name: '指力板' }, { name: '核心' }] },
                     { title: '抱石循環', exercises: [{ name: '抱石' }] },
                     { title: '恢復', exercises: [{ name: '伸展' }] },
-                  ],
+                  ].map((day) => ({
+                    ...day,
+                    description: '訓練',
+                    duration: 45,
+                    exercises: day.exercises.map((exercise) => ({ ...exercise, notes: '練習' })),
+                  })),
                 }),
                 generated_at: '2026-09-14T00:00:00Z',
               }
@@ -465,8 +478,15 @@ describe('coachingSubAgent AI training history context', () => {
     const ctx = makeCtx({ userId: 'user-1', env: { DB: historyDb } as unknown as Env })
     const context = await coachingSubAgent.gatherContext({}, ctx)
     expect(context).toContain('AI 訓練歷史與回饋')
-    expect(context).toContain('難度 3/5')
-    expect(context).toContain('AI 微調')
+    if (visible) {
+      expect(context).toContain('難度 3/5')
+      expect(context).toContain('AI 微調')
+      expect(context).toContain('第1天「最大力量」')
+      expect(events).toEqual([])
+    } else {
+      expect(context).not.toMatch(/合成標記|最新 AI 計畫|計畫內容/)
+      expect(events).toEqual(['weight_guard'])
+    }
     expect(context).toContain('完成率')
     expect(context).toContain('常跳過的訓練日')
     expect(context).toContain('第 3 天')

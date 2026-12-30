@@ -496,6 +496,7 @@ export interface QueryServiceStepMethods {
   }>
   // 日誌
   logQuery(params: {
+    privateContext?: boolean
     userId: string | null
     query: string
     response: string

@@ -5,8 +5,12 @@ import {
   TRAINING_BY_LEVEL,
 } from '@nobodyclimb/constants'
 import type { PersonalityTypeCode } from '@nobodyclimb/types'
+import { allowGoalContext } from '../../../utils/ai-privacy'
+import { GoalService } from '../../domain/goals'
+import { readTrainingPlans } from '../../domain/training'
 import { createProvider } from '../../orchestrators/ai-graph/providers'
 import type { ProviderName as LegacyProviderName } from '../../orchestrators/ai-graph/providers/types'
+import { isAdult, isCampusBoard } from '../safety'
 import { suggestTrainingTool } from '../tools/coaching'
 import { userProfileTool } from '../tools/user-profile'
 import type { ToolContext } from '../types'
@@ -33,13 +37,14 @@ const COACHING_SYSTEM_PROMPT = `你是 NobodyClimb 的攀岩教練。你的任�
 8. 如果有訓練進度資料，根據已完成和未完成的部分調整建議重點
 9. 如果有 AI 微調計畫和訓練歷史模式，據此調整建議（例如用戶常跳過某天，建議簡化該天訓練）`
 
-async function getUserPersonalityType(ctx: ToolContext): Promise<string | null> {
+async function getActiveUser(ctx: ToolContext) {
   if (!ctx.userId) return null
   try {
-    const user = await ctx.env.DB.prepare('SELECT personality_type FROM users WHERE id = ?')
+    return await ctx.env.DB.prepare(
+      'SELECT personality_type FROM users WHERE id = ? AND is_active = 1'
+    )
       .bind(ctx.userId)
       .first<{ personality_type: string | null }>()
-    return user?.personality_type ?? null
   } catch {
     return null
   }
@@ -170,23 +175,19 @@ async function gatherTrainingHistoryContext(
     const lines: string[] = []
 
     if (latestPlan) {
-      lines.push(
-        `最新 AI 計畫：第 ${latestPlan.week_number} 週，難度 ${latestPlan.difficulty_level}/5（${latestPlan.source === 'ai' ? 'AI 微調' : '基礎模板'}）`
+      const [visible] = await readTrainingPlans(
+        ctx.env.DB,
+        [latestPlan],
+        await isAdult(ctx.env.DB, ctx.userId)
       )
-
-      try {
-        const plan = JSON.parse(latestPlan.plan_content) as {
-          days?: Array<{ title: string; exercises?: Array<{ name: string }> }>
-        }
-        if (plan.days?.length) {
-          const daySummaries = plan.days.map(
-            (d, i) =>
-              `第${i + 1}天「${d.title}」${d.exercises?.length ? `（${d.exercises.map((e) => e.name).join('、')}）` : ''}`
-          )
-          lines.push(`計畫內容：${daySummaries.join('；')}`)
-        }
-      } catch {
-        // plan_content parse failed, skip
+      if (visible) {
+        lines.push(
+          `最新 AI 計畫：第 ${latestPlan.week_number} 週，難度 ${latestPlan.difficulty_level}/5（${latestPlan.source === 'ai' ? 'AI 微調' : '基礎模板'}）`
+        )
+        const daySummaries = visible.plan_content.days.map(
+          (d, i) => `第${i + 1}天「${d.title}」（${d.exercises.map((e) => e.name).join('、')}）`
+        )
+        lines.push(`計畫內容：${daySummaries.join('；')}`)
       }
     }
 
@@ -257,6 +258,9 @@ export const coachingSubAgent: SubAgent = {
   innerTools: ['suggest_training', 'user_profile'],
 
   async gatherContext(input: unknown, ctx: ToolContext): Promise<string> {
+    const user = await getActiveUser(ctx)
+    if (ctx.userId && !user) return ''
+    const personalityTypeCode = user?.personality_type ?? null
     const sections: string[] = []
 
     const profileResult = await userProfileTool.execute({}, ctx)
@@ -266,8 +270,6 @@ export const coachingSubAgent: SubAgent = {
     const trainingResult = await suggestTrainingTool.execute(input, ctx)
     const trainingFormatted = suggestTrainingTool.formatResult(trainingResult)
     sections.push(`【訓練分析】\n${trainingFormatted.content}`)
-
-    const personalityTypeCode = await getUserPersonalityType(ctx)
 
     const weaknesses = analyzeWeaknesses(trainingResult, personalityTypeCode)
     sections.push(`【弱點分析】\n${weaknesses}`)
@@ -282,15 +284,14 @@ export const coachingSubAgent: SubAgent = {
     if (trainingHistory) sections.push(trainingHistory)
 
     try {
-      const goals = await ctx.env.DB.prepare(
-        "SELECT title, target, current_progress, status FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 3"
-      )
-        .bind(ctx.userId)
-        .all<{ title: string; target: string; current_progress: string | null; status: string }>()
-      if (goals.results?.length) {
-        const goalLines = goals.results.map(
+      const goals = ctx.userId
+        ? await new GoalService(ctx.env.DB).getActiveGoals(ctx.userId, false, 3)
+        : []
+      const visibleGoals = goals.filter(allowGoalContext)
+      if (visibleGoals.length) {
+        const goalLines = visibleGoals.map(
           (g) =>
-            `- ${g.title}：目標 ${g.target}${g.current_progress ? `，目前進度 ${g.current_progress}` : ''}`
+            `- ${g.title}：目標 ${g.target}${g.current_value ? `，目前進度 ${g.current_value}` : ''}`
         )
         sections.push(`【使用者目標】\n${goalLines.join('\n')}`)
       }
@@ -298,7 +299,24 @@ export const coachingSubAgent: SubAgent = {
       // user_goals 表可能尚未建立
     }
 
-    return sections.join('\n\n')
+    const context = sections.join('\n\n')
+    if (!isCampusBoard(context) || (ctx.userId && (await isAdult(ctx.env.DB, ctx.userId))))
+      return context
+    // 清掉含受限練習的細項，不丟掉其他訓練目標、弱點分析或等級建議。
+    return context
+      .split('\n')
+      .map((line) => {
+        if (!isCampusBoard(line)) return line
+        if (line.startsWith('  → 建議練習：')) {
+          const exercises = line
+            .slice('  → 建議練習：'.length)
+            .split('、')
+            .filter((name) => !isCampusBoard(name))
+          return exercises.length ? '  → 建議練習：' + exercises.join('、') : ''
+        }
+        return ''
+      })
+      .join('\n')
   },
 
   async synthesize(query: string, context: string, ctx: ToolContext): Promise<SubAgentResult> {

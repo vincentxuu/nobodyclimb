@@ -1,4 +1,6 @@
+import { allowGoalContext } from '../../utils/ai-privacy'
 import { gradeToNumeric } from '../core/climbing-schema'
+import { GoalService } from '../domain/goals'
 
 export interface ProactiveContext {
   recentActivity?: string
@@ -13,19 +15,13 @@ interface RecentAscentRow {
   ascent_date: string
 }
 
-interface GoalRow {
-  goal_type: string
-  target: string
-  current_progress: string | null
-  status: string
-}
-
 async function getRecentWeekAscents(db: D1Database, userId: string): Promise<RecentAscentRow[]> {
   try {
     const result = await db
       .prepare(
         `SELECT r.name AS route_name, r.grade, c.name AS crag_name, a.ascent_date
          FROM user_route_ascents a
+         JOIN users u ON u.id = a.user_id AND u.is_active = 1
          JOIN routes r ON a.route_id = r.id
          LEFT JOIN crags c ON r.crag_id = c.id
          WHERE a.user_id = ? AND a.ascent_date >= date('now', '-7 days')
@@ -40,19 +36,14 @@ async function getRecentWeekAscents(db: D1Database, userId: string): Promise<Rec
   }
 }
 
-async function getActiveGoals(db: D1Database, userId: string): Promise<GoalRow[]> {
+async function getGoalHints(db: D1Database, userId: string): Promise<string[]> {
   try {
-    const result = await db
-      .prepare(
-        `SELECT goal_type, target, current_progress, status
-         FROM user_goals
-         WHERE user_id = ? AND status = 'active'
-         ORDER BY created_at DESC
-         LIMIT 5`
-      )
-      .bind(userId)
-      .all<GoalRow>()
-    return result.results ?? []
+    const goals = await new GoalService(db).getActiveGoals(userId, false, 5)
+    return goals.filter(allowGoalContext).map((g) => {
+      let hint = `目標：${g.target}`
+      if (g.current_value) hint += `（進度：${g.current_value}）`
+      return hint
+    })
   } catch {
     return []
   }
@@ -64,9 +55,9 @@ export async function gatherProactiveContext(
 ): Promise<ProactiveContext> {
   if (!userId) return {}
 
-  const [weekAscents, goals] = await Promise.all([
+  const [weekAscents, goalHints] = await Promise.all([
     getRecentWeekAscents(db, userId),
-    getActiveGoals(db, userId),
+    getGoalHints(db, userId),
   ])
 
   const ctx: ProactiveContext = {}
@@ -83,13 +74,7 @@ export async function gatherProactiveContext(
     ctx.recentActivity = parts.join('，')
   }
 
-  if (goals.length > 0) {
-    ctx.goalHints = goals.map((g) => {
-      let hint = `目標：${g.target}`
-      if (g.current_progress) hint += `（進度：${g.current_progress}）`
-      return hint
-    })
-  }
+  if (goalHints.length > 0) ctx.goalHints = goalHints
 
   return ctx
 }

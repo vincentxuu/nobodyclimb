@@ -12,6 +12,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 import { IconButton, Text } from '@/components/ui'
 import type { AscentType } from '@/lib/constants/ascent'
 import { ASCENT_TYPE_COLORS, ASCENT_TYPE_LABELS } from '@/lib/constants/ascent'
+import { getCreateAscentErrorMessage } from '@/lib/hooks/useAscents'
 
 // ── Types ──────────────────────────────────────────────
 
@@ -20,7 +21,7 @@ interface AscentFormProps {
   routeName: string
   routeGrade: string
   onSubmit: (data: {
-    ascent_type: string
+    ascent_type: AscentType
     ascent_date: string
     rating?: number
     notes?: string
@@ -59,10 +60,12 @@ function getTodayString(): string {
 export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
   ({ routeId, routeName, routeGrade, onSubmit, isLoading }, ref) => {
     const bottomSheetRef = useRef<BottomSheet>(null)
+    const submitting = useRef(false)
     const [ascentType, setAscentType] = useState<AscentType>('redpoint')
     const [ascentDate, setAscentDate] = useState(getTodayString())
     const [rating, setRating] = useState<number | undefined>(undefined)
     const [notes, setNotes] = useState('')
+    const [formError, setFormError] = useState<string | null>(null)
 
     const snapPoints = useMemo(() => ['75%'], [])
 
@@ -87,14 +90,23 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
     }, [])
 
     const handleSubmit = useCallback(async () => {
-      if (!ascentType || !ascentDate.trim() || isLoading) return
+      if (!ascentType || !ascentDate.trim() || isLoading || submitting.current) return
 
-      await onSubmit({
-        ascent_type: ascentType,
-        ascent_date: ascentDate.trim(),
-        rating,
-        notes: notes.trim() || undefined,
-      })
+      submitting.current = true
+      setFormError(null)
+      try {
+        await onSubmit({
+          ascent_type: ascentType,
+          ascent_date: ascentDate.trim(),
+          rating,
+          notes: notes.trim() || undefined,
+        })
+      } catch (error) {
+        setFormError(getCreateAscentErrorMessage(error))
+        return
+      } finally {
+        submitting.current = false
+      }
 
       // 清空表單並關閉
       setAscentType('redpoint')
@@ -237,8 +249,17 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
               />
             </View>
 
+            <Text variant="caption" color="textSubtle">
+              這筆紀錄會沿用帳號設定的公開範圍。
+            </Text>
+            {formError && (
+              <Text variant="caption" accessibilityRole="alert">
+                {formError}
+              </Text>
+            )}
             {/* 提交按鈕 */}
             <Pressable
+              accessibilityRole="button"
               style={[styles.submitButton, isSubmitDisabled && styles.submitButtonDisabled]}
               onPress={handleSubmit}
               disabled={isSubmitDisabled}

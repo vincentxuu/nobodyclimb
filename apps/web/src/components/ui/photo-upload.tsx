@@ -3,7 +3,7 @@
 import imageCompression from 'browser-image-compression'
 import { ImagePlus, Loader2, Upload, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useCallback, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 const VALID_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -13,8 +13,11 @@ const MAX_IMAGE_DIMENSION = 1920
 interface PhotoUploadProps {
   photos: string[]
   onChange: (_photos: string[]) => void
+  onUploadingChange?: (_uploading: boolean) => void
   maxPhotos?: number
   uploadFn: (_file: File) => Promise<{ data?: { url: string } }>
+  renderPhoto?: (_url: string) => ReactNode
+  normalize?: boolean
   disabled?: boolean
   className?: string
 }
@@ -30,28 +33,64 @@ interface PhotoWithStatus {
 export function PhotoUpload({
   photos,
   onChange,
+  onUploadingChange,
   maxPhotos = 5,
   uploadFn,
+  renderPhoto,
+  normalize = false,
   disabled = false,
   className,
 }: PhotoUploadProps) {
   const t = useTranslations('Common')
+  // 上傳期間使用者可能已移除照片，完成時只附加到最新清單。
+  const latest = useRef(photos)
+  latest.current = photos
+  const append = useCallback(
+    (added: typeof photos) => {
+      const next = [...latest.current, ...added].slice(0, maxPhotos)
+      latest.current = next
+      onChange(next)
+    },
+    [onChange, maxPhotos]
+  )
   const [uploadingPhotos, setUploadingPhotos] = useState<PhotoWithStatus[]>([])
 
-  const compressImage = async (file: File): Promise<File> => {
-    if (file.size <= MAX_FILE_SIZE) {
-      return file
-    }
+  // 同時選取多批照片時須等全部完成。成功或失敗的暫留縮圖不阻擋提交。
+  const uploading = uploadingPhotos.some((photo) => photo.status === 'uploading')
+  useLayoutEffect(() => {
+    onUploadingChange?.(uploading)
+  }, [onUploadingChange, uploading])
+  useLayoutEffect(() => () => onUploadingChange?.(false), [onUploadingChange])
 
-    const options = {
-      maxSizeMB: MAX_FILE_SIZE / (1024 * 1024),
-      maxWidthOrHeight: MAX_IMAGE_DIMENSION,
-      useWebWorker: true,
-      fileType: file.type as 'image/jpeg' | 'image/png' | 'image/webp',
+  const previews = useRef(new Set<string>())
+  useEffect(() => {
+    const active = previews.current
+    return () => {
+      for (const url of active) URL.revokeObjectURL(url)
+      active.clear()
     }
+  }, [])
 
-    return await imageCompression(file, options)
-  }
+  const compressImage = useCallback(
+    async (file: File): Promise<File> => {
+      if (!normalize && file.size <= MAX_FILE_SIZE) {
+        return file
+      }
+
+      const options = {
+        maxSizeMB: MAX_FILE_SIZE / (1024 * 1024),
+        maxWidthOrHeight: MAX_IMAGE_DIMENSION,
+        useWebWorker: true,
+        fileType: file.type as 'image/jpeg' | 'image/png' | 'image/webp',
+      }
+
+      const result = await imageCompression(file, options)
+      if (normalize && (result === file || result.size > MAX_FILE_SIZE))
+        throw new Error('upload_failed')
+      return result
+    },
+    [normalize]
+  )
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -78,6 +117,7 @@ export function PhotoUpload({
         status: 'uploading' as const,
       }))
 
+      for (const photo of newPhotos) previews.current.add(photo.preview)
       setUploadingPhotos((prev) => [...prev, ...newPhotos])
 
       // Upload files
@@ -87,7 +127,9 @@ export function PhotoUpload({
 
         try {
           const compressedFile = await compressImage(file)
+          if (!previews.current.has(photoStatus.preview)) return
           const result = await uploadFn(compressedFile)
+          if (!previews.current.has(photoStatus.preview)) return
 
           if (result.data?.url) {
             setUploadingPhotos((prev) =>
@@ -95,7 +137,7 @@ export function PhotoUpload({
                 p.id === photoStatus.id ? { ...p, status: 'success', url: result.data!.url } : p
               )
             )
-            onChange([...photos, result.data.url])
+            append([result.data.url])
           } else {
             throw new Error('Upload failed')
           }
@@ -110,19 +152,17 @@ export function PhotoUpload({
 
       // Clean up completed uploads after a delay
       setTimeout(() => {
-        setUploadingPhotos((prev) => {
-          prev.forEach((p) => {
-            if (p.status !== 'uploading') {
-              URL.revokeObjectURL(p.preview)
-            }
-          })
-          return prev.filter((p) => p.status === 'uploading')
-        })
+        for (const photo of newPhotos) {
+          if (previews.current.delete(photo.preview)) URL.revokeObjectURL(photo.preview)
+        }
+        setUploadingPhotos((prev) =>
+          prev.filter((photo) => !newPhotos.some((item) => item.id === photo.id))
+        )
       }, 1000)
 
       e.target.value = ''
     },
-    [photos, uploadingPhotos.length, maxPhotos, uploadFn, onChange]
+    [photos, uploadingPhotos.length, maxPhotos, uploadFn, append, compressImage]
   )
 
   const removePhoto = (url: string) => {
@@ -139,13 +179,18 @@ export function PhotoUpload({
         <div className="grid grid-cols-5 gap-2">
           {photos.map((url) => (
             <div key={url} className="relative aspect-square rounded-md overflow-hidden group">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={url} alt="Uploaded" className="h-full w-full object-cover" />
+              {renderPhoto ? (
+                renderPhoto(url)
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={url} alt="Uploaded" className="h-full w-full object-cover" />
+              )}
               {!disabled && (
                 <button
                   type="button"
+                  aria-label={t('delete')}
                   onClick={() => removePhoto(url)}
-                  className="absolute right-1 top-1 rounded-full bg-black/50 p-1 text-white opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/70"
+                  className="absolute right-1 top-1 rounded-full bg-black/50 p-1 text-white md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-black/70"
                 >
                   <X size={12} />
                 </button>

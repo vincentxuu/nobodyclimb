@@ -208,6 +208,7 @@
       "instagramPost": "Instagram の投稿"
     },
     "form": {
+      "saveUncertain": "保存できたか確認できません。重複を避けるため、再登録の前に自分の登攀記録を確認してください。",
       "title": "登攀を記録",
       "type": "登り方",
       "date": "登った日",
@@ -216,6 +217,10 @@
       "perceivedGrade": "体感グレード（任意）",
       "perceivedGradePlaceholder": "例：表示グレードよりやや難しい",
       "notes": "メモ（任意）",
+      "visibility": "この記録の公開範囲",
+      "visibilityDefault": "アカウント設定に従う",
+      "visibilityPublic": "公開",
+      "visibilityPrivate": "自分のみ",
       "notesPlaceholder": "今回登った感想を記録しましょう...",
       "photos": "写真（任意）",
       "mediaLinks": "メディアリンク（任意）",

@@ -1,3 +1,4 @@
+import { privateTurn } from '../../../../utils/ai-privacy'
 import {
   inferPersonalTemplate,
   isOtherUsersRecordQuery,
@@ -44,6 +45,7 @@ export const toolSelectionStep: PipelineStep = {
       ctx.queryType = 'sql'
       trace.query_parsing = { other_users_records: true, tool: 'none', query_type: 'sql' }
       const queryId = await ctx.queryService.logQuery({
+        privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
         userId: ctx.userId ?? null,
         query: request.query,
         response: OTHER_USERS_RECORD_MESSAGE,

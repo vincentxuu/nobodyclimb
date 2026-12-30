@@ -10,6 +10,7 @@ import { useCallback, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   AboutSection,
+  AssistantSection,
   BiographySection,
   ExploreCragSection,
   FeaturedStoriesSection,
@@ -32,6 +33,8 @@ export default function HomeScreen() {
 
       {/* 品牌介紹 */}
       <HeroIntroSection />
+
+      <AssistantSection />
 
       {/* 查路線 - 探索岩場 */}
       <ExploreCragSection key={`crag-${refreshKey}`} />

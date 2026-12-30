@@ -1,6 +1,7 @@
 import { BORDER_RADIUS, SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
 import type { GoalDraftCard as GoalDraftCardData } from '@nobodyclimb/schemas'
-import type { AiQuota, ApiResponse } from '@nobodyclimb/types'
+import type { AiQuota, ApiResponse, SafetyNotice } from '@nobodyclimb/types'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import {
   Bot,
@@ -39,8 +40,10 @@ import { AIChatError, getAIErrorMessage } from '@/lib/ai/errors'
 import type { ToolProgressItem } from '@/lib/ai/toolProgress'
 import { apiClient } from '@/lib/api'
 import { useAIAskStream } from '@/lib/hooks/useAIAskStream'
+import { draftOwner, goalAccessDenied, refreshGoalLists } from '@/lib/hooks/usePendingGoalDrafts'
 import { useAuthStore } from '@/store/authStore'
 import { GoalDraftCard, type GoalDraftState } from './GoalDraftCard'
+import { SafetyCard } from './SafetyCard'
 import { ToolProgressList } from './ToolProgressList'
 
 interface AISource {
@@ -61,6 +64,7 @@ interface ChatMessage {
   suggestedQuestions?: string[]
   /** 串流中的工具執行進度 */
   tools?: ToolProgressItem[]
+  safety?: SafetyNotice
   /** 本輪 SSE 產生的目標變更草稿；僅存記憶體，不寫入聊天歷史 */
   drafts?: GoalDraftCardData[]
   draftStates?: Record<string, GoalDraftState>
@@ -130,38 +134,53 @@ function parseSuggestedQuestions(value: SavedChatMessage['suggested_questions'])
   }
 }
 
-async function getMyQuota() {
-  const response = await apiClient.get<ApiResponse<AiQuota>>('/ai/quota/me')
+async function getMyQuota(expected_user_id: string) {
+  const response = await apiClient.get<ApiResponse<AiQuota>>('/ai/quota/me', {
+    params: { expected_user_id },
+  })
   return response.data.data ?? null
 }
 
-async function createChatSession() {
-  const response = await apiClient.post<ApiResponse<ChatSession>>('/ai/sessions')
+async function createChatSession(expected_user_id: string) {
+  const response = await apiClient.post<ApiResponse<ChatSession>>('/ai/sessions', undefined, {
+    params: { expected_user_id },
+  })
   if (!response.data.data) throw new Error('無法建立 AI 對話')
   return response.data.data
 }
 
-async function getChatSessions() {
-  const response = await apiClient.get<ApiResponse<ChatSession[]>>('/ai/sessions')
+async function getChatSessions(expected_user_id: string) {
+  const response = await apiClient.get<ApiResponse<ChatSession[]>>('/ai/sessions', {
+    params: { expected_user_id },
+  })
   return response.data.data ?? []
 }
 
-async function getChatMessages(sessionId: string) {
+async function getChatMessages(sessionId: string, expected_user_id: string) {
   const response = await apiClient.get<ApiResponse<SavedChatMessage[]>>(
-    `/ai/sessions/${sessionId}/messages`
+    `/ai/sessions/${encodeURIComponent(sessionId)}/messages`,
+    { params: { expected_user_id } }
   )
   return response.data.data ?? []
 }
 
-async function deleteChatSession(sessionId: string) {
-  await apiClient.delete(`/ai/sessions/${sessionId}`)
+async function deleteChatSession(sessionId: string, expected_user_id: string) {
+  await apiClient.delete(`/ai/sessions/${encodeURIComponent(sessionId)}`, {
+    params: { expected_user_id },
+  })
 }
 
 // 只送完整的對話內容：前端產生的錯誤提示、被停止或中斷的不完整回答都不送進 chat_history
 // 草稿（含票證）只存記憶體，從不放進 content，也不在此送出
 function toChatHistory(messages: ChatMessage[]): AIAskRequest['chat_history'] {
   const history = messages
-    .filter((message) => !message.isError && !message.status && !!message.content)
+    // 只帶有完整普通回答的問題，安全卡、連線中斷或錯誤的原文都不重送。
+    .filter((message, index) => {
+      if (!message.content || message.safety || message.isError || message.status) return false
+      if (message.role === 'assistant') return true
+      const reply = messages[index + 1]
+      return reply?.role === 'assistant' && !reply.safety && !reply.isError && !reply.status
+    })
     .slice(-6)
     .map((message) => ({ role: message.role, content: message.content }))
   return history.length > 0 ? history : undefined
@@ -170,7 +189,12 @@ function toChatHistory(messages: ChatMessage[]): AIAskRequest['chat_history'] {
 // 重新生成不會新增 user 訊息，所以只開放給「user 訊息已由後端寫入」的回答；
 // 前端產生的錯誤提示（429、輸入被擋等）發生在後端寫入之前，不開放
 function canRegenerateMessage(message: ChatMessage) {
-  return message.role === 'assistant' && !message.isError && message.status !== 'streaming'
+  return (
+    message.role === 'assistant' &&
+    !message.safety &&
+    !message.isError &&
+    message.status !== 'streaming'
+  )
 }
 
 function toChatMessage(message: SavedChatMessage): ChatMessage {
@@ -219,19 +243,24 @@ function SourceList({ sources }: { sources: AISource[] }) {
 // （patchAssistant 只替換該則物件；onRegenerate 只傳給可重新生成的最後一則）
 const MessageBubble = memo(function MessageBubble({
   message,
+  ownsSession,
   canRegenerate,
   isPending,
   onRegenerate,
   onDraftChange,
 }: {
   message: ChatMessage
+  ownsSession: () => boolean
   canRegenerate: boolean
   isPending: boolean
   onRegenerate?: () => void
   onDraftChange: (messageId: string, id: string, state: GoalDraftState) => void
 }) {
   const isUser = message.role === 'user'
-  const tools = message.tools ?? []
+  if (message.safety) return <SafetyCard notice={message.safety} />
+  const tools = (message.tools ?? []).filter(
+    (item) => message.status === 'streaming' || item.status === 'done'
+  )
   const drafts = message.drafts ?? []
 
   // 串流剛開始、還沒有文字、工具進度與草稿時不畫空泡泡（由下方 loading 列表示）
@@ -254,6 +283,7 @@ const MessageBubble = memo(function MessageBubble({
             {drafts.map((draft) => (
               <GoalDraftCard
                 key={draft.id}
+                ownsSession={ownsSession}
                 draft={draft}
                 state={message.draftStates?.[draft.id]}
                 onStateChange={(id, next) => onDraftChange(message.id, id, next)}
@@ -288,15 +318,50 @@ const MessageBubble = memo(function MessageBubble({
 
 export function ChatWidget() {
   // 換帳號時一併卸載對話與其持有的操作票證。
-  const userId = useAuthStore((state) => state.user?.id)
-  return <AccountChatWidget key={userId ?? 'guest'} />
+  const userId = useAuthStore(draftOwner)
+  const [revision, setRevision] = useState(0)
+  const reset = useCallback(() => setRevision((value) => value + 1), [])
+  return (
+    <AccountChatWidget key={JSON.stringify([userId, revision])} userId={userId} onDenied={reset} />
+  )
 }
 
-function AccountChatWidget() {
+function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: () => void }) {
   const router = useRouter()
-  const isAuthenticated = useAuthStore((state) => !!state.user)
+  const queryClient = useQueryClient()
+  const isAuthenticated = !!userId
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const ownsSession = useCallback(() => {
+    return mounted.current && !!userId && draftOwner(useAuthStore.getState()) === userId
+  }, [userId])
+  // 只有仍屬於目前帳號的視窗能觸發卸載。先讓同時進行中的請求失效。
+  const revokeChat = useCallback(() => {
+    if (!ownsSession()) return false
+    mounted.current = false
+    onDenied()
+    return true
+  }, [ownsSession, onDenied])
+  const handleDenied = useCallback(
+    (error: unknown) => goalAccessDenied(error) && revokeChat(),
+    [revokeChat]
+  )
   const scrollRef = useRef<ScrollView>(null)
   const isNearBottomRef = useRef(true)
+  const deletingRef = useRef<string | null>(null)
+  // 只在本帳號掛載期間保留已刪除的 ID，防止較早送出的歷史請求恢復舊對話。
+  const deletedIdsRef = useRef(new Set<string>())
+  const [clearing, setClearing] = useState(false)
+  const [clearFailed, setClearFailed] = useState(false)
+  // 切換對話時捨棄上一輪結果。單純瀏覽或取消歷史清單不會中斷目前的問答。
+  const conversationRef = useRef(0)
+  const historyRequestRef = useRef(0)
+  const blankSessionRef = useRef<Promise<ChatSession> | null>(null)
   const sessionIdRef = useRef<string | null>(null)
   const { isStreaming, run: runAskStream, stop: stopAskStream } = useAIAskStream()
   const [isOpen, setIsOpen] = useState(false)
@@ -316,60 +381,83 @@ function AccountChatWidget() {
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
 
   // Modal 關閉或暫時切到歷史列表時，保留已確認狀態和復原能力。
-  const onDraftChange = useCallback((messageId: string, id: string, next: GoalDraftState) => {
-    setMessages((current) =>
-      current.map((message) =>
-        message.id === messageId
-          ? { ...message, draftStates: { ...message.draftStates, [id]: next } }
-          : message
+  const onDraftChange = useCallback(
+    (messageId: string, id: string, next: GoalDraftState) => {
+      if (next.status === 'denied') {
+        revokeChat()
+        return
+      }
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId
+            ? { ...message, draftStates: { ...message.draftStates, [id]: next } }
+            : message
+        )
       )
-    )
+    },
+    [revokeChat]
+  )
+
+  const rememberSessions = useCallback((history: ChatSession[]) => {
+    const visible = history.filter((session) => !deletedIdsRef.current.has(session.id))
+    setSessions(visible)
+    return visible
+  }, [])
+
+  const markDeleted = useCallback((sessionId: string) => {
+    deletedIdsRef.current.add(sessionId)
+    setSessions((prev) => prev.filter((s) => s.id !== sessionId))
   }, [])
 
   const updateSessionId = useCallback((sessionId: string | null) => {
+    setClearFailed(false)
     sessionIdRef.current = sessionId
     setCurrentSessionId(sessionId)
   }, [])
 
   useEffect(() => {
-    if (!isOpen || !isAuthenticated) return
+    if (!isOpen || !isAuthenticated || !ownsSession()) return
 
     let cancelled = false
 
-    Promise.allSettled([getMyQuota(), getChatSessions()]).then(([quotaResult, sessionsResult]) => {
-      if (cancelled) return
-
-      if (quotaResult.status === 'fulfilled') {
-        setQuota(quotaResult.value)
-      }
-
-      if (sessionsResult.status === 'fulfilled') {
-        setSessions(sessionsResult.value)
-        const latest = sessionsResult.value[0]
-        if (latest && !sessionIdRef.current && messages.length === 0) {
-          getChatMessages(latest.id)
-            .then((savedMessages) => {
-              if (cancelled) return
-              updateSessionId(latest.id)
-              isNearBottomRef.current = true
-              setMessages(savedMessages.map(toChatMessage))
-            })
-            .catch(() => {})
-        } else if (!latest && !sessionIdRef.current) {
-          createChatSession()
-            .then((session) => {
-              if (cancelled) return
-              updateSessionId(session.id)
-            })
-            .catch(() => {})
-        }
-      }
-    })
+    const handleError = (error: unknown) => {
+      if (!cancelled) handleDenied(error)
+    }
+    // 任一個讀取遭拒即卸載，不等另一個請求完成。
+    getMyQuota(userId)
+      .then((latest) => {
+        if (!cancelled && ownsSession()) setQuota(latest)
+      })
+      .catch(handleError)
+    const request = historyRequestRef.current
+    const canLoad = () => !cancelled && ownsSession() && request === historyRequestRef.current
+    getChatSessions(userId)
+      .then(async (history) => {
+        if (!canLoad()) return
+        const latest = rememberSessions(history)[0]
+        if (!latest || conversationRef.current || sessionIdRef.current || messages.length) return
+        const savedMessages = await getChatMessages(latest.id, userId)
+        if (!canLoad() || deletedIdsRef.current.has(latest.id) || deletingRef.current === latest.id)
+          return
+        updateSessionId(latest.id)
+        isNearBottomRef.current = true
+        setMessages(savedMessages.map(toChatMessage))
+      })
+      .catch(handleError)
 
     return () => {
       cancelled = true
     }
-  }, [isAuthenticated, isOpen, messages.length, updateSessionId])
+  }, [
+    isAuthenticated,
+    isOpen,
+    messages.length,
+    ownsSession,
+    updateSessionId,
+    handleDenied,
+    userId,
+    rememberSessions,
+  ])
 
   useEffect(() => {
     if (!isOpen) return
@@ -395,12 +483,44 @@ function AccountChatWidget() {
     setIsOpen(true)
   }
 
+  // 新增按鈕與首次送出共用同一個空白對話。建立失敗後可再次嘗試。
   const ensureSession = useCallback(async () => {
+    if (!userId || !ownsSession()) return null
     if (sessionIdRef.current) return sessionIdRef.current
-    const session = await createChatSession()
-    updateSessionId(session.id)
-    return session.id
-  }, [updateSessionId])
+    const conversation = conversationRef.current
+    const pending = blankSessionRef.current ?? createChatSession(userId)
+    blankSessionRef.current = pending
+    try {
+      const session = await pending
+      if (!ownsSession() || conversation !== conversationRef.current) return null
+      if (!sessionIdRef.current) updateSessionId(session.id)
+      return session.id
+    } catch (error) {
+      if (blankSessionRef.current === pending) blankSessionRef.current = null
+      throw error
+    }
+  }, [ownsSession, updateSessionId, userId])
+
+  const replaceConversation = useCallback(
+    (sessionId: string | null, next: ChatMessage[]) => {
+      conversationRef.current += 1
+      historyRequestRef.current += 1
+      // 切到已存在的對話才需要放棄建立中的空白對話，連按新增仍沿用同一個 POST。
+      if (sessionId) blankSessionRef.current = null
+      stopAskStream()
+      setIsSubmitting(false)
+      setIsRegenerating(false)
+      updateSessionId(sessionId)
+      isNearBottomRef.current = true
+      messagesRef.current = next
+      setMessages(next)
+      setSuggestions(sessionId ? [] : getRandomSuggestions())
+      setShowHistory(false)
+      setShowLoginPrompt(false)
+      setShowConfirmClear(false)
+    },
+    [stopAskStream, updateSessionId]
+  )
 
   // 送出一次問答（新問題與重新生成共用）：先放一則串流中的 assistant 訊息，再隨串流更新
   // 帶 session_id 時 user / assistant 訊息由後端寫入，前端不另外儲存
@@ -412,6 +532,9 @@ function AccountChatWidget() {
       isRegenerate: boolean,
       replacedMessage?: ChatMessage
     ) => {
+      if (!userId) return
+      historyRequestRef.current += 1
+      const conversation = conversationRef.current
       const assistantId = createMessageId()
       // 只替換該則物件，其餘訊息維持同參考，讓 memo 的 MessageBubble 不重繪
       const patchAssistant = (patch: Partial<ChatMessage>) =>
@@ -442,10 +565,16 @@ function AccountChatWidget() {
 
       // 重新生成時若原本沒有 session，後端沒有可取代的訊息，改當成一般問答寫入新 session
       const hadSession = !!sessionIdRef.current
-      let sessionId: string
+      let sessionId: string | null
       try {
         sessionId = await ensureSession()
-      } catch {
+        if (conversation !== conversationRef.current) return
+        if (!sessionId || !ownsSession()) {
+          if (mounted.current) restoreReplaced('登入狀態已變更，請重新確認後再試。')
+          return
+        }
+      } catch (error) {
+        if (handleDenied(error) || conversation !== conversationRef.current) return
         if (replacedMessage) {
           restoreReplaced('無法建立 AI 對話，請稍後再試。')
         } else {
@@ -458,21 +587,48 @@ function AccountChatWidget() {
         return
       }
 
+      // 開始問答才消耗這個空白對話，避免兩次點擊之間 POST 已完成而重複建立。
+      blankSessionRef.current = null
+      let streamedDrafts: GoalDraftCardData[] | undefined
       const outcome = await runAskStream(
         {
           ...request,
           include_sources: true,
           session_id: sessionId,
+          expected_user_id: userId,
           ...(isRegenerate && hadSession ? { regenerate: true } : {}),
           ...(isRegenerate ? { no_cache: true } : {}),
         },
-        ({ text, tools, drafts }) => patchAssistant({ content: text, tools, drafts })
+        ({ text, tools, drafts }) => {
+          if (!ownsSession() || conversation !== conversationRef.current) return
+          patchAssistant({ content: text, tools, drafts })
+          // 文字或工具更新會沿用原草稿陣列，不需逐字重讀。
+          if (userId && drafts.length && drafts !== streamedDrafts) {
+            streamedDrafts = drafts
+            void refreshGoalLists(queryClient, userId, 'pending')
+          }
+        }
       )
+
+      // 帳號可能在最後一段串流和回應完成之間改變，包含中斷與失敗回應。
+      if (!ownsSession()) {
+        if (mounted.current)
+          setMessages((current) => current.filter((message) => message.id !== assistantId))
+        return
+      }
+
+      if (outcome.status === 'error' && handleDenied(outcome.error)) return
+      if (conversation !== conversationRef.current) return
 
       if (outcome.status === 'done') {
         const { result } = outcome
+        if (userId && !result.safety && !streamedDrafts && result.drafts.length) {
+          void refreshGoalLists(queryClient, userId, 'pending')
+        }
         patchAssistant({
           content: result.answer,
+          safety: result.safety,
+          ...(result.safety ? { tools: [], draftStates: undefined } : {}),
           sources: result.sources,
           queryId: result.queryId,
           suggestedQuestions: result.suggestedQuestions,
@@ -500,9 +656,9 @@ function AccountChatWidget() {
           restoreReplaced()
         }
         // 後端在 client 中止後會退還配額，重新取一次
-        getMyQuota()
-          .then((latest) => latest && setQuota(latest))
-          .catch(() => {})
+        getMyQuota(userId)
+          .then((latest) => ownsSession() && latest && setQuota(latest))
+          .catch(handleDenied)
         return
       }
 
@@ -521,8 +677,19 @@ function AccountChatWidget() {
               : current
           )
         }
-        // session 已不存在：下次送出時重新建立
-        if (error.code === 'session_not_found') updateSessionId(null)
+        // 其他裝置已刪除這段對話，下一次提問也不能帶入原問答。
+        if (error.code === 'session_not_found') {
+          markDeleted(sessionId)
+          replaceConversation(null, [
+            {
+              id: assistantId,
+              role: 'assistant',
+              content: getAIErrorMessage(error),
+              isError: true,
+            },
+          ])
+          return
+        }
       }
 
       if (outcome.partialText || outcome.drafts.length > 0) {
@@ -538,13 +705,22 @@ function AccountChatWidget() {
         patchAssistant({ content: getAIErrorMessage(error), status: undefined, isError: true })
       }
     },
-    [ensureSession, runAskStream, updateSessionId]
+    [
+      ensureSession,
+      runAskStream,
+      markDeleted,
+      replaceConversation,
+      ownsSession,
+      queryClient,
+      userId,
+      handleDenied,
+    ]
   )
 
   const handleSubmit = useCallback(
     async (rawQuery: string) => {
       const query = rawQuery.trim()
-      if (!query || isSubmitting || isRegenerating) return
+      if (!query || deletingRef.current || isSubmitting || isRegenerating) return
 
       if (!isAuthenticated) {
         setShowLoginPrompt(true)
@@ -557,7 +733,8 @@ function AccountChatWidget() {
         content: query,
       }
 
-      const chatHistory = toChatHistory(messages)
+      const conversation = conversationRef.current
+      const chatHistory = toChatHistory(messagesRef.current)
 
       setMessages((current) => [...current, userMessage])
       setInput('')
@@ -568,14 +745,15 @@ function AccountChatWidget() {
       try {
         await runAsk({ query, chat_history: chatHistory }, false)
       } finally {
-        setIsSubmitting(false)
+        if (conversation === conversationRef.current) setIsSubmitting(false)
       }
     },
-    [isAuthenticated, isRegenerating, isSubmitting, messages, runAsk]
+    [isAuthenticated, isRegenerating, isSubmitting, runAsk]
   )
 
   const handleRegenerate = useCallback(async () => {
-    if (isSubmitting || isRegenerating) return
+    if (deletingRef.current || isSubmitting || isRegenerating) return
+    const conversation = conversationRef.current
     const current = messagesRef.current
     const lastMessage = current[current.length - 1]
     if (!lastMessage || !canRegenerateMessage(lastMessage)) return
@@ -598,71 +776,92 @@ function AccountChatWidget() {
     try {
       await runAsk({ query: lastUserMessage.content, chat_history: chatHistory }, true, lastMessage)
     } finally {
-      setIsRegenerating(false)
+      if (conversation === conversationRef.current) setIsRegenerating(false)
     }
   }, [isRegenerating, isSubmitting, runAsk])
 
   const handleClear = useCallback(async () => {
-    stopAskStream()
+    if (!userId || !ownsSession() || deletingRef.current || isSubmitting || isRegenerating) return
     const sessionId = sessionIdRef.current
-    if (sessionId) {
-      try {
-        await deleteChatSession(sessionId)
-      } catch {}
-    }
-
-    setMessages([])
-    setSuggestions(getRandomSuggestions())
-    setShowLoginPrompt(false)
     setShowConfirmClear(false)
-    updateSessionId(null)
-
-    if (isAuthenticated) {
+    if (sessionId) {
+      deletingRef.current = sessionId
+      setClearing(true)
+      setClearFailed(false)
       try {
-        const session = await createChatSession()
-        updateSessionId(session.id)
-        setSessions(await getChatSessions())
-      } catch {}
+        await deleteChatSession(sessionId, userId)
+        if (!ownsSession()) return
+        markDeleted(sessionId)
+        if (sessionIdRef.current !== sessionId) return
+      } catch (error) {
+        if (!handleDenied(error) && ownsSession() && sessionIdRef.current === sessionId)
+          setClearFailed(true)
+        return
+      } finally {
+        deletingRef.current = null
+        setClearing(false)
+      }
     }
-  }, [isAuthenticated, stopAskStream, updateSessionId])
+    replaceConversation(null, [])
+  }, [
+    ownsSession,
+    isSubmitting,
+    isRegenerating,
+    replaceConversation,
+    markDeleted,
+    handleDenied,
+    userId,
+  ])
 
   const handleNewChat = useCallback(async () => {
-    stopAskStream()
-    setMessages([])
-    setSuggestions(getRandomSuggestions())
-    setShowLoginPrompt(false)
-    setShowConfirmClear(false)
-    updateSessionId(null)
-
+    if (!userId || !ownsSession()) return
+    replaceConversation(null, [])
     try {
-      const session = await createChatSession()
-      updateSessionId(session.id)
-      setSessions(await getChatSessions())
-    } catch {}
-  }, [stopAskStream, updateSessionId])
+      await ensureSession()
+    } catch (error) {
+      handleDenied(error)
+    }
+  }, [ownsSession, replaceConversation, ensureSession, handleDenied, userId])
 
   const handleOpenHistory = useCallback(async () => {
+    if (!userId || !ownsSession()) return
+    const request = ++historyRequestRef.current
     try {
-      setSessions(await getChatSessions())
-    } catch {}
-    setShowHistory(true)
-  }, [])
+      const latest = await getChatSessions(userId)
+      if (ownsSession() && request === historyRequestRef.current) rememberSessions(latest)
+    } catch (error) {
+      if (handleDenied(error)) return
+    }
+    if (ownsSession() && request === historyRequestRef.current) setShowHistory(true)
+  }, [ownsSession, handleDenied, userId, rememberSessions])
 
   const handleSwitchSession = useCallback(
     async (sessionId: string) => {
+      if (!userId || !ownsSession() || deletedIdsRef.current.has(sessionId)) return
+      const request = ++historyRequestRef.current
       try {
-        const savedMessages = await getChatMessages(sessionId)
-        stopAskStream()
-        updateSessionId(sessionId)
-        isNearBottomRef.current = true
-        setMessages(savedMessages.map(toChatMessage))
-        setSuggestions([])
-        setShowHistory(false)
-        setShowConfirmClear(false)
-      } catch {}
+        const savedMessages = await getChatMessages(sessionId, userId)
+        if (!ownsSession() || request !== historyRequestRef.current) return
+        // 訊息若先於刪除結果抵達，保留使用者目前所在的對話。
+        if (deletingRef.current === sessionId || deletedIdsRef.current.has(sessionId)) return
+        replaceConversation(sessionId, savedMessages.map(toChatMessage))
+      } catch (error) {
+        handleDenied(error)
+      }
     },
-    [stopAskStream, updateSessionId]
+    [ownsSession, replaceConversation, handleDenied, userId]
   )
+
+  const handleBack = () => {
+    historyRequestRef.current += 1
+    setShowHistory(false)
+  }
+
+  const handleClose = () => {
+    handleBack()
+    setIsOpen(false)
+    setShowConfirmClear(false)
+  }
 
   const handleLogin = () => {
     setIsOpen(false)
@@ -671,7 +870,7 @@ function AccountChatWidget() {
   }
 
   const lastMessage = messages[messages.length - 1]
-  const isBusy = isSubmitting || isRegenerating
+  const isBusy = clearing || isSubmitting || isRegenerating
   // 串流中的回答已有文字或工具進度時，由泡泡本身呈現，不再顯示 loading 列
   const hasStreamingOutput =
     lastMessage?.status === 'streaming' &&
@@ -681,11 +880,15 @@ function AccountChatWidget() {
 
   return (
     <>
-      <Pressable style={styles.floatingButton} onPress={handleOpen}>
+      <Pressable
+        accessibilityLabel="開啟攀岩助手"
+        style={styles.floatingButton}
+        onPress={handleOpen}
+      >
         <MessageCircle size={24} color="#FFFFFF" />
       </Pressable>
 
-      <Modal visible={isOpen} animationType="slide" onRequestClose={() => setIsOpen(false)}>
+      <Modal visible={isOpen} animationType="slide" onRequestClose={handleClose}>
         <SafeAreaView style={styles.modal}>
           <KeyboardAvoidingView
             style={styles.keyboardView}
@@ -705,7 +908,8 @@ function AccountChatWidget() {
               <View style={styles.headerActions}>
                 {isAuthenticated && !showHistory && (
                   <>
-                    {messages.length > 0 &&
+                    {!isBusy &&
+                      messages.length > 0 &&
                       (showConfirmClear ? (
                         <View style={styles.confirmClear}>
                           <Text variant="caption" color="textMuted">
@@ -727,17 +931,20 @@ function AccountChatWidget() {
                         </View>
                       ) : (
                         <IconButton
+                          accessibilityLabel="刪除對話"
                           icon={<Trash2 size={19} color={SEMANTIC_COLORS.textMuted} />}
                           variant="ghost"
                           onPress={() => setShowConfirmClear(true)}
                         />
                       ))}
                     <IconButton
+                      accessibilityLabel="新增對話"
                       icon={<SquarePen size={19} color={SEMANTIC_COLORS.textMuted} />}
                       variant="ghost"
                       onPress={handleNewChat}
                     />
                     <IconButton
+                      accessibilityLabel="歷史對話"
                       icon={<History size={19} color={SEMANTIC_COLORS.textMuted} />}
                       variant="ghost"
                       onPress={handleOpenHistory}
@@ -748,21 +955,26 @@ function AccountChatWidget() {
                   <IconButton
                     icon={<ChevronLeft size={20} color={SEMANTIC_COLORS.textMuted} />}
                     variant="ghost"
-                    onPress={() => setShowHistory(false)}
+                    accessibilityLabel="返回對話"
+                    onPress={handleBack}
                   />
                 )}
                 <IconButton
                   icon={<X size={22} color={SEMANTIC_COLORS.textMain} />}
                   variant="ghost"
-                  onPress={() => {
-                    setIsOpen(false)
-                    setShowHistory(false)
-                    setShowConfirmClear(false)
-                  }}
+                  onPress={handleClose}
                 />
               </View>
             </View>
 
+            {!showHistory && clearFailed && (
+              <Text accessibilityRole="alert" color="error">
+                無法確認對話是否已刪除，請檢查聊天記錄或重試。
+              </Text>
+            )}
+            {!showHistory && clearing && (
+              <Text accessibilityLiveRegion="polite">正在刪除對話…</Text>
+            )}
             {showHistory ? (
               <ScrollView style={styles.messages} contentContainerStyle={styles.historyContent}>
                 <Text variant="small" color="textMuted">
@@ -822,6 +1034,7 @@ function AccountChatWidget() {
                       return (
                         <MessageBubble
                           key={message.id}
+                          ownsSession={ownsSession}
                           message={message}
                           onDraftChange={onDraftChange}
                           canRegenerate={canRegenerate}
@@ -832,7 +1045,7 @@ function AccountChatWidget() {
                     })
                   )}
 
-                  {isBusy && !hasStreamingOutput && (
+                  {!clearing && isBusy && !hasStreamingOutput && (
                     <View style={styles.loadingRow}>
                       <Loader2 size={16} color={SEMANTIC_COLORS.textMuted} />
                       <Text variant="small" color="textMuted">
@@ -896,6 +1109,7 @@ function AccountChatWidget() {
                     />
                   ) : (
                     <IconButton
+                      accessibilityLabel="傳送問題"
                       icon={<Send size={18} color={SEMANTIC_COLORS.buttonPrimaryText} />}
                       variant="primary"
                       disabled={isBusy || !input.trim()}

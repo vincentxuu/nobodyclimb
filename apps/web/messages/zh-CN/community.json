@@ -208,6 +208,7 @@
       "instagramPost": "Instagram 贴文"
     },
     "form": {
+      "saveUncertain": "无法确认是否已保存。请先查看个人攀登纪录，避免重复添加。",
       "title": "记录攀爬",
       "type": "攀爬类型",
       "date": "攀爬日期",
@@ -216,6 +217,10 @@
       "perceivedGrade": "感受难度 (可选)",
       "perceivedGradePlaceholder": "例如：比标示难度稍难",
       "notes": "笔记 (可选)",
+      "visibility": "这笔纪录的可见范围",
+      "visibilityDefault": "使用账号设置",
+      "visibilityPublic": "公开",
+      "visibilityPrivate": "只有我",
       "notesPlaceholder": "记录这次攀爬的心得...",
       "photos": "照片 (可选)",
       "mediaLinks": "媒体链接 (可选)",

@@ -54,7 +54,7 @@ export class HookBus {
         }
       } catch (err) {
         const durationMs = Date.now() - start
-        this.recordExecution(hook.id, null, durationMs, String(err))
+        this.recordExecution(hook.id, null, durationMs, 'hook_failed')
 
         const onFailure = hook.onFailure ?? 'fail_open'
         if (onFailure === 'fail_closed') {
@@ -83,8 +83,8 @@ export class HookBus {
         ])) as EnrichResult | undefined
         this.recordExecution(hook.id, 'noop', Date.now() - start, null)
         if (result?.context) results.push(result.context)
-      } catch (err) {
-        this.recordExecution(hook.id, null, Date.now() - start, String(err))
+      } catch {
+        this.recordExecution(hook.id, null, Date.now() - start, 'hook_failed')
       }
     }
     return results
@@ -100,7 +100,7 @@ export class HookBus {
       if (s.status === 'fulfilled') {
         this.recordExecution(hooks[i].id, 'noop', durationMs, null)
       } else {
-        this.recordExecution(hooks[i].id, null, durationMs, String(s.reason))
+        this.recordExecution(hooks[i].id, null, durationMs, 'observer_failed')
       }
     }
   }

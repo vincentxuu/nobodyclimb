@@ -1,5 +1,11 @@
 {
   "Chat": {
+    "safety": {
+      "emergency": "紧急求助",
+      "see_doctor": "建议就医",
+      "info": "安全提醒",
+      "unavailable": "无法显示这则安全提醒，请重试。"
+    },
     "title": "NobodyClimb AI",
     "watchVideo": "在 YouTube 观看视频",
     "watchRouteVideo": "在 YouTube 观看「{route}」的视频",
@@ -11,6 +17,8 @@
     "confirmClear": "确定清除？",
     "confirm": "确定",
     "cancel": "取消",
+    "clearFailed": "无法确认对话是否已删除，请检查聊天记录或重试。",
+    "clearing": "正在删除对话…",
     "clearChat": "清除对话",
     "newChat": "新对话",
     "history": "聊天记录",
@@ -82,6 +90,8 @@
     "toolActivity": {
       "running": "正在{label}…",
       "runningProgress": "正在{label}…（{done}/{total}）",
+      "failedOne": "{label}未完成",
+      "failedMany": "有 {count} 个步骤未完成",
       "doneOne": "已{label}",
       "doneMany": "已完成 {count} 个查找步骤",
       "expand": "展开工具使用过程",
@@ -109,6 +119,11 @@
       "recommend_agent": "个人化推荐"
     },
     "drafts": {
+      "pendingNotice": "草稿 · 确认后才生效",
+      "reviewGradeTitle": "目标名称仍提到原本的难度，请确认是否要修改。",
+      "reviewGradeNotes": "备注仍提到原本的难度，请确认是否要修改。",
+      "createBasis": "依据你在对话中提出的目标",
+      "changeBasis": "依据你的要求与原目标纪录",
       "action": {
         "create": "创建目标",
         "progress": "更新目标进度",
@@ -128,6 +143,15 @@
         "currentValue": "目前进度",
         "goalType": "目标类型"
       },
+      "preview": {
+        "from": "目前",
+        "to": "预计变更为",
+        "empty": "尚未设置",
+        "active": "进行中",
+        "achieved": "已达成",
+        "edit": "编辑新进度",
+        "constraint": "只有目标仍在进行中且未被修改，才能套用变更。"
+      },
       "achieveHint": "确认后将把这个目标标记为已达成。",
       "confirm": "确认",
       "confirming": "确认中…",
@@ -145,7 +169,7 @@
         "action": "操作失败，请稍后再试",
         "alreadyHandled": "这张草稿已在其他地方处理，或目标已有变更。需要的话请让 AI 重新产生。",
         "expired": "这张草稿已过期，请让 AI 重新产生。",
-        "notFound": "这张草稿或相关目标已不存在。",
+        "notFound": "这张卡片已失效。请到「攀岩目标」查看最新状态。",
         "conflict": "目标已有后续修改或已处理过，无法复原。",
         "undoExpired": "复原期限已过，无法复原这次变更。"
       }

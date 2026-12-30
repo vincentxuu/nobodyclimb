@@ -1,3 +1,4 @@
+import { privateTurn } from '../../../../utils/ai-privacy'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import { GraphState } from '../state'
 
@@ -23,6 +24,7 @@ export async function semanticCacheNode(state: GraphState): Promise<Partial<Grap
       // 記錄快取命中日誌
       queryService
         .logQuery({
+          privateContext: privateTurn(state.request.query, state.request.chat_history),
           userId: null,
           query: state.request.query,
           response: '',

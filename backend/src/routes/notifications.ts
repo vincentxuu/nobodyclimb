@@ -9,6 +9,11 @@ import { parsePagination } from '../utils/id'
 
 export const notificationsRoutes = new Hono<{ Bindings: Env }>()
 
+notificationsRoutes.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  await next()
+})
+
 /**
  * 初始化 Service
  */

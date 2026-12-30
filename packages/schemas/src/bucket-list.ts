@@ -48,7 +48,7 @@ export const createBucketListSchema = z.object({
   progress_mode: z.enum(['manual', 'milestone']).nullable().optional(),
   progress: z.number().min(0).max(100).optional().default(0),
   milestones: z.array(milestoneSchema).optional(),
-  is_public: z.boolean().optional().default(true),
+  is_public: z.boolean().optional().default(false),
   sort_order: z.number().int().optional(),
 })
 

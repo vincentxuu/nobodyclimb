@@ -1,5 +1,6 @@
 import { D1Database } from '@cloudflare/workers-types'
 import { CoreStoryQuestion, OneLinerQuestion, StoryCategory, StoryQuestion } from '../types'
+import { VISIBLE_BIOGRAPHY_SQL } from './biography-content-repository'
 
 /**
  * 人物誌內容 CRUD 資料庫操作
@@ -62,16 +63,16 @@ export class BiographyContentCrudRepository {
   /**
    * 取得人物誌的核心故事列表
    */
-  async getCoreStories(biographyId: string): Promise<any[]> {
+  async getCoreStories(biographyId: string, userId?: string): Promise<any[]> {
     const result = await this.db
       .prepare(
         `SELECT cs.*, csq.title, csq.subtitle
-         FROM biography_core_stories cs
+         FROM biography_core_stories cs JOIN biographies b ON b.id=cs.biography_id
          LEFT JOIN core_story_questions csq ON cs.question_id = csq.id
-         WHERE cs.biography_id = ? AND cs.is_hidden = 0
+         WHERE cs.biography_id = ? AND cs.is_hidden = 0 AND ${VISIBLE_BIOGRAPHY_SQL}
          ORDER BY cs.display_order`
       )
-      .bind(biographyId)
+      .bind(biographyId, userId ?? null, userId ?? null)
       .all()
 
     return result.results || []
@@ -119,16 +120,16 @@ export class BiographyContentCrudRepository {
   /**
    * 取得人物誌的一句話列表
    */
-  async getOneLiners(biographyId: string): Promise<any[]> {
+  async getOneLiners(biographyId: string, userId?: string): Promise<any[]> {
     const result = await this.db
       .prepare(
         `SELECT ol.*, olq.question, olq.format_hint
-         FROM biography_one_liners ol
+         FROM biography_one_liners ol JOIN biographies b ON b.id=ol.biography_id
          LEFT JOIN one_liner_questions olq ON ol.question_id = olq.id
-         WHERE ol.biography_id = ? AND ol.is_hidden = 0
+         WHERE ol.biography_id = ? AND ol.is_hidden = 0 AND ${VISIBLE_BIOGRAPHY_SQL}
          ORDER BY ol.display_order`
       )
-      .bind(biographyId)
+      .bind(biographyId, userId ?? null, userId ?? null)
       .all()
 
     return result.results || []
@@ -189,15 +190,15 @@ export class BiographyContentCrudRepository {
   /**
    * 取得人物誌的小故事列表
    */
-  async getStories(biographyId: string, categoryId?: string): Promise<any[]> {
+  async getStories(biographyId: string, categoryId?: string, userId?: string): Promise<any[]> {
     let query = `
       SELECT s.*, sq.title, sq.subtitle, sq.difficulty, sc.name as category_name, sc.icon as category_icon
-      FROM biography_stories s
+      FROM biography_stories s JOIN biographies b ON b.id=s.biography_id
       LEFT JOIN story_questions sq ON s.question_id = sq.id
       LEFT JOIN story_categories sc ON s.category_id = sc.id
-      WHERE s.biography_id = ? AND s.is_hidden = 0
+      WHERE s.biography_id = ? AND s.is_hidden = 0 AND ${VISIBLE_BIOGRAPHY_SQL}
     `
-    const params: (string | number)[] = [biographyId]
+    const params: (string | number | null)[] = [biographyId, userId ?? null, userId ?? null]
 
     if (categoryId) {
       query += ' AND s.category_id = ?'
@@ -292,7 +293,7 @@ export class BiographyContentCrudRepository {
            FROM biography_core_stories cs
            JOIN core_story_questions csq ON cs.question_id = csq.id
            JOIN biographies b ON cs.biography_id = b.id
-           WHERE cs.is_hidden = 0
+           WHERE cs.is_hidden = 0 AND b.visibility='public'
          )
          SELECT * FROM ranked WHERE rn <= ?
          ORDER BY like_count DESC
@@ -317,7 +318,7 @@ export class BiographyContentCrudRepository {
            FROM biography_one_liners ol
            LEFT JOIN one_liner_questions olq ON ol.question_id = olq.id
            JOIN biographies b ON ol.biography_id = b.id
-           WHERE ol.is_hidden = 0
+           WHERE ol.is_hidden = 0 AND b.visibility='public'
          )
          SELECT * FROM ranked WHERE rn <= ?
          ORDER BY like_count DESC
@@ -347,7 +348,7 @@ export class BiographyContentCrudRepository {
         LEFT JOIN story_questions sq ON s.question_id = sq.id
         LEFT JOIN story_categories sc ON s.category_id = sc.id
         JOIN biographies b ON s.biography_id = b.id
-        WHERE s.is_hidden = 0 ${categoryFilter}
+        WHERE s.is_hidden = 0 AND b.visibility='public' ${categoryFilter}
       )
       SELECT * FROM ranked WHERE rn <= ?
       ORDER BY like_count DESC
@@ -375,18 +376,20 @@ export class BiographyContentCrudRepository {
   /**
    * 取得單筆核心故事（含作者資訊）
    */
-  async getCoreStoryById(storyId: string): Promise<any | null> {
+  async getCoreStoryById(storyId: string, userId?: string): Promise<any | null> {
     const result = await this.db
       .prepare(
         `SELECT cs.*, csq.title, csq.subtitle,
                 b.id as biography_id, b.slug as biography_slug,
-                b.name as author_name, b.avatar_url as author_avatar, b.title as author_title
+                CASE WHEN b.visibility='anonymous' THEN '匿名岩友' ELSE b.name END as author_name,
+                CASE WHEN b.visibility!='anonymous' THEN b.avatar_url END as author_avatar,
+                CASE WHEN b.visibility!='anonymous' THEN b.title END as author_title
          FROM biography_core_stories cs
          JOIN core_story_questions csq ON cs.question_id = csq.id
          JOIN biographies b ON cs.biography_id = b.id
-         WHERE cs.id = ? AND cs.is_hidden = 0`
+         WHERE cs.id = ? AND cs.is_hidden = 0 AND ${VISIBLE_BIOGRAPHY_SQL}`
       )
-      .bind(storyId)
+      .bind(storyId, userId ?? null, userId ?? null)
       .first()
 
     return result
@@ -395,18 +398,20 @@ export class BiographyContentCrudRepository {
   /**
    * 取得單筆一句話（含作者資訊）
    */
-  async getOneLinerById(oneLinerId: string): Promise<any | null> {
+  async getOneLinerById(oneLinerId: string, userId?: string): Promise<any | null> {
     const result = await this.db
       .prepare(
         `SELECT ol.*, olq.question,
                 b.id as biography_id, b.slug as biography_slug,
-                b.name as author_name, b.avatar_url as author_avatar, b.title as author_title
+                CASE WHEN b.visibility='anonymous' THEN '匿名岩友' ELSE b.name END as author_name,
+                CASE WHEN b.visibility!='anonymous' THEN b.avatar_url END as author_avatar,
+                CASE WHEN b.visibility!='anonymous' THEN b.title END as author_title
          FROM biography_one_liners ol
          LEFT JOIN one_liner_questions olq ON ol.question_id = olq.id
          JOIN biographies b ON ol.biography_id = b.id
-         WHERE ol.id = ? AND ol.is_hidden = 0`
+         WHERE ol.id = ? AND ol.is_hidden = 0 AND ${VISIBLE_BIOGRAPHY_SQL}`
       )
-      .bind(oneLinerId)
+      .bind(oneLinerId, userId ?? null, userId ?? null)
       .first()
 
     return result
@@ -415,19 +420,21 @@ export class BiographyContentCrudRepository {
   /**
    * 取得單筆小故事（含作者資訊）
    */
-  async getStoryById(storyId: string): Promise<any | null> {
+  async getStoryById(storyId: string, userId?: string): Promise<any | null> {
     const result = await this.db
       .prepare(
         `SELECT s.*, sq.title, sq.subtitle, sc.name as category_name, sc.icon as category_icon,
                 b.id as biography_id, b.slug as biography_slug,
-                b.name as author_name, b.avatar_url as author_avatar, b.title as author_title
+                CASE WHEN b.visibility='anonymous' THEN '匿名岩友' ELSE b.name END as author_name,
+                CASE WHEN b.visibility!='anonymous' THEN b.avatar_url END as author_avatar,
+                CASE WHEN b.visibility!='anonymous' THEN b.title END as author_title
          FROM biography_stories s
          LEFT JOIN story_questions sq ON s.question_id = sq.id
          LEFT JOIN story_categories sc ON s.category_id = sc.id
          JOIN biographies b ON s.biography_id = b.id
-         WHERE s.id = ? AND s.is_hidden = 0`
+         WHERE s.id = ? AND s.is_hidden = 0 AND ${VISIBLE_BIOGRAPHY_SQL}`
       )
-      .bind(storyId)
+      .bind(storyId, userId ?? null, userId ?? null)
       .first()
 
     return result

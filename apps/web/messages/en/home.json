@@ -85,6 +85,41 @@
     "meta": {
       "title": "Taiwan Rock Climbing Community",
       "description": "Taiwan's rock climbing community platform. Explore outdoor crags like Longdong, Kenting, Guanziling, and Defuolan, plus indoor climbing gyms with route info and climbing videos."
+    },
+    "assistant": {
+      "title": "Climbing assistant",
+      "climbing": {
+        "label": "My climbing",
+        "description": "View and log ascents"
+      },
+      "crags": {
+        "label": "Crags and routes",
+        "description": "Explore crags and find routes"
+      },
+      "trips": {
+        "label": "Trip planning",
+        "description": "Read climbing trip reports"
+      },
+      "training": {
+        "label": "Training and recovery",
+        "description": "Explore training plans"
+      },
+      "gear": {
+        "label": "Gear",
+        "description": "See what other climbers use"
+      },
+      "learning": {
+        "label": "Learning",
+        "description": "Start with beginner guides"
+      },
+      "community": {
+        "label": "Community and events",
+        "description": "Discover climbing events"
+      },
+      "injury": {
+        "label": "Injured?",
+        "description": "Read about injury prevention"
+      }
     }
   }
 }

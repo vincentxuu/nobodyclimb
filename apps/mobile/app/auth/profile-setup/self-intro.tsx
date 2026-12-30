@@ -57,7 +57,7 @@ export default function SelfIntroScreen() {
   const { data: questionsData, isLoading: questionsLoading } = useQuestions()
 
   const [formData, setFormData] = useState<Record<string, string>>({})
-  const [isPublic, setIsPublic] = useState(true)
+  const [isPublic, setIsPublic] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
   const questionsToShow =

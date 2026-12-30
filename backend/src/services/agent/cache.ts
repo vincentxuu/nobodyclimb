@@ -1,3 +1,4 @@
+import { hasPrivateText } from '../../utils/ai-privacy'
 /**
  * AgentCache — 底層 Cloudflare KV，支援 namespace + TTL
  *
@@ -13,11 +14,16 @@ export interface AgentCache {
 const NAMESPACE = 'agent'
 
 export class KVAgentCache implements AgentCache {
-  constructor(private readonly kv: KVNamespace) {}
+  constructor(
+    private readonly kv: KVNamespace,
+    private readonly disabled = false
+  ) {}
 
   async get<T = unknown>(key: string): Promise<T | null> {
+    if (this.disabled) return null
     const raw = await this.kv.get(`${NAMESPACE}:${key}`)
-    if (raw === null) return null
+    // 舊版工具可能在相同帳號鍵下留下敏感資料，讀取時沿用寫入過濾規則。
+    if (raw === null || hasPrivateText(raw)) return null
     try {
       return JSON.parse(raw) as T
     } catch {
@@ -26,7 +32,10 @@ export class KVAgentCache implements AgentCache {
   }
 
   async set(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-    await this.kv.put(`${NAMESPACE}:${key}`, JSON.stringify(value), {
+    if (this.disabled) return
+    const serialized = JSON.stringify(value)
+    if (!serialized || hasPrivateText(serialized)) return
+    await this.kv.put(`${NAMESPACE}:${key}`, serialized, {
       expirationTtl: ttlSeconds,
     })
   }

@@ -1,4 +1,5 @@
 import { SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { ChevronLeft, RefreshCw, Sparkles } from 'lucide-react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -7,11 +8,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { RecommendationCard } from '@/components/ai'
 import { Button, Text } from '@/components/ui'
 import { useToast } from '@/components/ui/Toast'
+import { draftOwner, goalAccessDenied } from '@/lib/hooks/usePendingGoalDrafts'
 import {
   type Recommendation,
   useRecommendations,
   useTriggerRecommendation,
 } from '@/lib/hooks/useRecommendations'
+import { useAuthStore } from '@/store/authStore'
 
 function isQuotaExceededError(error: unknown): boolean {
   return (
@@ -27,84 +30,94 @@ const POLL_INTERVAL_MS = 2000
 const PAGE_SIZE = 10
 
 export default function RecommendationsScreen() {
+  const owner = useAuthStore(draftOwner)
+  return owner ? <AccountRecommendations key={owner} owner={owner} /> : null
+}
+
+function LoadFailure({ retry }: { retry: () => void }) {
+  return (
+    <View style={styles.center}>
+      <Sparkles size={48} color={WB_COLORS[30]} />
+      <Text accessibilityRole="alert" style={styles.emptyText}>
+        載入推薦失敗，請稍後再試
+      </Text>
+      <Button onPress={retry} style={styles.triggerBtn}>
+        重新載入
+      </Button>
+    </View>
+  )
+}
+
+function AccountRecommendations({ owner }: { owner: string }) {
+  const router = useRouter()
+  const [denied, setDenied] = useState(false)
+  const client = useQueryClient()
+  useEffect(() => {
+    if (denied) client.removeQueries({ queryKey: ['recommendations', owner] })
+  }, [client, denied, owner])
+  if (!denied) return <RecommendationList owner={owner} deny={setDenied} />
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <Pressable accessibilityLabel="返回" onPress={() => router.back()} style={styles.backBtn}>
+        <ChevronLeft size={24} color={WB_COLORS[70]} />
+      </Pressable>
+      <LoadFailure retry={() => setDenied(false)} />
+    </SafeAreaView>
+  )
+}
+
+function RecommendationList({ owner, deny }: { owner: string; deny: (denied: boolean) => void }) {
   const router = useRouter()
   const toast = useToast()
-
-  const [offset, setOffset] = useState(0)
-  const [allItems, setAllItems] = useState<Recommendation[]>([])
-  const [total, setTotal] = useState(0)
-
-  const { data, isLoading, isError, refetch } = useRecommendations(offset, PAGE_SIZE)
-  const triggerRecommendation = useTriggerRecommendation()
-
-  // pollAttemptsRef avoids stale closure in the async poll callback;
-  // pollAttempts state drives re-renders for pollingExhausted derived value.
-  const pollAttemptsRef = useRef(0)
+  const { data, isLoading, isError, error, refetch, isFetching, hasNextPage, fetchNextPage } =
+    useRecommendations(owner, PAGE_SIZE)
+  const triggerRecommendation = useTriggerRecommendation(owner)
+  const rows = data?.items ?? []
+  // 清單重讀逾時時仍保留本次生成的結果，收到同一筆後只顯示一次。
+  const generated = triggerRecommendation.data
+  const allItems =
+    generated && !rows.some((item) => item.id === generated.id) ? [generated, ...rows] : rows
   const [pollAttempts, setPollAttempts] = useState(0)
-  const [isPolling, setIsPolling] = useState(false)
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Accumulate pages
+  const isPolling =
+    !isLoading &&
+    !isError &&
+    data !== undefined &&
+    allItems.length === 0 &&
+    pollAttempts < MAX_POLL_ATTEMPTS
+  const mounted = useRef(true)
   useEffect(() => {
-    if (data?.items) {
-      if (offset === 0) {
-        setAllItems(data.items)
-      } else {
-        setAllItems((prev) => [...prev, ...data.items])
-      }
-      setTotal(data.total)
-    }
-  }, [data, offset])
-
-  // Start polling when initial load returns empty
-  const dataIsEmpty =
-    !isLoading && data !== undefined && (data.items?.length ?? 0) === 0 && offset === 0
-  const pollingExhausted = pollAttempts >= MAX_POLL_ATTEMPTS
-
-  useEffect(() => {
-    if (dataIsEmpty && !pollingExhausted && !isPolling) {
-      pollAttemptsRef.current = 0
-      setPollAttempts(0)
-      setIsPolling(true)
-    }
-  }, [dataIsEmpty, pollingExhausted, isPolling])
-
-  useEffect(() => {
-    if (!isPolling) return
-
-    const poll = async () => {
-      await refetch()
-      pollAttemptsRef.current += 1
-      setPollAttempts(pollAttemptsRef.current)
-
-      if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
-        setIsPolling(false)
-        return
-      }
-      pollTimerRef.current = setTimeout(poll, POLL_INTERVAL_MS)
-    }
-
-    pollTimerRef.current = setTimeout(poll, POLL_INTERVAL_MS)
+    mounted.current = true
     return () => {
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current)
+      mounted.current = false
     }
-  }, [isPolling])
+  }, [])
+  const current = useCallback(
+    () => mounted.current && draftOwner(useAuthStore.getState()) === owner,
+    [owner]
+  )
+
+  useEffect(() => {
+    if (goalAccessDenied(error)) deny(true)
+  }, [deny, error])
+
+  // 讀取完成再排下一次，離開或換帳號時不重啟輪詢。
+  useEffect(() => {
+    if (!isPolling || isFetching || triggerRecommendation.isPending) return
+    const timer = setTimeout(() => {
+      if (!current()) return
+      setPollAttempts((count) => count + 1)
+      void refetch()
+    }, POLL_INTERVAL_MS)
+    return () => clearTimeout(timer)
+  }, [current, isPolling, isFetching, refetch, triggerRecommendation.isPending, pollAttempts])
 
   const handleTrigger = async () => {
+    if (!current() || triggerRecommendation.isPending) return
     try {
-      const newRecommendation = await triggerRecommendation.mutateAsync()
-      if (newRecommendation) {
-        setAllItems((prev) => [
-          newRecommendation,
-          ...prev.filter((item) => item.id !== newRecommendation.id),
-        ])
-        setTotal((prev) => prev + 1)
-      }
-      setOffset(0)
-      pollAttemptsRef.current = 0
-      setPollAttempts(0)
-      setIsPolling(!newRecommendation)
+      await triggerRecommendation.mutateAsync()
     } catch (error) {
+      if (!current()) return
+      if (goalAccessDenied(error)) return deny(true)
       toast.show({
         message: isQuotaExceededError(error)
           ? '今日 AI 配額已用完，明日重置'
@@ -115,9 +128,7 @@ export default function RecommendationsScreen() {
   }
 
   const handleLoadMore = () => {
-    if (!isLoading && allItems.length < total) {
-      setOffset((prev) => prev + PAGE_SIZE)
-    }
+    if (current() && hasNextPage && !isFetching) void fetchNextPage({ cancelRefetch: false })
   }
 
   const renderItem = useCallback(
@@ -128,7 +139,8 @@ export default function RecommendationsScreen() {
   )
 
   const showLoading = isLoading && allItems.length === 0
-  const showPolling = isPolling && !pollingExhausted
+  if (goalAccessDenied(error)) return null
+  const showPolling = isPolling
   const showError = isError && allItems.length === 0
   const showEmpty = !isLoading && !isPolling && allItems.length === 0
   const showList = !showLoading && !showPolling && allItems.length > 0
@@ -160,13 +172,11 @@ export default function RecommendationsScreen() {
           <ActivityIndicator color={SEMANTIC_COLORS.accent} />
         </View>
       ) : showError ? (
-        <View style={styles.center}>
-          <Sparkles size={48} color={WB_COLORS[30]} />
-          <Text style={styles.emptyText}>載入推薦失敗，請稍後再試</Text>
-          <Button onPress={() => refetch()} style={styles.triggerBtn}>
-            重新載入
-          </Button>
-        </View>
+        <LoadFailure
+          retry={() => {
+            if (current()) void refetch()
+          }}
+        />
       ) : showPolling ? (
         <View style={styles.center}>
           <ActivityIndicator color={SEMANTIC_COLORS.accent} />
@@ -194,7 +204,7 @@ export default function RecommendationsScreen() {
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.3}
           ListFooterComponent={
-            allItems.length < total ? (
+            hasNextPage && isFetching ? (
               <View style={styles.loadMoreContainer}>
                 <ActivityIndicator color={SEMANTIC_COLORS.accent} />
               </View>

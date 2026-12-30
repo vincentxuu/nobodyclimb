@@ -1,4 +1,5 @@
 import type { AIAskResponse } from '../../../types'
+import { canCacheAnswer, privateTurn } from '../../../utils/ai-privacy'
 import { createLangfuseClient, createTrace, flushLangfuse } from '../../../utils/langfuse'
 import { PipelineContext } from '../pipeline/types'
 import { agenticGraph } from './graphs/agentic'
@@ -89,6 +90,7 @@ async function postGraphProcessing(state: GraphState): Promise<AIAskResponse> {
 
   // ---- logQuery ----
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(state.request.query, state.request.chat_history),
     userId: state.userId ?? null,
     query: state.request.query,
     response: state.answer ?? '',
@@ -130,7 +132,8 @@ async function postGraphProcessing(state: GraphState): Promise<AIAskResponse> {
       : {}),
   }
 
-  if (!isErrorAnswer) {
+  const cacheable = !isErrorAnswer && canCacheAnswer(state.request, response)
+  if (cacheable) {
     await state.env.CACHE.put(state.cacheKey, JSON.stringify(response), {
       expirationTtl: state.cacheTtl,
     })
@@ -149,7 +152,7 @@ async function postGraphProcessing(state: GraphState): Promise<AIAskResponse> {
   // ---- waitUntil 非同步後處理 ----
   if (state.waitUntilCtx) {
     // 語義快取寫入
-    if (pipelineConfig.semantic_cache_enabled && state.earlyQueryVector) {
+    if (cacheable && pipelineConfig.semantic_cache_enabled && state.earlyQueryVector) {
       state.waitUntilCtx.waitUntil(
         queryService.storeSemanticCache(
           `sc:${queryService.hashQuery(state.request.query)}`,

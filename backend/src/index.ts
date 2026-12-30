@@ -20,14 +20,16 @@ import { adminImportRoutes } from './routes/admin-import'
 import { adminQuestionsRoutes } from './routes/admin-questions'
 import { adminSiteAnalyticsRoutes } from './routes/admin-site-analytics'
 import { aiRoutes } from './routes/ai'
-import { ascentsRoutes } from './routes/ascents'
+import { ascentsRoutes, cleanupExpiredAscentOperations } from './routes/ascents'
 // Import routes
 import { authRoutes } from './routes/auth'
 import { biographiesRoutes } from './routes/biographies'
 import { biographyContentRoutes } from './routes/biography-content'
 import { bucketListRoutes } from './routes/bucket-list'
+import { climberPrivacyRoutes } from './routes/climber-privacy'
 import { climbingLocationsRoutes } from './routes/climbing-locations'
 import { coachingRoutes } from './routes/coaching'
+import { consentRoutes } from './routes/consents'
 import { cragsRoutes } from './routes/crags'
 import { galleriesRoutes } from './routes/galleries'
 import { goalsRoutes } from './routes/goals'
@@ -47,6 +49,8 @@ import { trainingRoutes } from './routes/training'
 import { usersRoutes } from './routes/users'
 import { videosRoutes } from './routes/videos'
 import { weatherRoutes } from './routes/weather'
+import { cleanupAscentPhotos } from './services/domain/ascent-photos'
+import { cleanupExpiredGoalDrafts } from './services/domain/goal-drafts'
 import { Env } from './types'
 
 // 僅供 Service Binding 指名呼叫，不能掛到公開的 app 或 v1。
@@ -140,6 +144,8 @@ v1.route('/content', biographyContentRoutes)
 v1.route('/access-logs', accessLogsRoutes)
 v1.route('/guest', guestRoutes)
 v1.route('/ascents', ascentsRoutes)
+v1.route('/consents', consentRoutes)
+v1.route('/climber-privacy', climberPrivacyRoutes)
 v1.route('/goals', goalsRoutes)
 v1.route('/route-stories', routeStoriesRoutes)
 v1.route('/admin/import', adminImportRoutes)
@@ -262,6 +268,11 @@ export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledEvent, env: Env, _ctx: ExecutionContext) {
     try {
+      await cleanupAscentPhotos(env)
+    } catch (err) {
+      console.error('[cron] 攀登照片清理失敗', err)
+    }
+    try {
       await resetDailyUsage(env.DB)
 
       await recalculateAllRanks(env.DB)
@@ -269,8 +280,18 @@ export default {
       console.error('[cron] 每日等級任務失敗:', err)
     }
 
-    // Clarity 每日快照：只跟每日 cron 跑（API 每天 10 次上限）；沒設 CLARITY_API_TOKEN 就跳過
     if (event.cron === '0 16 * * *') {
+      try {
+        await cleanupExpiredGoalDrafts(env.DB)
+      } catch {
+        console.error('[cron] 目標草稿清理失敗')
+      }
+      try {
+        await cleanupExpiredAscentOperations(env.DB)
+      } catch {
+        console.error('[cron] 攀登紀錄操作識別清理失敗')
+      }
+      // Clarity 每日快照（API 每天 10 次上限）；沒設 CLARITY_API_TOKEN 就跳過
       try {
         await runClarityDailySnapshot(env)
       } catch (err) {

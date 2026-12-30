@@ -70,8 +70,8 @@ export class BiographyService {
     // 批次獲取故事內容
     const biographyIds = items.map((item) => item.id)
     const [oneLinersMap, storiesMap] = await Promise.all([
-      this.contentRepository.batchGetOneLiners(biographyIds),
-      this.contentRepository.batchGetStories(biographyIds),
+      this.contentRepository.batchGetOneLiners(biographyIds, options.userId),
+      this.contentRepository.batchGetStories(biographyIds, options.userId),
     ])
 
     // 轉換資料格式
@@ -107,21 +107,32 @@ export class BiographyService {
   /**
    * 根據 ID 或 slug 取得單筆 biography
    */
-  async getById(idOrSlug: string, userId?: string): Promise<Biography | null> {
-    // 判斷是 ID 還是 slug（ID 是 UUID 格式，slug 是 kebab-case）
-    const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug)
-
-    let biography: Biography | null
-
-    if (isId) {
-      biography = await this.repository.findById(idOrSlug, userId)
-    } else {
-      biography = await this.repository.findBySlug(idOrSlug, userId)
-    }
+  async getById(idOrSlug: string, userId?: string, bySlug = false): Promise<Biography | null> {
+    // 現有網址同時使用 UUID 與 generateId 產生的 32 位識別碼。
+    const isId =
+      /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(
+        idOrSlug
+      )
+    const biography =
+      !bySlug && isId
+        ? await this.repository.findById(idOrSlug, userId)
+        : await this.repository.findBySlug(idOrSlug, userId)
 
     if (!biography) {
       return null
     }
+
+    // 人物誌主表可能仍有舊 JSON，回答一律依獨立表當下的可見範圍讀取。
+    const [lines, stories] = await Promise.all([
+      this.contentRepository.batchGetOneLiners([biography.id], userId),
+      this.contentRepository.batchGetStories([biography.id], userId),
+    ])
+    biography.one_liners_data = lines.has(biography.id)
+      ? JSON.stringify(lines.get(biography.id))
+      : null
+    biography.stories_data = stories.has(biography.id)
+      ? JSON.stringify(stories.get(biography.id))
+      : null
 
     // 處理 anonymous visibility（隱藏個人資訊）
     if (biography.visibility === 'anonymous' && biography.user_id !== userId) {
@@ -440,7 +451,7 @@ export class BiographyService {
       bio: data.bio,
       avatar_url: data.avatar_url,
       cover_image: data.cover_image,
-      visibility: data.visibility || 'public', // PUT /me 預設為 public
+      visibility: data.visibility || 'private', // 與首次建立人物誌的預設一致
       tags_data: data.tags_data,
       basic_info_data: data.basic_info_data,
       height_cm: data.height_cm,

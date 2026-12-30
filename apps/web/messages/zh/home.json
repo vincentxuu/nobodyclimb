@@ -85,6 +85,41 @@
     "meta": {
       "title": "台灣攀岩社群平台",
       "description": "台灣攀岩社群平台，探索龍洞、墾丁、關子嶺、德芙蘭等戶外岩場與室內岩館，提供攀岩路線、難度資訊及攀岩影片。"
+    },
+    "assistant": {
+      "title": "攀岩助理",
+      "climbing": {
+        "label": "我的攀岩",
+        "description": "查看與新增攀登紀錄"
+      },
+      "crags": {
+        "label": "岩場與路線",
+        "description": "找岩場、查路線"
+      },
+      "trips": {
+        "label": "出攀規劃",
+        "description": "閱讀攀岩旅遊經驗"
+      },
+      "training": {
+        "label": "訓練與恢復",
+        "description": "瀏覽訓練計畫文章"
+      },
+      "gear": {
+        "label": "裝備",
+        "description": "看岩友的裝備分享"
+      },
+      "learning": {
+        "label": "學習",
+        "description": "從新手入門文章開始"
+      },
+      "community": {
+        "label": "社群與活動",
+        "description": "瀏覽攀岩活動介紹"
+      },
+      "injury": {
+        "label": "受傷了",
+        "description": "閱讀傷害防護文章"
+      }
     }
   }
 }

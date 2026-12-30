@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
 import { adminMiddleware, authMiddleware } from '../middleware/auth'
+import { goalDraftHistory } from '../services/agent/trace'
 import { EmbeddingService } from '../services/core/embedding'
 import { PipelineEngine } from '../services/orchestrators/pipeline/engine'
 import { STEP_REGISTRY } from '../services/orchestrators/pipeline/registry'
@@ -29,8 +30,18 @@ import {
 
 export const adminAiRoutes = new Hono<{ Bindings: Env }>()
 
-// 所有路由需要管理員權限
-adminAiRoutes.use('*', authMiddleware, adminMiddleware)
+// JWT 可能早於降權或停權。存取 AI 後台時同步核對帳號現況，避免舊權杖取回日誌。
+adminAiRoutes.use('*', authMiddleware, adminMiddleware, async (c, next) => {
+  c.header('Cache-Control', 'private, no-store')
+  const activeAdmin = await c.env.DB.prepare(
+    "SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND role = 'admin'"
+  )
+    .bind(c.get('userId'))
+    .first()
+  if (!activeAdmin)
+    return c.json({ success: false, error: 'Forbidden', message: '需要有效的管理員權限' }, 403)
+  await next()
+})
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
@@ -524,6 +535,17 @@ adminAiRoutes.get(
       // 組合各階段流程資訊
       const isCacheHit = Boolean(log.cache_hit)
       const pt = pipelineTrace as Record<string, unknown> | null
+      const retained = pt?.draft_history
+      if (pt) delete pt.draft_history
+      if (pt?.strategy === 'agent' && Array.isArray(pt.drafts) && pt.drafts.length) {
+        pt.draft_history = await goalDraftHistory(
+          c.env.DB,
+          log.user_id,
+          pt.drafts,
+          id,
+          retained
+        ).catch(() => null)
+      }
       const pipeline = {
         guardrails_input: {
           service: 'utils/guardrails.ts',

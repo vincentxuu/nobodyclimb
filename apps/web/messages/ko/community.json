@@ -208,6 +208,7 @@
       "instagramPost": "Instagram 게시물"
     },
     "form": {
+      "saveUncertain": "저장 여부를 확인할 수 없습니다. 중복 등록을 피하려면 다시 추가하기 전에 내 등반 기록을 확인해 주세요.",
       "title": "등반 기록",
       "type": "등반 유형",
       "date": "등반 날짜",
@@ -216,6 +217,10 @@
       "perceivedGrade": "체감 난이도 (선택)",
       "perceivedGradePlaceholder": "예: 표기된 난이도보다 조금 어려움",
       "notes": "메모 (선택)",
+      "visibility": "이 기록의 공개 범위",
+      "visibilityDefault": "계정 설정 따르기",
+      "visibilityPublic": "전체 공개",
+      "visibilityPrivate": "나만 보기",
       "notesPlaceholder": "이번 등반의 소감을 기록해 보세요...",
       "photos": "사진 (선택)",
       "mediaLinks": "미디어 링크 (선택)",

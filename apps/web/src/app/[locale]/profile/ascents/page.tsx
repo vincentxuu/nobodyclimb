@@ -1,6 +1,7 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
   ChevronLeft,
@@ -34,7 +35,7 @@ import {
 } from '@/components/ui/select'
 import { ToastAction } from '@/components/ui/toast'
 import { useToast } from '@/components/ui/use-toast'
-import { useAscents } from '@/lib/hooks/useAscents'
+import { invalidateMyAscents, useAscents } from '@/lib/hooks/useAscents'
 import {
   ASCENT_TYPE_DISPLAY,
   AscentFormData,
@@ -42,14 +43,48 @@ import {
   UserRouteAscent,
 } from '@/lib/types/ascent'
 
+import { type AuthStore, useAuthStore } from '@/store/authStore'
+
+const currentOwner = (state: AuthStore) =>
+  state.status === 'signIn' && !state.isLoading ? state.user?.id : null
+
 const ITEMS_PER_PAGE = 10
 
+// 紀錄已存好，瀏覽器拒絕儲存計數時只略過推薦。
+function shouldSuggestRoutes(userId: string) {
+  try {
+    const key = `daily_recommendation_count:${userId}`
+    const count = Number.parseInt(sessionStorage.getItem(key) ?? '0', 10)
+    if (!Number.isFinite(count) || count < 0 || count >= 3) return false
+    sessionStorage.setItem(key, String(count + 1))
+    return true
+  } catch {
+    return false
+  }
+}
+
 export default function AscentsPage() {
+  const userId = useAuthStore(currentOwner)
+  return userId ? <UserAscents key={userId} userId={userId} /> : null
+}
+
+function UserAscents({ userId }: { userId: string }) {
   const t = useTranslations('ProfilePage')
   const tAscent = useTranslations('Ascent')
   const queryClient = useQueryClient()
   const { toast } = useToast()
-  const { getMyAscents, getMyStats, createAscent, updateAscent, deleteAscent } = useAscents()
+  const { getMyAscents, getMyStats, createAscent, updateAscent, deleteAscent } = useAscents(userId)
+  const isOwner = () => currentOwner(useAuthStore.getState()) === userId
+  const invalidate = () => invalidateMyAscents(queryClient, userId)
+  // 離線操作不排隊，以免重連時在不同帳號送出。
+  const writeOptions = {
+    networkMode: 'always' as const,
+    retry: false,
+    gcTime: 0,
+    onMutate: () => {
+      if (!isOwner() || !onlineManager.isOnline()) throw new Error('ascent_session_unavailable')
+    },
+  }
 
   // 狀態
   const [page, setPage] = useState(1)
@@ -68,13 +103,17 @@ export default function AscentsPage() {
 
   // 取得統計數據
   const { data: stats, isLoading: statsLoading } = useQuery({
-    queryKey: ['my-ascents-stats'],
+    gcTime: 0,
+    retry: false,
+    queryKey: ['my-ascents-stats', userId],
     queryFn: getMyStats,
   })
 
   // 取得攀爬紀錄
   const { data: ascentsData, isLoading: ascentsLoading } = useQuery({
-    queryKey: ['my-ascents', page, ascentTypeFilter, cragFilter],
+    gcTime: 0,
+    retry: false,
+    queryKey: ['my-ascents', userId, page, ascentTypeFilter, cragFilter],
     queryFn: () =>
       getMyAscents({
         page,
@@ -86,16 +125,14 @@ export default function AscentsPage() {
 
   // 新增 mutation
   const createMutation = useMutation({
+    ...writeOptions,
     mutationFn: createAscent,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['my-ascents'] })
-      queryClient.invalidateQueries({ queryKey: ['my-ascents-stats'] })
+      if (!isOwner()) return
+      invalidate()
       setIsCreateDialogOpen(false)
 
-      // 完攀後推薦引導：以 sessionStorage 計數（每日上限 3 次）
-      const count = parseInt(sessionStorage.getItem('daily_recommendation_count') ?? '0', 10)
-      if (count < 3) {
-        sessionStorage.setItem('daily_recommendation_count', String(count + 1))
+      if (shouldSuggestRoutes(userId)) {
         toast({
           title: t('toastCreateSuccess'),
           description: t('toastAscentAiRecommendDesc'),
@@ -115,7 +152,12 @@ export default function AscentsPage() {
         })
       }
     },
-    onError: () => {
+    onError: (error) => {
+      if (!isOwner()) return
+      if (isAscentSaveUncertain(error)) {
+        invalidate()
+        return
+      }
       toast({
         title: t('toastCreateFailed'),
         description: t('toastAscentCreateFailedDesc'),
@@ -126,17 +168,19 @@ export default function AscentsPage() {
 
   // 更新 mutation
   const updateMutation = useMutation({
+    ...writeOptions,
     mutationFn: ({ id, data }: { id: string; data: Partial<AscentFormData> }) =>
       updateAscent(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['my-ascents'] })
-      queryClient.invalidateQueries({ queryKey: ['my-ascents-stats'] })
+      if (!isOwner()) return
+      invalidate()
       toast({
         title: t('toastUpdateSuccess'),
         description: t('toastAscentUpdated'),
       })
     },
     onError: () => {
+      if (!isOwner()) return
       toast({
         title: t('toastUpdateFailed'),
         description: t('toastAscentUpdateFailedDesc'),
@@ -147,10 +191,11 @@ export default function AscentsPage() {
 
   // 刪除 mutation
   const deleteMutation = useMutation({
+    ...writeOptions,
     mutationFn: deleteAscent,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['my-ascents'] })
-      queryClient.invalidateQueries({ queryKey: ['my-ascents-stats'] })
+      if (!isOwner()) return
+      invalidate()
       setDeletingAscent(null)
       toast({
         title: t('toastDeleteSuccess'),
@@ -158,6 +203,7 @@ export default function AscentsPage() {
       })
     },
     onError: () => {
+      if (!isOwner()) return
       toast({
         title: t('toastDeleteFailed'),
         description: t('toastAscentDeleteFailedDesc'),

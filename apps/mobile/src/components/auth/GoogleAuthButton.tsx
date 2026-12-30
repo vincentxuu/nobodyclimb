@@ -22,16 +22,17 @@ export const GOOGLE_AUTH_CONFIGURED = isGoogleAuthConfigured
 
 interface GoogleAuthButtonProps {
   mode: 'login' | 'register'
+  destination?: '/' | '/profile/ascents'
   onError: (message: string) => void
 }
 
-export function GoogleAuthButton({ mode, onError }: GoogleAuthButtonProps) {
+export function GoogleAuthButton(props: GoogleAuthButtonProps) {
   if (!isGoogleAuthConfigured) return null
 
-  return <ConfiguredGoogleAuthButton mode={mode} onError={onError} />
+  return <ConfiguredGoogleAuthButton {...props} />
 }
 
-function ConfiguredGoogleAuthButton({ mode, onError }: GoogleAuthButtonProps) {
+function ConfiguredGoogleAuthButton({ mode, onError, destination = '/' }: GoogleAuthButtonProps) {
   const router = useRouter()
   const signInWithGoogle = useAuthStore((state) => state.signInWithGoogle)
   const authLoading = useAuthStore((state) => state.isLoading)
@@ -70,7 +71,7 @@ function ConfiguredGoogleAuthButton({ mode, onError }: GoogleAuthButtonProps) {
 
     signInWithGoogle(credential)
       .then(({ isNewUser }) => {
-        router.replace(isNewUser ? '/auth/profile-setup/basic-info' : '/')
+        router.replace(isNewUser ? '/auth/profile-setup/basic-info' : destination)
       })
       .catch((error) => {
         onError(error instanceof Error ? error.message : 'Google 登入失敗，請稍後再試')
@@ -78,7 +79,7 @@ function ConfiguredGoogleAuthButton({ mode, onError }: GoogleAuthButtonProps) {
       .finally(() => {
         setIsPrompting(false)
       })
-  }, [mode, onError, response, router, signInWithGoogle])
+  }, [mode, onError, response, router, signInWithGoogle, destination])
 
   const handlePress = useCallback(async () => {
     if (!request) {

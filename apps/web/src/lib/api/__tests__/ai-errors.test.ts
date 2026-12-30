@@ -5,13 +5,16 @@ import zh from '../../../../messages/zh'
 import type { AIRequestError, AIStreamDoneEvent } from '../ai'
 import {
   AI_ERROR_CODES,
+  askAI,
   askAIStream,
   normalizeAIErrorCode,
   parseAIErrorResponse,
   toAIRequestError,
 } from '../ai'
 
-jest.mock('../client', () => ({ __esModule: true, default: {} }))
+import client from '../client'
+
+jest.mock('../client', () => ({ __esModule: true, default: { post: jest.fn() } }))
 jest.mock('../../constants', () => ({ API_BASE_URL: 'https://api.test/api/v1' }))
 jest.mock('@nobodyclimb/api-client/web', () => ({ getAccessToken: () => 'token' }))
 
@@ -117,6 +120,30 @@ describe('askAIStream', () => {
     })) as unknown as typeof fetch
   }
 
+  it('串流與一次性請求均保留呼叫端傳入的識別碼，未提供時各自產生新識別碼', async () => {
+    const supplied = 'submission-1'
+    const post = jest.mocked(client.post)
+    post.mockClear()
+    for (const id of [supplied, undefined]) {
+      const request = { query: 'q', client_request_id: id }
+      mockStream(['data: {"type":"done","query_id":"q1","answer":"回答"}\n\n'])
+      await askAIStream(request, jest.fn(), jest.fn(), jest.fn())
+      const body = jest.mocked(global.fetch).mock.calls[0][1]?.body
+      const streamId = JSON.parse(String(body)).client_request_id
+      post.mockResolvedValueOnce({ data: { success: true, data: { answer: '回答' } } })
+      await askAI(request)
+      const once = post.mock.lastCall?.[1] as { client_request_id: string }
+      if (id) {
+        expect(streamId).toBe(id)
+        expect(once.client_request_id).toBe(id)
+      } else {
+        expect(streamId).toMatch(/^nc1_\d{13}_[a-zA-Z0-9]{24}$/)
+        expect(once.client_request_id).toMatch(/^nc1_\d{13}_[a-zA-Z0-9]{24}$/)
+        expect(once.client_request_id).not.toBe(streamId)
+      }
+    }
+  })
+
   function run(signal?: AbortSignal) {
     const tokens: string[] = []
     const done: AIStreamDoneEvent[] = []
@@ -130,6 +157,71 @@ describe('askAIStream', () => {
     )
     return { tokens, done, errors, promise }
   }
+
+  const safety = {
+    level: 'see_doctor',
+    message: '固定訊息',
+    links: [{ label: '求助', href: 'tel:119' }],
+  }
+
+  it('安全事件結束這一輪，忽略後續 token、done、error 及斷線', async () => {
+    mockStream(
+      [
+        'data: {"type":"safe',
+        'ty","safety":' + JSON.stringify(safety) + '}\n\n',
+        'data: {"type":"token","token":"PRIVATE"}\n\ndata: {"type":"done","answer":"PRIVATE"}\n\ndata: {"type":"error","code":"timeout"}\n\n',
+      ],
+      new Error('斷線')
+    )
+    const { tokens, done, errors, promise } = run()
+    await promise
+    expect(done).toEqual([
+      {
+        safety,
+        answer: safety.message,
+        query_id: '',
+        sources: [],
+        suggested_questions: [],
+        quota_remaining: -1,
+      },
+    ])
+    expect(tokens).toEqual([])
+    expect(errors).toEqual([])
+  })
+  it('不信任 done 夾帶的連結或自由文字', async () => {
+    mockStream([
+      'data: ' +
+        JSON.stringify({
+          type: 'done',
+          safety: { ...safety, links: [{ label: '假連結', href: 'javascript:evil()' }] },
+          answer: 'PRIVATE',
+        }) +
+        '\n\n',
+    ])
+    const { done, promise } = run()
+    await promise
+    expect(done[0]).toMatchObject({ safety: null, answer: '' })
+  })
+  it('非串流只留驗證過的安全卡片，移除草稿、來源與正文', async () => {
+    jest.mocked(client.post).mockResolvedValueOnce({
+      data: {
+        data: {
+          answer: 'PRIVATE',
+          safety,
+          drafts: [{ approval_token: 'PRIVATE' }],
+          sources: [{ title: 'PRIVATE' }],
+        },
+      },
+    })
+    const result = await askAI({ query: 'PRIVATE' })
+    expect(result).toEqual({
+      safety,
+      answer: safety.message,
+      query_id: '',
+      sources: [],
+      suggested_questions: [],
+    })
+  })
 
   it('HTTP 錯誤回傳結構化錯誤碼，不帶寫死的語系字串', async () => {
     global.fetch = jest.fn(async () => ({

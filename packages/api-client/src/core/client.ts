@@ -4,6 +4,7 @@
 
 import { API_TIMEOUT, RETRY_CONFIG } from '@nobodyclimb/constants'
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios'
+import { checkAscentReceipt, isAscentCreateRequest } from './ascent'
 import type {
   ApiClientConfig,
   ApiResponse,
@@ -67,10 +68,15 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
     },
   })
 
+  // 以發出時的登入狀態判斷是否能續期或重送。同一登入續期時只會更新 access token。
+  // 對照只存在用戶端，避免把 refresh token 放進請求設定、標頭或錯誤物件。
+  const requestSessions = new WeakMap<InternalAxiosRequestConfig, string | undefined>()
+
   // 請求攔截器：自動添加認證 Token
   client.interceptors.request.use(
     (requestConfig) => {
       const token = tokenStorage.getAccessToken()
+      requestSessions.set(requestConfig, tokenStorage.getRefreshToken())
 
       if (token) {
         requestConfig.headers.Authorization = `Bearer ${token}`
@@ -85,7 +91,10 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
 
   // 響應攔截器：處理 Token 過期、重試等
   client.interceptors.response.use(
-    (response) => response,
+    (response) => {
+      requestSessions.delete(response.config)
+      return checkAscentReceipt(response)
+    },
     async (error: AxiosError) => {
       const originalRequest = error.config as InternalAxiosRequestConfig & ExtendedRequestConfig
 
@@ -93,13 +102,16 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
         return Promise.reject(error)
       }
 
+      const refreshToken = requestSessions.get(originalRequest)
+      requestSessions.delete(originalRequest)
+      const sameLogin = () => tokenStorage.getRefreshToken() === refreshToken
+
       // 處理 401 未授權錯誤 (可能是 Token 過期)
       if (error.response?.status === 401 && !originalRequest._retry) {
+        if (!sameLogin()) return Promise.reject(error)
         originalRequest._retry = true
 
         try {
-          const refreshToken = tokenStorage.getRefreshToken()
-
           if (!refreshToken) {
             throw new Error('No refresh token available')
           }
@@ -116,6 +128,9 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
 
           const { access_token } = response.data.data
 
+          // 續期途中登出或切換帳號時，不再修改登入狀態或回放舊請求。
+          if (!sameLogin()) return Promise.reject(error)
+
           // 保存新的 access_token
           tokenStorage.setAccessToken(access_token)
 
@@ -123,6 +138,8 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
           originalRequest.headers.Authorization = `Bearer ${access_token}`
           return client(originalRequest)
         } catch {
+          if (!sameLogin()) return Promise.reject(error)
+
           // 刷新 Token 失敗
           tokenStorage.removeTokens()
 
@@ -135,7 +152,10 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
         }
       }
 
-      // 處理可重試的錯誤（503、502、超時等）
+      // 401 在寫入前已拒絕，可沿用上方的登入續期。其他失敗不可自動重送新增紀錄。
+      if (isAscentCreateRequest(originalRequest)) return Promise.reject(error)
+
+      // 處理可重試的錯誤（503、502、無回應等）
       const retryCount = originalRequest._retryCount || 0
 
       if (shouldRetry(error, retryCount, retryConfig)) {
@@ -144,6 +164,7 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
 
         // 等待後重試
         await new Promise((resolve) => setTimeout(resolve, delay))
+        if (!sameLogin()) return Promise.reject(error)
         return client(originalRequest)
       }
 

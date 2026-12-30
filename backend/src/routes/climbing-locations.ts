@@ -1,10 +1,15 @@
 import { Hono } from 'hono'
 import { describeRoute } from 'hono-openapi'
 import { authMiddleware } from '../middleware/auth'
+import { ACTIVE_ADULTS_SQL } from '../repositories/climber-privacy'
 import { Env } from '../types'
 import { generateId } from '../utils/id'
 
 export const climbingLocationsRoutes = new Hono<{ Bindings: Env }>()
+climbingLocationsRoutes.use('*', async (c, next) => {
+  await next()
+  c.header('Cache-Control', 'private, no-store')
+})
 
 // ═══════════════════════════════════════════════════════════
 // 攀岩足跡 API (正規化表格)
@@ -23,6 +28,10 @@ interface ClimbingLocation {
   created_at: string
   updated_at: string
 }
+
+// 舊版新增表單預勾公開。沒有明確選擇時，只接受已成年帳號的舊版公開值。
+// 在同一筆寫入中核對年齡，避免讀取設定與新增之間的競態。
+const legacyPublic = `EXISTS (SELECT 1 FROM (${ACTIVE_ADULTS_SQL}) eligible WHERE eligible.user_id=?)`
 
 // GET /climbing-locations - Get current user's climbing locations
 climbingLocationsRoutes.get(
@@ -88,9 +97,10 @@ climbingLocationsRoutes.get(
     const biographyId = c.req.param('id')
 
     const locations = await c.env.DB.prepare(
-      `SELECT * FROM climbing_locations
-     WHERE biography_id = ? AND is_public = 1
-     ORDER BY sort_order ASC, created_at DESC`
+      `SELECT cl.* FROM climbing_locations cl
+     JOIN biographies b ON b.id = cl.biography_id AND b.visibility = 'public'
+     WHERE cl.biography_id = ? AND cl.is_public = 1
+     ORDER BY cl.sort_order ASC, cl.created_at DESC`
     )
       .bind(biographyId)
       .all<ClimbingLocation>()
@@ -132,6 +142,7 @@ climbingLocationsRoutes.post(
       notes?: string
       photos?: string[]
       is_public?: boolean
+      visibility_confirmed?: boolean
     }>()
 
     if (!body.location || !body.country) {
@@ -173,7 +184,7 @@ climbingLocationsRoutes.post(
     await c.env.DB.prepare(
       `INSERT INTO climbing_locations
      (id, biography_id, location, country, visit_year, notes, photos, is_public, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, (? AND (? OR ${legacyPublic})), ?)`
     )
       .bind(
         id,
@@ -183,7 +194,9 @@ climbingLocationsRoutes.post(
         body.visit_year || null,
         body.notes || null,
         body.photos ? JSON.stringify(body.photos) : null,
-        body.is_public !== false ? 1 : 0,
+        body.is_public === true ? 1 : 0,
+        body.visibility_confirmed === true ? 1 : 0,
+        userId,
         sortOrder
       )
       .run()
@@ -230,6 +243,7 @@ climbingLocationsRoutes.put(
       notes?: string | null
       photos?: string[] | null
       is_public?: boolean
+      visibility_confirmed?: boolean
       sort_order?: number
     }>()
 
@@ -290,8 +304,12 @@ climbingLocationsRoutes.put(
       values.push(body.photos ? JSON.stringify(body.photos) : null)
     }
     if (body.is_public !== undefined) {
-      updates.push('is_public = ?')
-      values.push(body.is_public ? 1 : 0)
+      updates.push(`is_public = (? AND (is_public = 1 OR ? OR ${legacyPublic}))`)
+      values.push(
+        body.is_public === true ? 1 : 0,
+        body.visibility_confirmed === true ? 1 : 0,
+        userId
+      )
     }
     if (body.sort_order !== undefined) {
       updates.push('sort_order = ?')
@@ -464,11 +482,10 @@ climbingLocationsRoutes.post(
   async (c) => {
     const userId = c.get('userId')
 
-    const biography = await c.env.DB.prepare(
-      'SELECT id, climbing_locations FROM biographies WHERE user_id = ?'
-    )
+    // 0021 後已移除舊欄位。只在本人主動移轉時讀取整筆，避免查詢不存在的欄位。
+    const biography = await c.env.DB.prepare('SELECT * FROM biographies WHERE user_id = ?')
       .bind(userId)
-      .first<{ id: string; climbing_locations: string | null }>()
+      .first<{ id: string; climbing_locations?: string | null }>()
 
     if (!biography) {
       return c.json(
@@ -533,7 +550,7 @@ climbingLocationsRoutes.post(
         await c.env.DB.prepare(
           `INSERT INTO climbing_locations
          (id, biography_id, location, country, visit_year, notes, photos, is_public, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, (? AND ${legacyPublic}), ?)`
         )
           .bind(
             id,
@@ -543,7 +560,8 @@ climbingLocationsRoutes.post(
             loc.visit_year || null,
             loc.notes || null,
             loc.photos ? JSON.stringify(loc.photos) : null,
-            loc.is_public !== false ? 1 : 0,
+            loc.is_public === true ? 1 : 0,
+            userId,
             i
           )
           .run()

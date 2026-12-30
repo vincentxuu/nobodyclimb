@@ -13,10 +13,11 @@ import { useChatAutoScroll } from '@/hooks/useChatAutoScroll'
 import { useChatSession } from '@/hooks/useChatSession'
 import { Link, useRouter } from '@/i18n/navigation'
 import type { AiLocale } from '@/lib/api/ai'
-import { takeExpandedDraft } from '@/lib/chat/expand'
+import { restoreExpandedCards, takeExpandedDraft } from '@/lib/chat/expand'
+import type { ChatMessageData } from '@/lib/chat/messages'
+import { useChatOwner } from '@/lib/chat/owner'
 import { pickRandomSuggestions } from '@/lib/chat/suggestions'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/store/authStore'
 
 // widget「展開」時帶過來的 session，全頁接續同一段對話
 const SESSION_PARAM = 'session'
@@ -27,7 +28,7 @@ const SESSION_PARAM = 'session'
 
 export function ChatClient() {
   const searchParams = useSearchParams()
-  const userId = useAuthStore((s) => s.user?.id ?? null)
+  const userId = useChatOwner() ?? null
   // 展開可能回到已掛載的同一串；每次交接都重新載入一次，清掉暫時參數時不重掛。
   const incoming = searchParams.get('expand')
   const [expansion, setExpansion] = useState(incoming)
@@ -43,15 +44,22 @@ function Conversation({ userId }: { userId: string | null }) {
   // 只取進頁當下的值：之後網址由下方 effect 跟著 session 改寫，不應再觸發初始載入
   const [initialSessionId] = useState(() => searchParams.get(SESSION_PARAM))
   const [startFresh] = useState(() => searchParams.get('new') === '1')
+  const handoff = useRef<ReturnType<typeof takeExpandedDraft>>(undefined)
+  const restoreInitialMessages = useCallback((messages: ChatMessageData[]) => {
+    const expansion = handoff.current
+    handoff.current = undefined
+    return expansion?.cards.size ? restoreExpandedCards(messages, expansion.cards) : messages
+  }, [])
   const [input, setInput] = useState('')
   useEffect(() => {
     const url = new URL(window.location.href)
     const expansion = url.searchParams.get('expand')
     if (!expansion) return
-    setInput(takeExpandedDraft(expansion, userId))
+    handoff.current = takeExpandedDraft(expansion, userId, initialSessionId)
+    setInput(handoff.current?.draft ?? '')
     url.searchParams.delete('expand')
     window.history.replaceState(null, '', url)
-  }, [userId])
+  }, [userId, initialSessionId])
 
   const [showHistory, setShowHistory] = useState(false)
   // 伺服器和瀏覽器首次渲染都取前三題，掛載後再洗牌，避免 hydration 時題目不同。
@@ -60,6 +68,12 @@ function Conversation({ userId }: { userId: string | null }) {
   useEffect(() => {
     setEmptySuggestions(pickRandomSuggestions(suggestionPool, 3))
   }, [suggestionPool])
+
+  const onAccessDenied = useCallback(() => {
+    setInput('')
+    setShowHistory(false)
+    handoff.current = undefined
+  }, [])
 
   // 對話狀態（送出 / 停止 / 重新生成 / session / 配額）與浮動 widget 共用同一個 hook
   const {
@@ -76,11 +90,18 @@ function Conversation({ userId }: { userId: string | null }) {
     send,
     stop,
     regenerate,
+    revokeChat,
     newChat,
     loadSessions,
     loadMoreSessions,
     switchSession,
-  } = useChatSession({ locale, initialSessionId, startFresh })
+  } = useChatSession({
+    locale,
+    onAccessDenied,
+    initialSessionId,
+    startFresh,
+    restoreInitialMessages,
+  })
 
   const { containerRef, handleScroll } = useChatAutoScroll<HTMLDivElement>(
     messages,
@@ -136,7 +157,7 @@ function Conversation({ userId }: { userId: string | null }) {
   )
 
   return (
-    <div className="mx-auto flex h-dvh max-w-3xl flex-col">
+    <div className="mx-auto flex h-dvh w-full min-w-0 max-w-3xl flex-col">
       {/* Header */}
       <header className="flex items-center justify-between border-b px-4 py-3">
         <div className="flex items-center gap-3">
@@ -254,6 +275,7 @@ function Conversation({ userId }: { userId: string | null }) {
                     message={msg}
                     isLast={canRegenerate && index === messages.length - 1}
                     onRegenerate={regenerate}
+                    onDraftAccessDenied={revokeChat}
                     isPending={isBusy}
                   />
                 ))}

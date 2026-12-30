@@ -96,7 +96,7 @@ export default function BlogListScreen() {
   const [page, setPage] = useState(1)
   const [articles, setArticles] = useState<Post[]>([])
 
-  const { data, isLoading, isFetching, error } = usePosts(page, PAGE_SIZE)
+  const { data, isLoading, isFetching, error } = usePosts(page, PAGE_SIZE, selectedCategory)
   const pagination = data?.pagination
   const hasMore = pagination ? pagination.page < pagination.total_pages : false
 
@@ -106,6 +106,7 @@ export default function BlogListScreen() {
     } else {
       setSelectedCategory(null)
     }
+    setPage(1)
   }, [category])
 
   useEffect(() => {
@@ -140,16 +141,15 @@ export default function BlogListScreen() {
   const activeCategory = selectedCategory ?? null
 
   const handleCategoryChange = (nextCategory: PostCategory | null) => {
+    if (selectedCategory === nextCategory && !activeTag) return
     setSelectedCategory(nextCategory)
     setPage(1)
-    setArticles([])
     router.setParams({ category: nextCategory ?? undefined, tag: undefined })
   }
 
   const handleClearFilters = () => {
     setSelectedCategory(null)
     setPage(1)
-    setArticles([])
     router.setParams({ tag: undefined, category: undefined })
   }
 

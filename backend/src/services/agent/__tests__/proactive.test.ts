@@ -11,7 +11,7 @@ function stubDb(
   goals: Array<{
     goal_type: string
     target: string
-    current_progress: string | null
+    current_value: string | null
     status: string
   }> = [],
   goalsTableExists = true
@@ -67,7 +67,7 @@ describe('gatherProactiveContext', () => {
   it('有 active 目標 → goalHints 有值', async () => {
     const db = stubDb(
       [],
-      [{ goal_type: 'grade', target: '5.12a', current_progress: '5.11c', status: 'active' }]
+      [{ goal_type: 'grade', target: '5.12a', current_value: '5.11c', status: 'active' }]
     )
     const ctx = await gatherProactiveContext(db, 'user-1')
     expect(ctx.goalHints).toBeDefined()
@@ -90,8 +90,8 @@ describe('gatherProactiveContext', () => {
     const db = stubDb(
       [],
       [
-        { goal_type: 'grade', target: '5.12a', current_progress: null, status: 'active' },
-        { goal_type: 'route', target: '飛簷', current_progress: null, status: 'active' },
+        { goal_type: 'grade', target: '5.12a', current_value: null, status: 'active' },
+        { goal_type: 'route', target: '飛簷', current_value: null, status: 'active' },
       ]
     )
     const ctx = await gatherProactiveContext(db, 'user-1')

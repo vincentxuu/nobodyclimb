@@ -1,3 +1,4 @@
+import { canCacheAnswer, privateTurn } from '../../../../utils/ai-privacy'
 import { OMIT_MISSING_FIELDS_RULE, SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { logGeneration } from '../../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../../utils/timeout'
@@ -425,6 +426,7 @@ async function finishSql(
     return sum
   }, 0)
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
     userId: ctx.userId ?? null,
     query,
     response: prepared.answer,
@@ -447,7 +449,7 @@ async function finishSql(
   }
   // 個人模板不快取（資料因使用者不同）；組答案逾時的降級結果也不快取，下次再試 LLM
   if (
-    !ctx.request.no_cache &&
+    canCacheAnswer(ctx.request, response) &&
     !TextToSqlService.isPersonalTemplate(template) &&
     !assemblyTimedOut
   ) {
@@ -500,6 +502,7 @@ async function handleClarificationPath(ctx: PipelineContext): Promise<PipelineCo
   }
 
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
     userId: ctx.userId ?? null,
     query,
     response: answer,
@@ -529,6 +532,7 @@ async function handleClarificationPath(ctx: PipelineContext): Promise<PipelineCo
 async function loginRequiredResponse(ctx: PipelineContext): Promise<PipelineContext> {
   const { request, trace, queryService } = ctx
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
     userId: null,
     query: request.query,
     response: '請先登入才能查詢個人完攀紀錄。',
@@ -575,6 +579,7 @@ async function emptyPersonalResponse(
   trace.text_to_sql = { template, row_count: 0, path: 'sql', empty_personal: true }
 
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
     userId: ctx.userId ?? null,
     query: request.query,
     response: answer,

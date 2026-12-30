@@ -2,10 +2,9 @@
 
 import { Loader2, Lock } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { BiographyBucketList } from '@/components/bucket-list'
-import { bucketListService } from '@/lib/api/services'
-import { BucketListItem } from '@/lib/types'
+import { usePublicBucketList } from '@/hooks/api/useBucketList'
 import { BiographyV2 } from '@/lib/types/biography-v2'
 
 interface ChapterBucketListProps {
@@ -19,37 +18,13 @@ interface ChapterBucketListProps {
  */
 export function ChapterBucketList({ person, isOwner: _isOwner }: ChapterBucketListProps) {
   const t = useTranslations('BiographyPage')
-  const [items, setItems] = useState<BucketListItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-
+  const { items, isLoading } = usePublicBucketList(person?.id)
   // 從 stories 陣列中取得 bucket_list_story 的描述文字
   const bucketListStory = useMemo(() => {
     if (!person?.stories) return null
     const story = person.stories.find((s) => s.question_id === 'bucket_list_story')
     return story?.content || null
   }, [person?.stories])
-
-  const loadItems = useCallback(async () => {
-    if (!person?.id) {
-      setIsLoading(false)
-      return
-    }
-    setIsLoading(true)
-    try {
-      const response = await bucketListService.getBucketList(person.id)
-      if (response.success && response.data) {
-        setItems(response.data)
-      }
-    } catch (error) {
-      console.error('Failed to load bucket list:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [person?.id])
-
-  useEffect(() => {
-    loadItems()
-  }, [loadItems])
 
   if (isLoading) {
     return (

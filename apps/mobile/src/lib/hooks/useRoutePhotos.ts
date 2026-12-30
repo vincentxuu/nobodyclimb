@@ -14,6 +14,7 @@ export interface PhotoItem {
   username?: string
   displayName?: string
   storyId?: string
+  ascentId?: string
 }
 
 interface RouteStory {
@@ -69,9 +70,7 @@ export function useRoutePhotos(routeId: string, staticPhotos: string[] = []) {
 
       const ascents: UserRouteAscent[] =
         ascentsRes.status === 'fulfilled'
-          ? (extractData<PaginatedResponse<UserRouteAscent>>(ascentsRes.value)?.data ?? []).filter(
-              (a) => a.photos && a.photos.length > 0
-            )
+          ? (ascentsRes.value.data?.data ?? []).filter((a) => a.photos && a.photos.length > 0)
           : []
 
       // 聚合所有照片
@@ -100,7 +99,7 @@ export function useRoutePhotos(routeId: string, staticPhotos: string[] = []) {
             caption: ascent.notes || undefined,
             username: ascent.username,
             displayName: ascent.display_name || undefined,
-            storyId: ascent.id,
+            ascentId: ascent.id,
           }))
         ),
       ]

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 
 export interface RouteAscentRecord {
@@ -64,23 +64,4 @@ export function useRouteAscents(routeId: string, limit = 5) {
       await Promise.all([ascentsQuery.refetch(), summaryQuery.refetch()])
     },
   }
-}
-
-export function useCreateAscent() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (data: {
-      route_id: string
-      ascent_type: string
-      ascent_date: string
-      rating?: number
-      notes?: string
-    }) => {
-      const response = await apiClient.post('/ascents', data)
-      return response.data
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['ascents', 'route', variables.route_id] })
-    },
-  })
 }

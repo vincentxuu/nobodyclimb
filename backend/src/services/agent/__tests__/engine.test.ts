@@ -795,3 +795,57 @@ describe('runAgentLoop', () => {
     expect(done).toMatchObject({ id: 'call-err', is_error: true, output: 'D1 timeout' })
   })
 })
+
+describe('工具追蹤資料最小化', () => {
+  it('區分工具拒絕，Langfuse 不收到草稿、輸入或回答原文', async () => {
+    const events: unknown[] = []
+    const span = {
+      span(input: unknown) {
+        events.push(input)
+        return span
+      },
+      generation(input: unknown) {
+        events.push(input)
+      },
+      end(input: unknown) {
+        events.push(input)
+      },
+    }
+    const registry = new ToolRegistry()
+    registry.registerTool(
+      makeTool({
+        name: 'draft_goal_change',
+        formatResult: () => ({ content: 'PRIVATE-rejection', metadata: { rejected: true } }),
+      })
+    )
+    const provider = mockProvider([
+      {
+        toolCalls: [{ id: 'tc-1', name: 'draft_goal_change', input: { title: 'PRIVATE-title' } }],
+        stopReason: 'tool_use',
+        usage: { input: 50, output: 10 },
+      },
+      {
+        content: 'PRIVATE-answer',
+        toolCalls: [],
+        stopReason: 'end_turn',
+        usage: { input: 20, output: 5 },
+      },
+    ])
+    const result = await runAgentLoop(
+      {
+        provider,
+        registry,
+        ctx: makeCtx(),
+        langfuseParent: span as unknown as import('../../../utils/langfuse').LangfuseParent,
+      },
+      { ...DEFAULT_OPTS, query: 'PRIVATE-query' }
+    )
+    expect(result.answer).toBe('PRIVATE-answer')
+    expect(result.turnTraces[0].tools[0]).toMatchObject({
+      name: 'draft_goal_change',
+      outcome: 'rejected',
+    })
+    expect(events.length).toBeGreaterThan(3)
+    expect(JSON.stringify([events, result.turnTraces])).not.toContain('PRIVATE')
+  })
+})

@@ -117,6 +117,7 @@ export interface AscentFormData {
   youtube_url?: string | null
   instagram_url?: string | null
   is_public?: boolean
+  visibility_confirmed?: boolean
 }
 
 /**

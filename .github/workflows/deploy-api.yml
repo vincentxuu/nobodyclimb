@@ -8,12 +8,14 @@ on:
       - 'packages/**'
       - 'scripts/blog/**'
       - 'pnpm-lock.yaml'
+      - 'scripts/release/verify_ascent_photos.py'
       - '.github/workflows/deploy-api.yml'
   pull_request:
     branches: [main]
     paths:
       - 'backend/**'
       - 'packages/**'
+      - 'scripts/release/verify_ascent_photos.py'
       - '.github/workflows/deploy-api.yml'
   workflow_dispatch:
     inputs:
@@ -25,15 +27,26 @@ on:
         options:
           - preview
           - production
+      preflight_only:
+        description: '只檢查私有照片桶，不進行資料遷移、部署或更新密鑰'
+        required: false
+        type: boolean
+        default: false
+      prepare_preview_photos:
+        description: '僅在缺少時建立 Preview 私有照片桶並檢查，不部署。不可與 preflight_only 同選'
+        required: false
+        type: boolean
+        default: false
 
 # 同一分支依序部署，避免較舊的執行較晚完成而覆蓋較新的文章內容。
 concurrency:
-  group: deploy-api-${{ github.ref }}
+  group: deploy-api-${{ github.ref }}${{ (inputs.preflight_only || inputs.prepare_preview_photos) && '-preflight' || '' }}
   cancel-in-progress: false
 
 jobs:
   lint-and-typecheck:
     name: Lint & Type Check
+    if: github.event_name != 'workflow_dispatch' || (!inputs.preflight_only && !inputs.prepare_preview_photos)
     runs-on: ubuntu-latest
 
     steps:
@@ -58,11 +71,45 @@ jobs:
       - name: Type check
         run: pnpm --filter @nobodyclimb/api exec tsc --noEmit
 
+  photo-storage:
+    name: Verify private ascent photo storage
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+    steps:
+      - name: Reject conflicting photo storage options
+        if: inputs.prepare_preview_photos && (inputs.preflight_only || inputs.environment != 'preview')
+        run: |
+          echo "::error::建立照片桶僅限 Preview，請勿同時選擇唯讀預檢。"
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: target
+        env:
+          TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref == 'refs/heads/main' && 'production' || 'preview') }}
+        run: echo "environment=$TARGET" >> "$GITHUB_OUTPUT"
+      - name: Prepare and verify missing Preview photo bucket
+        if: github.event_name == 'workflow_dispatch' && inputs.prepare_preview_photos && !inputs.preflight_only && inputs.environment == 'preview'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 -I scripts/release/verify_ascent_photos.py preview --prepare-preview
+      - name: Verify ASCENT_PHOTOS before D1
+        if: ${{ !inputs.prepare_preview_photos }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TARGET: ${{ steps.target.outputs.environment }}
+        run: python3 -I scripts/release/verify_ascent_photos.py "$TARGET"
+
   deploy:
     name: Deploy to Cloudflare
     runs-on: ubuntu-latest
-    needs: lint-and-typecheck
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [lint-and-typecheck, photo-storage]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.preflight_only && !inputs.prepare_preview_photos)
 
     steps:
       - name: Checkout
@@ -82,17 +129,6 @@ jobs:
 
       - name: Build packages
         run: pnpm turbo run build --filter=@nobodyclimb/api^...
-
-      - name: Determine environment
-        id: env
-        run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            echo "environment=${{ github.event.inputs.environment }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.ref }}" == "refs/heads/main" ]; then
-            echo "environment=production" >> $GITHUB_OUTPUT
-          else
-            echo "environment=preview" >> $GITHUB_OUTPUT
-          fi
 
       - name: Check required secrets
         env:
@@ -118,7 +154,7 @@ jobs:
       # Migration 先於 Worker 部署：新程式可能查詢新欄位，先部署會在 migration 套用前回 500。
       # 因此 migration 必須與上一版 Worker 相容（只新增、不刪改既有欄位）。
       - name: Apply D1 Migrations (Production)
-        if: steps.env.outputs.environment == 'production'
+        if: needs.photo-storage.outputs.environment == 'production'
         working-directory: backend
         run: |
           max_attempts=3
@@ -143,7 +179,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Apply D1 Migrations (Preview)
-        if: steps.env.outputs.environment == 'preview'
+        if: needs.photo-storage.outputs.environment == 'preview'
         working-directory: backend
         run: |
           max_attempts=3
@@ -173,27 +209,27 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           workingDirectory: backend
           wranglerVersion: "4"
-          command: deploy --config wrangler.toml --env ${{ steps.env.outputs.environment }}
+          command: deploy --config wrangler.toml --env ${{ needs.photo-storage.outputs.environment }}
         env:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
 
       - name: Upload secrets to Cloudflare Workers
         working-directory: backend
         run: |
-          echo "$JWT_SECRET" | npx wrangler secret put JWT_SECRET --config wrangler.toml --env ${{ steps.env.outputs.environment }}
+          echo "$JWT_SECRET" | npx wrangler secret put JWT_SECRET --config wrangler.toml --env ${{ needs.photo-storage.outputs.environment }}
           if [ -n "$CWA_API_KEY" ]; then
-            echo "$CWA_API_KEY" | npx wrangler secret put CWA_API_KEY --config wrangler.toml --env ${{ steps.env.outputs.environment }}
+            echo "$CWA_API_KEY" | npx wrangler secret put CWA_API_KEY --config wrangler.toml --env ${{ needs.photo-storage.outputs.environment }}
           fi
           if [ -n "$GOOGLE_CLIENT_ID" ]; then
-            echo "$GOOGLE_CLIENT_ID" | npx wrangler secret put GOOGLE_CLIENT_ID --config wrangler.toml --env ${{ steps.env.outputs.environment }}
+            echo "$GOOGLE_CLIENT_ID" | npx wrangler secret put GOOGLE_CLIENT_ID --config wrangler.toml --env ${{ needs.photo-storage.outputs.environment }}
           fi
           # Analytics Engine 查詢用（可選）
           if [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "$CLOUDFLARE_ACCOUNT_ID" | npx wrangler secret put CLOUDFLARE_ACCOUNT_ID --config wrangler.toml --env ${{ steps.env.outputs.environment }}
+            echo "$CLOUDFLARE_ACCOUNT_ID" | npx wrangler secret put CLOUDFLARE_ACCOUNT_ID --config wrangler.toml --env ${{ needs.photo-storage.outputs.environment }}
           fi
           ANALYTICS_TOKEN="${CF_ANALYTICS_TOKEN:-$CLOUDFLARE_API_TOKEN}"
           if [ -n "$ANALYTICS_TOKEN" ]; then
-            echo "$ANALYTICS_TOKEN" | npx wrangler secret put CLOUDFLARE_API_TOKEN --config wrangler.toml --env ${{ steps.env.outputs.environment }}
+            echo "$ANALYTICS_TOKEN" | npx wrangler secret put CLOUDFLARE_API_TOKEN --config wrangler.toml --env ${{ needs.photo-storage.outputs.environment }}
           fi
         env:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
@@ -244,7 +280,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          ENVIRONMENT: ${{ steps.env.outputs.environment }}
+          ENVIRONMENT: ${{ needs.photo-storage.outputs.environment }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   rag-evaluation:

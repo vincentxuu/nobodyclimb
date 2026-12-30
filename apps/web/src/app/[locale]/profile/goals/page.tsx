@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
 import { Check, ChevronDown, ChevronUp, Flag, Plus, Trash2, Trophy, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import ProfilePageLayout from '@/components/profile/layout/ProfilePageLayout'
 import ProfilePageTitle from '@/components/profile/ProfilePageTitle'
 import { Badge } from '@/components/ui/badge'
@@ -13,9 +13,12 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { useToast } from '@/components/ui/use-toast'
+import { goalAccessDenied, requireGoalOwner, usePendingGoals } from '@/hooks/api/usePendingGoals'
 import type { UserGoal } from '@/lib/api/ai'
 import { achieveGoal, createGoal, deleteGoal, getGoals } from '@/lib/api/ai'
 import { getDateFnsLocale } from '@/lib/date-locale'
+import { useAuthStore } from '@/store/authStore'
+import PendingGoals from './PendingGoals'
 
 // goal_type 是存進後端的值；顯示名稱與 placeholder 依語系查訊息檔 `ProfileGoals.types.*`
 const GOAL_TYPES = ['grade', 'route', 'volume', 'custom'] as const
@@ -33,6 +36,39 @@ const GOAL_TYPE_COLORS: Record<string, string> = {
 }
 
 export default function GoalsPage() {
+  const owner = useAuthStore((state) =>
+    state.status === 'signIn' && !state.isLoading ? state.user?.id : null
+  )
+  return owner ? <AccountGoals key={owner} owner={owner} /> : null
+}
+
+// 任一私人清單被拒絕後卸載整份編輯狀態，重試時重新讀取，不恢復舊票證。
+function AccountGoals({ owner }: { owner: string }) {
+  const t = useTranslations('ProfileGoals')
+  const client = useQueryClient()
+  const [revoked, setRevoked] = useState(false)
+  const revoke = useCallback(() => setRevoked(true), [])
+  useEffect(() => {
+    if (revoked) client.removeQueries({ queryKey: ['goals', owner] })
+  }, [client, owner, revoked])
+
+  if (!revoked) return <OwnerGoals owner={owner} onDenied={revoke} />
+  return (
+    <ProfilePageLayout>
+      <div
+        role="alert"
+        className="mx-auto flex max-w-2xl flex-wrap items-center gap-3 px-4 py-6 text-sm"
+      >
+        {t('loadError')}
+        <Button variant="secondary" onClick={() => setRevoked(false)}>
+          {t('drafts.retry')}
+        </Button>
+      </div>
+    </ProfilePageLayout>
+  )
+}
+
+function OwnerGoals({ owner, onDenied }: { owner: string; onDenied: () => void }) {
   const t = useTranslations('ProfileGoals')
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -47,39 +83,75 @@ export default function GoalsPage() {
   const [formTarget, setFormTarget] = useState('')
   const [formDate, setFormDate] = useState('')
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['goals'],
-    queryFn: getGoals,
+  const { data, isPending, isFetching, isError, error, refetch } = useQuery({
+    queryKey: ['goals', owner],
+    queryFn: async () => {
+      requireGoalOwner(owner)
+      const rows = await getGoals(owner)
+      requireGoalOwner(owner)
+      return rows
+    },
+    placeholderData: () => undefined,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
   })
+  const drafts = usePendingGoals(owner)
+  const denied = goalAccessDenied(error) || drafts.denied
+  useEffect(() => {
+    if (denied) onDenied()
+  }, [denied, onDenied])
+
+  const handleDenied = (error: unknown) => {
+    if (goalAccessDenied(error)) onDenied()
+  }
 
   const createMutation = useMutation({
-    mutationFn: createGoal,
+    networkMode: 'always',
+    mutationFn: (input: Parameters<typeof createGoal>[0]) => {
+      requireGoalOwner(owner)
+      return createGoal(input, owner)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] })
+      queryClient.invalidateQueries({ queryKey: ['coaching-analysis', owner] })
       toast({ description: t('toastCreated') })
       setShowForm(false)
       setFormTitle('')
       setFormTarget('')
       setFormDate('')
     },
-    onError: () => {
+    onError: (error) => {
+      if (goalAccessDenied(error)) return onDenied()
       toast({ variant: 'destructive', description: t('toastCreateFailed') })
     },
   })
 
   const achieveMutation = useMutation({
-    mutationFn: achieveGoal,
+    onError: handleDenied,
+    networkMode: 'always',
+    mutationFn: (input: Parameters<typeof achieveGoal>[0]) => {
+      requireGoalOwner(owner)
+      return achieveGoal(input, owner)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] })
+      queryClient.invalidateQueries({ queryKey: ['coaching-analysis', owner] })
       toast({ description: t('toastAchieved') })
       setAchievingId(null)
     },
   })
 
   const deleteMutation = useMutation({
-    mutationFn: deleteGoal,
+    onError: handleDenied,
+    networkMode: 'always',
+    mutationFn: (input: Parameters<typeof deleteGoal>[0]) => {
+      requireGoalOwner(owner)
+      return deleteGoal(input, owner)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] })
+      queryClient.invalidateQueries({ queryKey: ['coaching-analysis', owner] })
       toast({ description: t('toastDeleted') })
     },
   })
@@ -87,6 +159,8 @@ export default function GoalsPage() {
   const goals = data ?? []
   const activeGoals = useMemo(() => goals.filter((g) => g.status === 'active'), [goals])
   const achievedGoals = useMemo(() => goals.filter((g) => g.status === 'achieved'), [goals])
+
+  if (denied) return null
 
   const handleSubmit = () => {
     if (!formTitle.trim() || !formTarget.trim()) return
@@ -111,6 +185,7 @@ export default function GoalsPage() {
           )}
         </div>
 
+        <PendingGoals {...drafts} onAccessDenied={onDenied} />
         {/* 新增目標表單 */}
         {showForm && (
           <div className="mb-6 rounded-lg border border-gray-200 bg-gray-50 p-4">
@@ -173,7 +248,14 @@ export default function GoalsPage() {
           </div>
         )}
 
-        {isLoading ? (
+        {isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 py-5 text-sm">
+            {t('loadError')}
+            <Button variant="secondary" disabled={isFetching} onClick={() => refetch()}>
+              {t('drafts.retry')}
+            </Button>
+          </div>
+        ) : isPending ? (
           <div className="flex justify-center py-12">
             <LoadingSpinner />
           </div>

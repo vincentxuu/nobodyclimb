@@ -85,6 +85,41 @@
     "meta": {
       "title": "台湾攀岩社区平台",
       "description": "台湾攀岩社区平台，探索龙洞、垦丁、关子岭、德芙兰等户外岩场与室内岩馆，提供攀岩路线、难度信息及攀岩视频。"
+    },
+    "assistant": {
+      "title": "攀岩助理",
+      "climbing": {
+        "label": "我的攀岩",
+        "description": "查看与添加攀登纪录"
+      },
+      "crags": {
+        "label": "岩场与路线",
+        "description": "找岩场、查路线"
+      },
+      "trips": {
+        "label": "出攀规划",
+        "description": "阅读攀岩旅游经验"
+      },
+      "training": {
+        "label": "训练与恢复",
+        "description": "浏览训练计划文章"
+      },
+      "gear": {
+        "label": "装备",
+        "description": "看岩友的装备分享"
+      },
+      "learning": {
+        "label": "学习",
+        "description": "从新手入门文章开始"
+      },
+      "community": {
+        "label": "社区与活动",
+        "description": "浏览攀岩活动介绍"
+      },
+      "injury": {
+        "label": "受伤了",
+        "description": "阅读伤害防护文章"
+      }
     }
   }
 }

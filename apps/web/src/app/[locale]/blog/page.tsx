@@ -2,15 +2,15 @@
 
 import { FileText, Loader2 } from 'lucide-react'
 import Image from 'next/image'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { usePostCategoryLabel } from '@/components/blog/use-post-category-label'
 import { ArticleCoverGenerator } from '@/components/shared/ArticleCoverGenerator'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/search-input'
-import { Link } from '@/i18n/navigation'
+import { Link, useRouter } from '@/i18n/navigation'
 import { postService } from '@/lib/api/services'
 import { toIntlLocale } from '@/lib/date-locale'
 import { POST_CATEGORIES, PostCategory } from '@/lib/types'
@@ -122,11 +122,12 @@ function BlogContent() {
   const getCategoryLabel = usePostCategoryLabel()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const categoryParam = searchParams.get('category') as PostCategory | null
+  const categoryParam = searchParams.get('category')
   const tagParam = searchParams.get('tag')
 
-  // 根據 URL 參數設置默認選中的類別（URL 參數或 null 表示「所有文章」）
-  const [selectedCategory, setSelectedCategory] = useState<PostCategory | null>(categoryParam)
+  const selectedCategory =
+    POST_CATEGORIES.find(({ value }) => value === categoryParam)?.value ?? null
+  const requestId = useRef(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [articles, setArticles] = useState<Article[]>([])
@@ -136,34 +137,31 @@ function BlogContent() {
 
   // 處理類別選擇變更
   const handleCategoryChange = (category: PostCategory | null) => {
-    setSelectedCategory(category)
-    setPage(1)
-    setHasMore(true)
-
-    // 更新 URL 路徑
-    if (category) {
-      router.push(`/blog?category=${category}`)
-    } else {
-      router.push('/blog')
-    }
+    router.push(category ? `/blog?category=${category}` : '/blog')
   }
-
-  // 同步 URL 參數和選定類別
-  useEffect(() => {
-    setSelectedCategory(categoryParam)
-  }, [categoryParam])
 
   // 獲取文章列表
   const fetchArticles = useCallback(
     async (pageNum: number, append: boolean = false) => {
+      // 分類或語系切換後，忽略上一輪載入與分頁的遲到回應。
+      const id = ++requestId.current
       if (pageNum === 1) {
+        setPage(1)
+        setIsLoadingMore(false)
         setIsLoading(true)
       } else {
         setIsLoadingMore(true)
       }
 
       try {
-        const response = await postService.getPosts(pageNum, 9, undefined, locale)
+        const response = await postService.getPosts(
+          pageNum,
+          9,
+          undefined,
+          locale,
+          selectedCategory ?? undefined
+        )
+        if (id !== requestId.current) return
         if (response.success && response.data) {
           // 後端返回 { success, data: [...], pagination }
           const { data: postsData, pagination: paginationData } = response
@@ -197,22 +195,28 @@ function BlogContent() {
           setHasMore(false)
         }
       } catch (err) {
+        if (id !== requestId.current) return
         console.error('Failed to fetch articles:', err)
         if (!append) {
           setArticles([])
         }
         setHasMore(false)
       } finally {
-        setIsLoading(false)
-        setIsLoadingMore(false)
+        if (id === requestId.current) {
+          setIsLoading(false)
+          setIsLoadingMore(false)
+        }
       }
     },
-    [locale]
+    [locale, selectedCategory, getCategoryLabel, t]
   )
 
   // 初始載入
   useEffect(() => {
     fetchArticles(1)
+    return () => {
+      requestId.current++
+    }
   }, [fetchArticles])
 
   // 載入更多
@@ -232,8 +236,7 @@ function BlogContent() {
 
   // 過濾文章
   const filteredArticles = articles.filter((article) => {
-    const selectedLabel = selectedCategory ? getCategoryLabel(selectedCategory) : null
-    const matchesCategory = !selectedCategory || article.category === selectedLabel
+    const matchesCategory = !selectedCategory || article.categoryValue === selectedCategory
     const matchesSearch =
       !searchQuery ||
       article.title.toLowerCase().includes(searchQuery.toLowerCase()) ||

@@ -6,19 +6,12 @@
 
 import { BRAND_YELLOW, SEMANTIC_COLORS, SPACING, WB_COLORS } from '@nobodyclimb/constants'
 import { Lock } from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { BiographyBucketList } from '@/components/bucket-list'
 import { Text } from '@/components/ui'
-import { apiClient } from '@/lib/api'
-
-// 類型定義
-interface BucketListItem {
-  id: string
-  title: string
-  is_completed: boolean
-}
+import { usePublicBucketList } from '@/lib/hooks/useBucketList'
 
 interface BiographyV2 {
   id: string
@@ -36,8 +29,7 @@ interface ChapterBucketListProps {
  * 永遠顯示，沒有資料時顯示預設內容
  */
 export function ChapterBucketList({ person, isOwner: _isOwner }: ChapterBucketListProps) {
-  const [items, setItems] = useState<BucketListItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const { data: items = [], isLoading } = usePublicBucketList(person?.id)
 
   // 從 stories 陣列中取得 bucket_list_story
   const bucketListStory = useMemo(() => {
@@ -45,28 +37,6 @@ export function ChapterBucketList({ person, isOwner: _isOwner }: ChapterBucketLi
     const story = person.stories.find((s) => s.question_id === 'bucket_list_story')
     return story?.content || null
   }, [person?.stories])
-
-  // 獲取人生清單項目
-  const loadItems = useCallback(async () => {
-    if (!person?.id) {
-      setIsLoading(false)
-      return
-    }
-    setIsLoading(true)
-    try {
-      const response = await apiClient.get(`/biographies/${person.id}/bucket-list`)
-      const data: BucketListItem[] = response.data?.data ?? response.data ?? []
-      setItems(data)
-    } catch (error) {
-      console.error('Failed to load bucket list:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [person?.id])
-
-  useEffect(() => {
-    loadItems()
-  }, [loadItems])
 
   if (isLoading) {
     return (

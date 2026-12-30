@@ -1,6 +1,7 @@
 import { D1Database } from '@cloudflare/workers-types'
 import { upsertMemory } from '../../repositories/memory'
-import { AI } from '../../types'
+import type { AI, Env } from '../../types'
+import { allowMemoryText, editableMemoryKey, memoryTypes } from '../../utils/ai-privacy'
 import { toTraditionalChinese } from '../../utils/opencc'
 import { normalizeAIResult, warnIfOutputStarved } from '../core/llm-response'
 import { buildThinkingParams } from '../core/model-params'
@@ -12,7 +13,7 @@ const LIGHTWEIGHT_MODEL = '@cf/meta/llama-3.1-8b-instruct'
 const MEMORY_EXTRACTION_PROMPT = `你是一個記憶提取助手。請從以下用戶的問題中，識別出關於這位用戶自身的資訊。
 
 重要規則：
-- 只提取用戶明確表達的自身資訊（例如「我是5.11a的程度」、「我住台中」）
+- 只提取用戶明確表達的自身資訊（例如「我是5.11a的程度」、「我偏好台中岩場」）
 - 不要推斷或猜測用戶的資訊
 - 不要從問題語氣或問法推斷（例如「初學者會問的問題」不算）
 - 只使用以下 memory_key（不能使用其他 key）：
@@ -20,7 +21,11 @@ const MEMORY_EXTRACTION_PROMPT = `你是一個記憶提取助手。請從以下�
   - preferred_region：偏好地區（如台北、台中等）
   - preferred_style：偏好攀登類型（如運攀、抱石、傳攀）
   - preferred_crag：偏好岩場（如龍洞、小烏來等）
-  - goals：攀岩目標（如「想挑戰 5.12a」等）
+  - preferred_transport：偏好的交通方式
+  - dietary_preference：飲食偏好，不含過敏、體重或熱量
+  - usual_session_type：平常最常練習的攀登類型
+- content 必須逐字摘自使用者本次明確自述，不改寫。
+- 不抽取攀岩目標、傷病、心理狀態、個人位置、轉貼內容或他人的陳述
 - memory_type 只能是：preference、behavior、fact
 - 最多輸出 3 條記憶
 - 若沒有符合的資訊，輸出空陣列 []
@@ -38,14 +43,36 @@ interface MemoryItem {
   content: string
 }
 
-const VALID_MEMORY_KEYS = new Set([
-  'climbing_level',
-  'preferred_region',
-  'preferred_style',
-  'preferred_crag',
-  'goals',
-])
-const VALID_MEMORY_TYPES = new Set(['preference', 'behavior', 'fact'])
+// 引擎與存檔可能以任意順序完成，同一回合至多啟動一次，失敗或取消不保留待解決的 Promise。
+export function memoryTurn(
+  env: Env,
+  userId: string,
+  query: string,
+  observedAt: string,
+  waitUntil: (task: Promise<void>) => void
+) {
+  let requested = false
+  let messageId: string | null = null
+  let started = false
+  function start() {
+    if (!requested || !messageId || started) return
+    started = true
+    const options = env.AI_GATEWAY_SLUG ? { gateway: { id: env.AI_GATEWAY_SLUG } } : undefined
+    waitUntil(
+      extractMemoriesFromQuery(query, userId, env.DB, env.AI, { messageId, observedAt }, options)
+    )
+  }
+  return {
+    requestMemoryExtraction() {
+      requested = true
+      start()
+    },
+    saved(id: string | null) {
+      messageId = id
+      start()
+    },
+  }
+}
 
 // Task 4.1: 從用戶問題提取記憶並寫入 DB
 export async function extractMemoriesFromQuery(
@@ -53,8 +80,17 @@ export async function extractMemoriesFromQuery(
   userId: string,
   db: D1Database,
   ai: AI,
+  origin: { messageId: string; observedAt: string },
   gatewayOptions?: { gateway?: { id: string } }
 ): Promise<void> {
+  if (
+    !allowMemoryText(query) ||
+    !/(?:我(?!們|们)|\b(?:I|my)\b|私|僕)/i.test(query) ||
+    /朋友|同伴|隊友|队友|他|她|轉貼|轉述|說[：:]|「|“|友達|\b(?:friend|they|he|she|said)\b/i.test(
+      query
+    )
+  )
+    return
   try {
     // Task 4.1: 只傳入用戶問題，呼叫 llama-3.1-8b 提取結構化記憶
     const prompt = MEMORY_EXTRACTION_PROMPT.replace('{query}', query)
@@ -86,19 +122,22 @@ export async function extractMemoriesFromQuery(
 
     if (!Array.isArray(items)) return
 
+    const statement = toTraditionalChinese(query)
     for (const item of items.slice(0, 3)) {
-      if (!item.memory_key || !item.memory_type || !item.content) continue
-      if (!VALID_MEMORY_KEYS.has(item.memory_key)) continue
-      if (!VALID_MEMORY_TYPES.has(item.memory_type)) continue
-      if (item.content.trim() === '') continue
-
-      await upsertMemory(
-        userId,
-        item.memory_key,
-        item.memory_type as 'preference' | 'behavior' | 'fact',
-        toTraditionalChinese(item.content.trim()),
-        db
+      if (!item || !editableMemoryKey(item.memory_key) || typeof item.content !== 'string') continue
+      const content = toTraditionalChinese(item.content.trim())
+      if (
+        !content ||
+        content.length > 100 ||
+        /[\r\n]/.test(content) ||
+        !statement.includes(content) ||
+        !allowMemoryText(content)
       )
+        continue
+      await upsertMemory(userId, item.memory_key, memoryTypes[item.memory_key], content, db, {
+        ...origin,
+        query,
+      })
     }
   } catch {
     // Task 4.4: 提取失敗不影響主查詢（靜默忽略錯誤）

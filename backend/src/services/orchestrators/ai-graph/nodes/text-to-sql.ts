@@ -1,3 +1,4 @@
+import { canCacheAnswer, privateTurn } from '../../../../utils/ai-privacy'
 import { SQL_RESULT_ASSEMBLY_PROMPT } from '../../../../utils/ai-prompts'
 import { endSpan, startSpan } from '../../../../utils/langfuse'
 import {
@@ -242,6 +243,7 @@ async function handleSqlPath(
 
     const prepared = prepareSqlAnswer(answer, template, result.rows)
     const queryId = await queryService.logQuery({
+      privateContext: privateTurn(state.request.query, state.request.chat_history),
       userId: state.userId ?? null,
       query,
       response: prepared.answer,
@@ -263,7 +265,7 @@ async function handleSqlPath(
     }
 
     // 個人模板不快取
-    if (!TextToSqlService.isPersonalTemplate(template)) {
+    if (canCacheAnswer(state.request, response) && !TextToSqlService.isPersonalTemplate(template)) {
       await state.env.CACHE.put(state.cacheKey, JSON.stringify(response), {
         expirationTtl: state.cacheTtl,
       })
@@ -346,6 +348,7 @@ async function handleClarificationPath(
   }
 
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(state.request.query, state.request.chat_history),
     userId: state.userId ?? null,
     query,
     response: answer,
@@ -382,6 +385,7 @@ async function handleClarificationPath(
 async function handleLoginRequired(state: GraphState): Promise<Partial<GraphState>> {
   const { request, queryService } = state
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(state.request.query, state.request.chat_history),
     userId: null,
     query: request.query,
     response: '請先登入才能查詢個人完攀紀錄。',
@@ -427,6 +431,7 @@ async function handleEmptyPersonalResponse(
   }
 
   const queryId = await queryService.logQuery({
+    privateContext: privateTurn(state.request.query, state.request.chat_history),
     userId: state.userId ?? null,
     query: request.query,
     response: answer,

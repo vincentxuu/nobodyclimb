@@ -154,7 +154,7 @@ jobs:
           for _ in $(seq 1 50); do
             pending=0
             for wf in deploy-api.yml deploy.yml; do
-              state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --commit "$GITHUB_SHA" \
+              state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --event push --branch main --commit "$GITHUB_SHA" \
                 --limit 1 --json status,conclusion \
                 -q 'if length == 0 then "" else (.[0] | "\(.status)/\(.conclusion)") end')
               case "$state" in

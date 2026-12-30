@@ -11,6 +11,7 @@ import type { ChatMessageData } from '@/lib/chat/messages'
 import { formatChatError } from '@/lib/chat/messages'
 import { cn } from '@/lib/utils'
 import { dedupeRouteVideos } from './RouteVideo'
+import { SafetyCard } from './SafetyCard'
 import { SourceCard } from './SourceCard'
 
 // 浮動入口掛在全站，等有回答需要顯示時才載入 Markdown。
@@ -24,6 +25,7 @@ interface ChatMessageProps {
   message: ChatMessageData
   isLast?: boolean
   onRegenerate?: () => void
+  onDraftAccessDenied?: () => void
   isPending?: boolean
 }
 
@@ -32,6 +34,7 @@ export const ChatMessage = memo(function ChatMessage({
   message,
   isLast = false,
   onRegenerate,
+  onDraftAccessDenied,
   isPending = false,
 }: ChatMessageProps) {
   const t = useTranslations('Chat')
@@ -43,6 +46,7 @@ export const ChatMessage = memo(function ChatMessage({
     (s) => s?.title?.trim() && ['route', 'crag', 'video'].includes(s.type)
   )
   const isUser = message.role === 'user'
+  if (!isUser && message.safety !== undefined) return <SafetyCard notice={message.safety} />
   const hasToolProgress = !!message.toolProgress && message.toolProgress.length > 0
   const hasDrafts = !!message.drafts && message.drafts.length > 0
   // 工具執行中由 ToolActivity 的摺疊列負責 loading；其餘等待時間顯示狀態文字：
@@ -138,7 +142,9 @@ export const ChatMessage = memo(function ChatMessage({
         {isStopped && <p className="pl-1 text-xs text-muted-foreground">{t('stopped')}</p>}
 
         {/* 目標變更草稿卡（僅助理訊息；票證只在記憶體，不進聊天歷史） */}
-        {!isUser && hasDrafts && <GoalDraftCards drafts={message.drafts ?? []} />}
+        {!isUser && hasDrafts && (
+          <GoalDraftCards drafts={message.drafts ?? []} onAccessDenied={onDraftAccessDenied} />
+        )}
 
         {/* 來源卡片（僅助理訊息） */}
         {!isUser && sources && sources.length > 0 && (

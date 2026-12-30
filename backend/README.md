@@ -144,6 +144,51 @@ wrangler kv:namespace create CACHE
 wrangler r2 bucket create nobodyclimb-storage
 ```
 
+#### 攀登紀錄的部署與回滾
+
+同一次推送至 `develop` 或 `main` 同時觸發 Web 和 API 時，Web 會等待同分支、同一提交的 API 部署工作及 Worker 發布步驟成功。手動預檢不能放行，部署失敗或逾時會停止 Web 發布。僅變更 Web 時無需等待 API，Preview 後續的 Golden 評測獨立執行。
+
+API 只可切回保有隱私規則的版本。上線前請用未成年測試帳號驗證新舊新增路徑皆預設私密，匿名路線與排行榜均不包含該筆紀錄或統計。若無相容版本，應保留現有隱私處理並發布修復版。舊 Worker 會將舊客戶端的新增預設公開，公開排行榜也可能計入私密紀錄。若已發生混用，先限制相關寫入及公開查詢，核對受影響時段的紀錄與統計。切回新版不會自動收回已公開的紀錄。
+
+#### 攀登紀錄的私有照片
+
+在套用 `0096_ascent_photos.sql` 或部署 Worker 前，確認 `wrangler.toml` 的 `ASCENT_PHOTOS` 指向對應環境的獨立私有桶。API 部署工作流會在 D1 遷移前查核桶與公開網域，無法確認時停止。合併含前後端變更的 PR 前應先完成預檢。
+
+| 環境 | Bucket |
+|---|---|
+| 本機模擬 | `nobodyclimb-ascent-photos-local` |
+| 預覽 | `nobodyclimb-ascent-photos-preview` |
+| 正式 | `nobodyclimb-ascent-photos-production` |
+
+在 Actions 的 Deploy API to Cloudflare Workers 選擇含有預檢程式的受信任分支，指定環境並只勾選 `preflight_only`。此模式只跑 `Verify private ascent photo storage`，不會建立桶、套用 D1、部署或更新密鑰。**兩個選項都未勾選會走部署流程**。
+
+如果 Preview 尚未建立照片桶，可指定 `preview` 且只勾選 `prepare_preview_photos`。此模式不部署。只有照片桶回傳 404、同帳號的 `nobodyclimb-storage-preview` 可讀且依照片桶名篩選的結果為空，才會建立上表的預覽桶，並重新檢查公開網域。若已存在，只做檢查。無法確認時停止，請核對帳號和 R2 權限。兩個選項同時勾選，或在正式環境選擇建立，都會中止。準備完成後，請再獨立跑一次唯讀預檢。
+
+也可在 `backend/` 使用 Python 3.11 以上執行同一支程式。由本機安全環境提供 `CLOUDFLARE_API_TOKEN`，不要把密鑰寫在指令、檔案或日誌。每個環境都要確認設定中的帳號和桶名正確、沒有共用綁定、桶可讀取、r2.dev 關閉且沒有啟用中的自訂網域。
+
+```bash
+python3 -I ../scripts/release/verify_ascent_photos.py preview
+python3 -I ../scripts/release/verify_ascent_photos.py production
+```
+
+預檢只讀取 Cloudflare 的桶資訊。另需確認部署身分有權綁定，在預覽環境實測上傳、本人讀取、跨帳號拒絕與公開改私密後撤回存取。可用 Wrangler 額外比對名稱與帳號。
+
+```bash
+pnpm exec wrangler r2 bucket info nobodyclimb-ascent-photos-preview --env preview
+pnpm exec wrangler r2 bucket info nobodyclimb-ascent-photos-production --env production
+```
+
+新照片透過 `/ascents/photos/<id>` 驗證可見性。舊的 HTTP(S) 圖片連結仍指向原始主機，將紀錄改為私密無法撤回已發出的網址。搬遷前應盤點來源與共用引用，驗證私有副本與紀錄綁定後，再由有權限的維護者處理舊物件及 CDN 快取。外部主機的連結需由其擁有者處理。
+
+#### 外部 MCP 工具的唯讀核准
+
+升級 `0100_mcp_read_only_review.sql` 後，既有快照預設未授權。先在 `/admin/ai/mcp` 核對伺服器設定，再重新探索並逐個審核。核准本身不呼叫工具。後台測試則會對外送出參數，和助理一樣需要有效核准。
+
+1. 連線須用 HTTPS，網址不可包含帳密或片段，不接受重新導向。金鑰只放在 Worker 的專用 secret，後台填名稱，例如 `MCP_TOKEN_CATALOG`。名稱限 `MCP_TOKEN_` 後接大寫英數和底線。另支援無驗證連線，OAuth 目前未接通。
+2. 啟用伺服器後，核對來源、工具規格、參數、資料用途和上游帳號的實際唯讀權限。伺服器須明示 `readOnlyHint=true`，不可宣告破壞性操作。重複的有效版本、缺少憑證或無法驗證的輸入規格均不可執行。技能也必須明列該工具。
+3. 變更連線或工具規格會令舊核准失效。停用再開啟仍須重新審核。舊分頁收到 409 時先載入最新快照，核對後再決定。撤銷可以阻止後續呼叫，已送出的請求無法收回。
+4. API 更新、啟停或刪除伺服器都須帶清單中的設定版本 `expected_config_revision`。核准唯讀時須同時提供設定版本與快照版本 `expected_revision`。撤銷只需指定該快照的版本。缺少版本回應 400，版本已變更回應 409。
+
 ### 5. 設定環境變數
 
 ```bash
@@ -151,15 +196,21 @@ wrangler r2 bucket create nobodyclimb-storage
 wrangler secret put JWT_SECRET
 ```
 
-### 6. 執行資料庫 Migration
+### 6. 初始化本機 D1
+
+在 `backend/` 選一種方式執行。兩者都使用 Wrangler 本機的 `DB` 綁定。
+
+- 一般開發用 `pnpm db:migrate` 建立資料表，AI 維持預設模式。
+- 攀岩助理開發用 `pnpm db:init:agent` 一次建立資料表、內建工具、技能與安全 hooks，並啟用 Agent 模式。只接受空白資料庫，請勿先執行 `db:migrate`。不包含會員、模型憑證或岩場資料。
+
+已有本機資料時，請為助理指定新的資料夾，並讓開發伺服器使用同一路徑。
 
 ```bash
-# 本地開發
-pnpm db:migrate
-
-# 遠端資料庫
-pnpm db:migrate:remote
+pnpm db:init:agent --persist-to .wrangler/assistant
+pnpm dev --persist-to .wrangler/assistant
 ```
+
+可執行 `pnpm db:check:agent` 在暫存目錄驗證這兩條路徑。這兩種初始化方式都不登記歷史 migration。既有資料庫的升級仍依專案的 migration 流程進行。請勿對快照建出的資料庫從第一筆重新套用。
 
 ### 7. 啟動開發伺服器
 
@@ -282,12 +333,20 @@ API 文檔（開發伺服器啟動後可訪問）：
 
 ### 攀爬記錄 `/api/v1/ascents`
 
+Web 與手機新增時使用 `POST /with-privacy?expected_user_id=<使用者 ID>`。帳號設定未填或未成年時預設私密。逐筆公開需同時傳送 `is_public: true` 與 `visibility_confirmed: true`。API 回滾時若路徑不存在，保留表單並提示失敗，禁止改送舊路徑，避免舊版將紀錄預設公開。
+
+同一次新增的所有傳送都要沿用同一個 JSON `operation_id`，由 `@nobodyclimb/utils` 的 `generateOperationId()` 產生。Web 與手機只在使用者主動新增時產生新值。回應遺失時請先查個人紀錄，確認要再新增才重新送出。舊客戶端未提供識別碼時，API 無法區分重送與刻意再次新增。
+
+- 先套用 `0103_ascent_create_operations.sql`，再發布 API 及客戶端。新增和對照在同一個 D1 交易完成。重送回傳原紀錄，不重新套用帳號的可見範圍，也不重算統計或觸發推薦與目標進度。若內容已改變或紀錄已刪除，回傳 409。
+- 對照表只有帳號、操作與紀錄識別碼及到期時間。識別碼自產生起有效 24 小時，過期回傳 410，裝置時間超前 5 分鐘以上回傳 400。每日排程清除到期對照，刪帳時一併清除。
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/` | 取得當前使用者的攀爬記錄 |
 | GET | `/stats` | 取得攀爬統計 |
 | GET | `/:id` | 取得單筆攀爬記錄 |
-| POST | `/` | 新增攀爬記錄 |
+| POST | `/with-privacy` | 新增攀爬記錄，預設沿用帳號隱私設定 |
+| POST | `/` | 供舊客戶端使用，新版 API 套用相同隱私規則 |
 | PUT | `/:id` | 更新攀爬記錄 |
 | DELETE | `/:id` | 刪除攀爬記錄 |
 | GET | `/route/:routeId/public` | 取得路線的公開攀爬記錄 |
@@ -487,26 +546,19 @@ pnpm deploy:production
 
 專案使用 GitHub Actions 自動部署，配置檔案位於 `.github/workflows/deploy-api.yml`。
 
-**觸發條件：**
+符合工作流路徑條件的推送會部署到對應環境。`develop` 部署 Preview，`main` 部署 Production。送往 `main` 的 PR 只執行類型檢查。手動執行時，可選擇只做照片桶預檢。
 
-- 推送到 `main` 分支且 `backend/` 目錄有變更
-- Pull Request 到 `main` 分支（僅執行 type check）
-- 手動觸發 (workflow_dispatch)
+**部署順序**
 
-**部署流程：**
+1. 建置共用套件並檢查型別，同時唯讀檢查對應環境的 `ASCENT_PHOTOS`。
+2. 確認必要密鑰後，先套用 D1 遷移。升級 `0101` 會暫時改名、複製並重建安全事件表和索引。發版前核對歷史事件數及備份，升級後比對舊事件、時間及索引。
+3. 部署 API Worker，再更新設定和同步文章。若部署於遷移後失敗，資料庫仍為新結構。先確認原因與已套用清單，勿重複手動套用 SQL。
 
-1. 安裝依賴
-2. TypeScript 類型檢查
-3. 部署到 Cloudflare Workers
-4. 執行 D1 資料庫 migration
-
-**設定 GitHub Secrets：**
-
-在 GitHub Repository Settings > Secrets and variables > Actions 中設定：
+在 GitHub Repository Settings 的 Secrets and variables → Actions 設定部署用密鑰。
 
 | Secret | 說明 |
 |--------|------|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token（需要 Workers 和 D1 權限）|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token（需要 Workers 和 D1 權限，並能查詢 R2 桶及其網域）|
 
 **建立 Cloudflare API Token：**
 

@@ -40,6 +40,9 @@ function useToolActivityTitle(steps: AIStreamProgressEvent[], isStreaming: boole
       ? t('toolActivity.runningProgress', { label, done: doneCount, total: steps.length })
       : t('toolActivity.running', { label })
   }
+  const failed = steps.filter((step) => step.is_error)
+  if (failed.length === 1) return t('toolActivity.failedOne', { label: getLabel(failed[0].tool) })
+  if (failed.length > 1) return t('toolActivity.failedMany', { count: failed.length })
   if (steps.length === 1) return t('toolActivity.doneOne', { label: getLabel(steps[0].tool) })
   return t('toolActivity.doneMany', { count: steps.length })
 }

@@ -17,6 +17,7 @@ import { Plus, Trash2 } from 'lucide-react-native'
 import { useCallback, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import type { BucketSubmission } from '@/lib/hooks/useBucketList'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Label } from '../ui/Label'
@@ -41,7 +42,7 @@ export interface BucketListFormProps {
   /** 編輯的項目（若為 null 則為新增模式） */
   item?: BucketListItem | null
   /** 提交回調 */
-  onSubmit: (data: CreateBucketListInput) => void
+  onSubmit: (data: BucketSubmission) => void
   /** 取消回調 */
   onCancel: () => void
   /** 載入中狀態 */
@@ -69,16 +70,17 @@ export function BucketListForm({
     resolver: zodResolver(createBucketListSchema),
     defaultValues: {
       title: item?.title || '',
+      status: item?.status ?? 'active',
       category: item?.category || 'other',
       description: item?.description || '',
       target_grade: item?.target_grade || '',
       target_location: item?.target_location || '',
       target_date: item?.target_date || '',
-      enable_progress: item?.enable_progress || false,
+      enable_progress: Boolean(item?.enable_progress),
       progress_mode: item?.progress_mode || null,
       progress: item?.progress || 0,
       milestones: (item?.milestones as MilestoneInput[]) || [],
-      is_public: item?.is_public ?? true,
+      is_public: Boolean(item?.is_public),
     },
   })
 
@@ -456,7 +458,7 @@ export function BucketListForm({
             control={control}
             name="is_public"
             render={({ field: { onChange, value } }) => (
-              <Switch checked={value ?? true} onCheckedChange={onChange} />
+              <Switch checked={value ?? false} onCheckedChange={onChange} />
             )}
           />
         </View>
@@ -469,7 +471,13 @@ export function BucketListForm({
         </Button>
         <Button
           variant="primary"
-          onPress={handleSubmit(onSubmit)}
+          onPress={handleSubmit((data) =>
+            onSubmit(
+              data.is_public !== Boolean(item?.is_public)
+                ? { ...data, visibility_confirmed: true }
+                : data
+            )
+          )}
           loading={isLoading}
           style={styles.button}
         >

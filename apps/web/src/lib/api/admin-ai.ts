@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  onlineManager,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import apiClient from './client'
 
 // =============================================
@@ -455,6 +461,35 @@ export interface AILogDetail {
     }>
     // React Agent 策略
     strategy?: string
+    routing?: { skills?: string[]; tools?: string[] }
+    redacted?: boolean
+    guard?: { reason: string } | null
+    drafts?: Array<{ module: 'goals'; draft_id: string; delivery: 'queued' | 'failed' | 'blocked' }>
+    draft_history?: Array<{
+      draft_id: string
+      action?: 'create' | 'progress' | 'achieve'
+      created_at?: string
+      confirmed_at?: string | null
+      discarded_at?: string | null
+      undone_at?: string | null
+      edit_summary?: {
+        changed_fields: Array<
+          'goal_type' | 'title' | 'target' | 'notes' | 'target_date' | 'current_value'
+        >
+        editable_count: number
+      } | null
+      status: 'pending' | 'confirmed' | 'discarded' | 'undone'
+      expires_at: string
+    }> | null
+    skill_context?: {
+      estimated_tokens: number
+      entries: Array<{
+        index: number
+        mode: 'body' | 'summary' | 'omitted' | 'builtin'
+        reason?: 'missing' | 'unavailable' | 'body_limit' | 'section_limit'
+        omission?: 'summary_limit' | 'section_limit'
+      }>
+    }
     turn_count?: number
     tool_call_count?: number
     per_model_stats?: Array<{
@@ -475,6 +510,7 @@ export interface AILogDetail {
       tools: Array<{
         name: string
         durationMs: number
+        outcome?: 'success' | 'error' | 'rejected'
         resultCount?: number
         cacheHit?: boolean
         trace?: {
@@ -1372,12 +1408,16 @@ export async function exportSkill(id: string): Promise<string> {
   return res.data.data.content
 }
 
-export async function testSkillTrigger(
-  query: string
-): Promise<{ matched: Array<{ slug: string; description: string; scope: string }> }> {
+export async function testSkillTrigger(query: string): Promise<{
+  defaults?: string[]
+  matched: Array<{ slug: string; description: string; scope: string }>
+}> {
   const res = await apiClient.post<{
     success: boolean
-    data: { matched: Array<{ slug: string; description: string; scope: string }> }
+    data: {
+      defaults?: string[]
+      matched: Array<{ slug: string; description: string; scope: string }>
+    }
   }>('/admin/ai/skills/test-trigger', { query })
   return res.data.data
 }
@@ -1459,6 +1499,7 @@ export function useDeleteAdminSkill() {
 // =============================================
 
 export interface AdminMCPServer {
+  config_revision: number
   id: string
   tenant_id: string
   name: string
@@ -1487,10 +1528,16 @@ export interface ToolSnapshot {
   first_seen_at: string
   last_seen_at: string
   removed_at: string | null
+  read_only_hint?: 0 | 1
+  read_only_supported?: boolean
+  read_only_approved_at?: string | null
+  read_only_revision?: number
 }
 
 export async function getAdminMCPServers(): Promise<AdminMCPServer[]> {
   const res = await apiClient.get<{ success: boolean; data: AdminMCPServer[] }>('/admin/ai/mcp')
+  if (res.data.success !== true || !Array.isArray(res.data.data))
+    throw new Error('MCP servers unavailable')
   return res.data.data
 }
 
@@ -1499,32 +1546,42 @@ export async function createMCPServer(data: {
   url: string
   transport?: string
   auth_type?: string
-  secret_ref?: string
+  secret_ref?: string | null
   description?: string
 }): Promise<AdminMCPServer> {
   const res = await apiClient.post<{ success: boolean; data: AdminMCPServer }>(
     '/admin/ai/mcp',
     data
   )
+  if (res.data.success !== true) throw new Error('MCP create failed')
   return res.data.data
 }
 
 export async function updateMCPServer(
   id: string,
   data: {
+    expected_config_revision: number
     url?: string
     transport?: string
     auth_type?: string
-    secret_ref?: string
+    secret_ref?: string | null
     description?: string | null
     enabled?: number
   }
 ): Promise<void> {
-  await apiClient.put(`/admin/ai/mcp/${id}`, data)
+  const res = await apiClient.put<{ success: boolean }>(`/admin/ai/mcp/${id}`, data)
+  if (res.data.success !== true) throw new Error('MCP update failed')
 }
 
-export async function deleteMCPServer(id: string): Promise<void> {
-  await apiClient.delete(`/admin/ai/mcp/${id}`)
+export async function deleteMCPServer({
+  id,
+  config_revision,
+}: Pick<AdminMCPServer, 'id' | 'config_revision'>): Promise<void> {
+  const res = await apiClient.delete<{ success: boolean }>(
+    `/admin/ai/mcp/${encodeURIComponent(id)}`,
+    { params: { expected_config_revision: config_revision } }
+  )
+  if (res.data.success !== true) throw new Error('MCP delete failed')
 }
 
 export async function discoverMCPTools(
@@ -1534,6 +1591,7 @@ export async function discoverMCPTools(
     success: boolean
     data: { added: number; updated: number; removed: number }
   }>(`/admin/ai/mcp/${id}/discover`)
+  if (res.data.success !== true) throw new Error('MCP discovery failed')
   return res.data.data
 }
 
@@ -1548,7 +1606,47 @@ export async function getMCPTools(id: string): Promise<ToolSnapshot[]> {
   const res = await apiClient.get<{ success: boolean; data: ToolSnapshot[] }>(
     `/admin/ai/mcp/${id}/tools`
   )
+  if (res.data.success !== true || !Array.isArray(res.data.data))
+    throw new Error('MCP tools unavailable')
   return res.data.data
+}
+
+async function setMCPToolReadOnly({
+  serverId,
+  snapshotId,
+  approved,
+  expected_revision,
+  expected_config_revision,
+}: {
+  serverId: string
+  snapshotId: string
+  approved: boolean
+  expected_revision: number
+  expected_config_revision: number
+}) {
+  if (!onlineManager.isOnline()) throw new Error('MCP offline')
+  const res = await apiClient.put<{
+    success: boolean
+    data: { id: string; read_only_revision: number; read_only_approved_at: string | null }
+  }>(
+    `/admin/ai/mcp/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(snapshotId)}/read-only`,
+    approved
+      ? { approved, expected_revision, expected_config_revision }
+      : { approved, expected_revision }
+  )
+  const { success, data } = res.data
+  if (
+    success !== true ||
+    data?.id !== snapshotId ||
+    data.read_only_revision !== expected_revision + 1 ||
+    (approved
+      ? typeof data.read_only_approved_at !== 'string' ||
+        !Number.isFinite(Date.parse(data.read_only_approved_at))
+      : data.read_only_approved_at !== null)
+  ) {
+    throw new Error('MCP approval not confirmed')
+  }
+  return data
 }
 
 export async function testMCPTool(
@@ -1557,8 +1655,8 @@ export async function testMCPTool(
   input: Record<string, unknown>
 ): Promise<unknown> {
   const res = await apiClient.post<{ success: boolean; data: unknown }>(
-    `/admin/ai/mcp/${serverId}/test`,
-    { tool_name: toolName, input }
+    `/admin/ai/mcp/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolName)}/test`,
+    { arguments: input }
   )
   return res.data.data
 }
@@ -1567,6 +1665,9 @@ export function useAdminMCPServers() {
   return useQuery<AdminMCPServer[]>({
     queryKey: ['admin-ai-mcp'],
     queryFn: getAdminMCPServers,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
   })
 }
 
@@ -1580,14 +1681,30 @@ export function useCreateMCPServer() {
   })
 }
 
+// 連線、探索或核准狀態變更後，不得繼續沿用畫面上的審核版本。
+function refreshMCPServer(client: QueryClient, id: string) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ['admin-ai-mcp'] }),
+    client.invalidateQueries({ queryKey: ['admin-ai-mcp-tools', id] }),
+  ])
+}
+
+export function useSetMCPToolReadOnly() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: setMCPToolReadOnly,
+    retry: false,
+    networkMode: 'always',
+    onSettled: (_data, _error, { serverId }) => refreshMCPServer(queryClient, serverId),
+  })
+}
+
 export function useUpdateMCPServer() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof updateMCPServer>[1] }) =>
       updateMCPServer(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-ai-mcp'] })
-    },
+    onSettled: (_data, _error, { id }) => refreshMCPServer(queryClient, id),
   })
 }
 
@@ -1595,7 +1712,7 @@ export function useDeleteMCPServer() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deleteMCPServer,
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-ai-mcp'] })
     },
   })
@@ -1606,6 +1723,9 @@ export function useMCPTools(serverId: string) {
     queryKey: ['admin-ai-mcp-tools', serverId],
     queryFn: () => getMCPTools(serverId),
     enabled: !!serverId,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
   })
 }
 
@@ -1613,10 +1733,8 @@ export function useDiscoverMCPTools() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: discoverMCPTools,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-ai-mcp'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-ai-mcp-tools'] })
-    },
+    onMutate: (id) => queryClient.removeQueries({ queryKey: ['admin-ai-mcp-tools', id] }),
+    onSettled: (_data, _error, id) => refreshMCPServer(queryClient, id),
   })
 }
 

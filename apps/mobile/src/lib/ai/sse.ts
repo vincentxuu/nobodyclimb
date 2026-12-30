@@ -5,7 +5,24 @@
  * 以 `:` 開頭的行是 heartbeat comment，需忽略。
  * 對應 web：apps/web/src/lib/api/ai.ts 的 askAIStream
  */
-import { type GoalDraftCard, goalDraftCardSchema } from '@nobodyclimb/schemas'
+import {
+  type GoalDraftCard,
+  type GoalPreviewCard,
+  goalDraftCardSchema,
+  goalPreviewCardSchema,
+} from '@nobodyclimb/schemas'
+import { parseSafetyNotice, type SafetyNotice } from '@nobodyclimb/types'
+
+// 即使後端格式異常也不將這一輪降級為可重送的普通回答。
+export function readSafetyNotice(raw: unknown): SafetyNotice {
+  return (
+    parseSafetyNotice(raw) ?? {
+      level: 'info',
+      message: '安全提醒無法完整載入，請先暫停目前的操作。',
+      links: [],
+    }
+  )
+}
 
 export interface AIStreamSource {
   id: string
@@ -61,12 +78,14 @@ export interface AIStreamDraftEvent {
 }
 
 export type AIStreamEvent =
+  | { type: 'safety'; safety: SafetyNotice }
   | AIStreamTokenEvent
   | AIStreamTokenResetEvent
   | AIStreamProgressEvent
   | AIStreamDoneEvent
   | AIStreamErrorEvent
   | AIStreamDraftEvent
+  | { type: 'preview'; preview: GoalPreviewCard }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -113,7 +132,11 @@ export function parseSSELine(rawLine: string): AIStreamEvent | null {
         duration_ms: typeof payload.duration_ms === 'number' ? payload.duration_ms : undefined,
       }
     }
+    case 'safety':
+      return { type: 'safety', safety: readSafetyNotice(payload.safety) }
     case 'done':
+      if (payload.safety != null)
+        return { type: 'safety', safety: readSafetyNotice(payload.safety) }
       return {
         type: 'done',
         query_id: typeof payload.query_id === 'string' ? payload.query_id : undefined,
@@ -131,6 +154,10 @@ export function parseSSELine(rawLine: string): AIStreamEvent | null {
         code: typeof payload.code === 'string' && payload.code ? payload.code : 'internal',
         message: typeof payload.message === 'string' ? payload.message : undefined,
       }
+    case 'preview': {
+      const parsed = goalPreviewCardSchema.safeParse(payload.preview)
+      return parsed.success ? { type: 'preview', preview: parsed.data } : null
+    }
     case 'draft': {
       // 用共用契約驗證，不符契約的草稿直接忽略，不讓錯誤資料進到畫面
       const parsed = goalDraftCardSchema.safeParse(payload.draft)

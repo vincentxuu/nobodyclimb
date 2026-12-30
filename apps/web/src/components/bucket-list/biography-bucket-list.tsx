@@ -1,12 +1,11 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
 import { Check, CheckCircle2 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import * as React from 'react'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { MarkdownText } from '@/components/ui/markdown-text'
-import { bucketListService } from '@/lib/api/services'
+import { usePublicBucketList } from '@/hooks/api/useBucketList'
 import { toIntlLocale } from '@/lib/date-locale'
 import type { BucketListItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -23,17 +22,7 @@ interface BiographyBucketListProps {
  */
 export function BiographyBucketList({ biographyId, className }: BiographyBucketListProps) {
   const t = useTranslations('BucketListForm')
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['bucket-list', biographyId],
-    queryFn: () => bucketListService.getBucketList(biographyId),
-    enabled: !!biographyId,
-  })
-
-  const bucketList = data?.data || []
-
-  // 只顯示公開的項目
-  const publicItems = bucketList.filter((item) => item.is_public)
-
+  const { items: publicItems, isLoading, error } = usePublicBucketList(biographyId)
   // 分類：進行中和已完成
   const activeItems = publicItems.filter((item) => item.status === 'active')
   const completedItems = publicItems.filter((item) => item.status === 'completed')

@@ -1,11 +1,11 @@
 import { getMemoriesSummary } from '../../repositories/memory'
 import type { AiLocale, Env } from '../../types'
+import { privateTurn } from '../../utils/ai-privacy'
 import { buildAgentBasePrompt } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
 import { buildTodayDirective } from '../../utils/taipei-date'
 import { injectRouteLinks } from '../core/documents'
 import { limitRouteRecommendations } from '../core/recommendation-count'
-import { extractMemoriesFromQuery } from '../domain/memory'
 import {
   buildAscentContext,
   buildPersonalizedSystemPrompt,
@@ -18,6 +18,7 @@ import { isOtherUsersRecordQuery, OTHER_USERS_RECORD_MESSAGE } from '../tools/pa
 import { runAgentLoop } from './agent-loop'
 import { KVAgentCache } from './cache'
 import { classifyQuery, GREETING_RESPONSE, SYSTEM_RESPONSE } from './classifier'
+import { singleGradeTarget, trackGradeRequest } from './grade-request'
 import { createBuiltinHooks } from './hooks/builtins'
 import { HookBus } from './hooks/bus'
 import { isHookEnabled, loadHookRecords } from './hooks/loader'
@@ -26,7 +27,9 @@ import { buildProactivePromptSection, gatherProactiveContext } from './proactive
 import { recordSkillInvocation, SkillResolver } from './skills/resolver'
 import { normalizeGatheredContext } from './sub-agents/types'
 import { createDBToolRegistry, updateToolStats } from './tools/db-registry'
+import { hasYearOnlyGoal } from './tools/goals'
 import { toAISource } from './tools/route-sources'
+import { summarizeGuard } from './trace'
 import { DefaultTokenTracker } from './tracker'
 import type {
   AgentGuardTrace,
@@ -128,7 +131,7 @@ async function runPostLoopGuards(
   env: Env,
   models: ModelMap,
   hookRecords?: import('./hooks/types').HookRecord[]
-): Promise<string> {
+): Promise<{ answer: string; guard?: AgentGuardTrace }> {
   const records = hookRecords ?? (await loadHookRecords(env.DB))
   const hooks = createBuiltinHooks({ env, userId: null, models, hookRecords: records })
   const bus = new HookBus()
@@ -138,7 +141,7 @@ async function runPostLoopGuards(
     }
   }
   const result = await bus.runGates('post_loop', { answer, query, models, env })
-  return result.replacement ?? answer
+  return { answer: result.replacement ?? answer, guard: summarizeGuard(result, answer.length) }
 }
 
 // ---------------------------------------------------------------------------
@@ -188,8 +191,14 @@ function toContextLocale(locale: AiLocale): string {
   return locale === 'zh' ? 'zh-TW' : locale
 }
 
-/** 非中文介面時附加到 system prompt 的回答語言指令；中文沿用既有 prompt 規範 */
+/** 繁中沿用既有提示，其他介面指定回答語言並保留地名。 */
 function buildLanguageDirective(locale: AiLocale): string {
+  if (locale === 'zh-CN') {
+    return '【回答语言】请使用简体中文回答，即使工具结果或问题使用其他语言。路线、岩场和地名保留原文。'
+  }
+  if (locale === 'ko') {
+    return '【답변 언어】질문이나 도구 결과가 다른 언어로 되어 있어도 항상 한국어로 답변하세요. 루트, 암장, 지명은 원문 그대로 표기하세요.'
+  }
   if (locale === 'en') {
     return '【Response language】The user interface is in English. Always reply in English, even if tool results or the question are in Chinese. Keep route, crag and place names in their original form.'
   }
@@ -234,8 +243,10 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
 
   // 0. 查詢分類快速路徑（0 LLM call）
   const category = classifyQuery(query)
+  let fallback: 'direct' | 'general_knowledge' | undefined
   if (category === 'greeting') {
     return {
+      routing: { path: 'greeting', skills: [], tools: [] },
       answer: GREETING_RESPONSE,
       sources: [],
       totalTokens: 0,
@@ -246,6 +257,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   }
   if (category === 'system') {
     return {
+      routing: { path: 'system', skills: [], tools: [] },
       answer: SYSTEM_RESPONSE,
       sources: [],
       totalTokens: 0,
@@ -258,6 +270,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   // 0.2 問其他使用者的完攀紀錄：隱私資料，與 pipeline 回同一則固定訊息
   if (isOtherUsersRecordQuery(query)) {
     return {
+      routing: { path: 'privacy', skills: [], tools: [] },
       answer: OTHER_USERS_RECORD_MESSAGE,
       sources: [],
       totalTokens: 0,
@@ -285,7 +298,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
           thinking: models.hyde.thinking ?? false,
         }
       )
-      const answer = await runPostLoopGuards(response.content, query, env, models)
+      const { answer, guard } = await runPostLoopGuards(response.content, query, env, models)
       const tracker = new DefaultTokenTracker()
       tracker.record(
         models.hyde.provider,
@@ -294,6 +307,8 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         response.usage?.completion_tokens ?? 0
       )
       return {
+        guard,
+        routing: { path: 'general_knowledge', skills: [], tools: [] },
         answer,
         sources: [],
         totalTokens: tracker.getTotalTokens(),
@@ -302,6 +317,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         perModelStats: tracker.getPerModelStats(),
       }
     } catch (err) {
+      fallback = 'general_knowledge'
       console.warn('[agent] general_knowledge hyde failed, falling through to agent loop:', err)
     }
   }
@@ -309,16 +325,23 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   // 0.8 Skill-based routing — SkillResolver 取代 manifest + detectDirectRoute
   const skillResolver = new SkillResolver()
   await skillResolver.load(env.DB, userId)
+  const matchedSkills = skillResolver.resolve(query, !!userId)
+  const requiredToolNames = skillResolver.getRequiredTools(matchedSkills)
+  const { registry } = await createDBToolRegistry(env.DB, {
+    isAuthenticated: !!userId,
+    requiredTools: requiredToolNames,
+  })
+  if (!params.onDraft) registry.removeTool('draft_goal_change')
   // 追問帶著上一輪來源時不走 direct route：sub-agent 收不到 carry-over，指代會沒有對象
   const directSkill = params.carryOverContext
     ? null
-    : skillResolver.findDirectRoute(query, !!userId)
+    : skillResolver.findDirectRoute(query, !!userId, registry.getToolNames())
 
   if (directSkill && userId) {
     try {
       const models = await loadModelMap(env.DB)
       const tracker = new DefaultTokenTracker((await loadAgentConfig(env.DB)).usdToTwd)
-      const cache = new KVAgentCache(env.CACHE)
+      const cache = new KVAgentCache(env.CACHE, privateTurn(query, chatHistory))
       const toolCtx: ToolContext = {
         env,
         userId,
@@ -338,17 +361,13 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
       }
 
       if (subAgent) {
-        // Try loading system prompt from R2 SKILL.md (L2+L3), fallback to hardcoded
-        let skillSystemPrompt: string | null = null
-        try {
-          const { loadFullSkillContent } = await import('./skills/loader')
-          skillSystemPrompt = await loadFullSkillContent(env.AGENT_STORAGE, directSkill.slug)
-        } catch {
-          // R2 unavailable — use hardcoded prompt
-        }
-        if (skillSystemPrompt) {
-          subAgent = { ...subAgent, systemPrompt: skillSystemPrompt }
-        }
+        const { prepareDirectSkill } = await import('./skills/loader')
+        const directContext = await prepareDirectSkill(
+          env.AGENT_STORAGE,
+          directSkill.slug,
+          subAgent.systemPrompt
+        )
+        subAgent = { ...subAgent, systemPrompt: directContext.prompt }
         // 子 agent 也要知道今天日期（行程、潮汐、目標都會用到相對日期）
         subAgent = {
           ...subAgent,
@@ -382,9 +401,17 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
           })
         }
 
+        const gatherMs = Date.now() - subAgentStart
+        const generationStart = Date.now()
         const result = await subAgent.synthesize(query, gathered.context, toolCtx)
 
-        const guarded = await runPostLoopGuards(result.answer, query, env, models)
+        const llmDurationMs = Date.now() - generationStart
+        const { answer: guarded, guard } = await runPostLoopGuards(
+          result.answer,
+          query,
+          env,
+          models
+        )
         // 與 pipeline 一致：後處理注入站內路線連結與影片連結
         const aiSources = gathered.sources.map(toAISource)
         const finalAnswer = limitRouteRecommendations(
@@ -393,12 +420,32 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
           aiSources
         )
 
-        if (waitUntilCtx && userId) {
-          waitUntilCtx.waitUntil(extractMemoriesFromQuery(query, userId, env.DB, env.AI))
+        if (waitUntilCtx && userId && !privateTurn(query, chatHistory)) {
+          env.requestMemoryExtraction?.()
         }
 
         const costSummary = tracker.getCostSummary()
         return {
+          skillContext: directContext.trace,
+          guard,
+          turnTraces: [
+            {
+              turn: 1,
+              llmDurationMs,
+              provider: models.orchestrator.provider,
+              model: models.orchestrator.model,
+              usedFallback: false,
+              tools: [
+                {
+                  name: subAgent.name,
+                  durationMs: gatherMs,
+                  resultCount: gathered.sources.length,
+                  outcome: 'success',
+                },
+              ],
+            },
+          ],
+          routing: { path: 'direct', skills: [directSkill.slug], tools: [subAgent.name], fallback },
           answer: finalAnswer,
           sources: gathered.sources
             .filter((s) => s.url)
@@ -419,6 +466,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
         }
       }
     } catch (err) {
+      fallback = 'direct'
       console.warn(
         `[agent] direct route to skill ${directSkill.slug} failed, falling through to agent loop:`,
         err
@@ -453,15 +501,16 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   // 2. Create provider + tracker + registry + context
   const orchestratorProvider = createProviderForConfig(models.orchestrator.provider, env)
   const tracker = new DefaultTokenTracker(agentCfg.usdToTwd)
-  const matchedSkills = skillResolver.resolve(query, !!userId)
-  const requiredToolNames = skillResolver.getRequiredTools(matchedSkills)
-  const { registry } = await createDBToolRegistry(env.DB, {
-    isAuthenticated: !!userId,
-    requiredTools: requiredToolNames,
-  })
-  if (!params.onDraft) registry.removeTool('draft_goal_change')
-  await registerMCPTools(env.DB, registry, env as unknown as Record<string, unknown>)
-  const cache = new KVAgentCache(env.CACHE)
+  await registerMCPTools(
+    env.DB,
+    registry,
+    env as unknown as Record<string, unknown>,
+    requiredToolNames
+  )
+  const cache = new KVAgentCache(env.CACHE, privateTurn(query, chatHistory))
+  const goalGrade =
+    !params.carryOverContext && !chatHistory?.length ? singleGradeTarget(query) : undefined
+  const gradeRequest = trackGradeRequest(goalGrade, uiLocale, params.onDraft)
   const toolCtx: ToolContext = {
     env,
     userId,
@@ -471,27 +520,36 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     tracker,
     cache,
     availableTools: registry.getToolNames(),
-    onDraft: params.onDraft,
-    draftOperations: params.draftOperationPrefix
-      ? { prefix: params.draftOperationPrefix, seen: {} }
+    onDraft: gradeRequest.onDraft,
+    goalYearOnly: hasYearOnlyGoal(query),
+    goalGrade,
+    // 舊客戶端沒有請求識別時仍在同一輪去重，跨請求重送需由客戶端沿用原識別。
+    draftOperations: params.onDraft
+      ? { prefix: params.draftOperationPrefix ?? crypto.randomUUID(), seen: {} }
       : undefined,
   }
 
   // 3. Build personalized system prompt（工具說明動態生成，基於 skill bodies + ctx）
   const ascentContext = buildAscentContext(ascents)
   const abilityLevel = estimateAbilityLevel(ascents)
-  const toolsSection = registry.toSystemPromptSection(toolCtx)
+  const toolsSection = registry.toSystemPromptSection()
   // L2+L3: 載入 matched skills 的 SKILL.md body + resolve @reference()
-  const skillBodies = await skillResolver.loadSkillBodies(env.AGENT_STORAGE, matchedSkills)
-  const capabilitySection =
-    skillBodies.size > 0
-      ? skillResolver.buildPromptSectionsWithBodies(matchedSkills, skillBodies)
-      : skillResolver.buildPromptSections(matchedSkills)
+  const { prompt: capabilitySection, trace: skillContext } =
+    await skillResolver.prepareSkillContext(env.AGENT_STORAGE, matchedSkills)
   const baseSystemPrompt = buildPersonalizedSystemPrompt(
     memorySummary,
     ascentContext,
     abilityLevel,
-    buildAgentBasePrompt(toolsSection, capabilitySection, params.formatRules)
+    buildAgentBasePrompt(
+      toolsSection,
+      capabilitySection,
+      params.formatRules,
+      !params.carryOverContext &&
+        registry.getToolNames().includes('draft_goal_change') &&
+        !matchedSkills.some((skill) => skill.slug === 'recommend')
+        ? query
+        : undefined
+    )
   )
   const proactiveSection = buildProactivePromptSection(proactiveCtx)
   const systemPrompt = [
@@ -505,11 +563,16 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     .join('\n\n')
 
   // 5. Run agent loop
+  // 連續失敗會移除工具，在第一輪執行前保留實際可用名單。
+  const loadedTools = registry.getToolNames()
+  // 目標工具可能被模型寫成純文字。保留串流模型路徑，只在防護檢查後送出回答。
+  const deferGoalText = !!params.onToken && loadedTools.includes('draft_goal_change')
   const result = await runAgentLoop(
     {
       provider: orchestratorProvider,
       registry,
       ctx: toolCtx,
+      gradeNotice: gradeRequest.notice,
       langfuseParent: langfuseTrace,
       createProvider: (providerName: string) =>
         createProviderForConfig(providerName as ProviderName, env),
@@ -521,8 +584,8 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
       maxTurns: agentCfg.maxTurns,
       tokenBudget: agentCfg.tokenBudget,
       stream: params.stream,
-      onToken: params.onToken,
-      onTokenReset: params.onTokenReset,
+      onToken: deferGoalText ? async () => undefined : params.onToken,
+      onTokenReset: deferGoalText ? undefined : params.onTokenReset,
       onProgress: params.onProgress,
       signal: params.signal,
     }
@@ -531,21 +594,17 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
   // 6. Output guards via HookBus（偵測 + 重生成邏輯都在 builtin:output_guard hook 中）
   const postLoopResult = await hookBus.runGates('post_loop', {
     answer: result.answer,
+    fixedNotice: result.fixedNotice,
     query,
     models,
     env,
   })
   const guardedAnswer = postLoopResult.replacement ?? result.answer
-  // 攔下的原因只有 console.warn 會在 Workers 上消失，另外記進 result 讓 entry.ts 寫進 pipeline_trace
-  let guardTrace: AgentGuardTrace | undefined
-  if (!postLoopResult.allow) {
-    guardTrace = {
-      reason: postLoopResult.reason ?? 'denied',
-      original_answer_length: result.answer.length,
-      original_answer_preview: result.answer.slice(0, 300),
-    }
-    console.warn('[agent] post_loop hook denied', guardTrace)
-  }
+  const guardTrace =
+    summarizeGuard(postLoopResult, result.answer.length) ??
+    (result.fixedNotice === 'empty_routes'
+      ? { reason: 'empty_route_results', original_answer_length: result.replacedLength ?? 0 }
+      : undefined)
   // 與 pipeline 一致：後處理注入站內路線連結與影片連結
   const aiSources = result.sources.map(toAISource)
   const finalAnswer = limitRouteRecommendations(
@@ -560,6 +619,11 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
       hookBus.runObservers('post_response', {
         query,
         answer: finalAnswer,
+        skipMemory:
+          privateTurn(query, chatHistory) ||
+          result.turnTraces?.some((turn) =>
+            turn.tools.some((tool) => tool.name === 'draft_goal_change')
+          ),
         userId,
         totalTokens: tracker.getTotalTokens(),
         judgeContext: result.sources
@@ -580,6 +644,13 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
 
   const costSummary = tracker.getCostSummary()
   return {
+    skillContext,
+    routing: {
+      path: 'loop',
+      skills: matchedSkills.map((skill) => skill.slug),
+      tools: loadedTools,
+      fallback,
+    },
     answer: finalAnswer,
     sources: result.sources
       .filter((s) => s.url)

@@ -1,4 +1,6 @@
 export { ChatWidget } from './ChatWidget'
-export { GoalDraftCard } from './GoalDraftCard'
+export { GoalDraftCard, GoalDraftCard as DraftCard } from './GoalDraftCard'
+export { PreviewDiffCard } from './PreviewDiffCard'
 export { RecommendationCard } from './RecommendationCard'
+export { SafetyCard } from './SafetyCard'
 export { SourceCard } from './SourceCard'

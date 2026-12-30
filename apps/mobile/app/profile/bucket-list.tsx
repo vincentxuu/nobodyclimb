@@ -47,6 +47,8 @@ import {
   useUpdateBucketItem,
   useUpdateBucketMilestone,
 } from '@/lib/hooks'
+import { bucketViewer } from '@/lib/hooks/useBucketList'
+import { useAuthStore } from '@/store/authStore'
 
 type TabValue = 'all' | 'active' | 'completed' | 'archived'
 
@@ -216,6 +218,11 @@ function BucketCard({
 }
 
 export default function BucketListScreen() {
+  const viewer = useAuthStore(bucketViewer)
+  return <BucketManager key={viewer ?? 'signed-out'} />
+}
+
+function BucketManager() {
   const router = useRouter()
   const { data: bucketList = [], isLoading, isError, refetch } = useBucketList()
   const createMutation = useCreateBucketItem()
@@ -566,12 +573,22 @@ export default function BucketListScreen() {
 
         <Modal visible={isFormVisible} animationType="slide" onRequestClose={handleCloseForm}>
           <SafeAreaView style={styles.formContainer} edges={['top', 'bottom']}>
-            <BucketListForm
-              item={editingItem as SharedBucketListItem | null}
-              onSubmit={handleSubmitItem}
-              onCancel={handleCloseForm}
-              isLoading={createMutation.isPending || updateMutation.isPending}
-            />
+            {isFormVisible && (
+              <BucketListForm
+                key={editingItem?.id ?? 'new'}
+                item={
+                  editingItem
+                    ? ({
+                        ...editingItem,
+                        milestones: parseMilestones(editingItem),
+                      } as SharedBucketListItem)
+                    : null
+                }
+                onSubmit={handleSubmitItem}
+                onCancel={handleCloseForm}
+                isLoading={createMutation.isPending || updateMutation.isPending}
+              />
+            )}
           </SafeAreaView>
         </Modal>
 

@@ -25,6 +25,53 @@
     "navBookmarks": "ブックマーク",
     "navSettings": "設定",
     "navMyBiography": "マイプロフィール",
+    "consent": {
+      "title": "同意設定",
+      "settingsHint": "データの利用と共有リンクを管理",
+      "manageMemory": "AIメモリの確認・削除",
+      "deleteConversation": "AIメモリと会話は別々に削除します。AIアシスタントで履歴から会話を選び、ごみ箱アイコンを押して削除を確定してください。",
+      "intro": "項目ごとに同意を選べます。共有する相手と内容は別途指定してください。同意を取り消すと関連する共有は停止し、保存済みの記録は残ります。",
+      "grant": "同意する",
+      "withdraw": "同意を取り消す",
+      "on": "同意済み",
+      "off": "未同意",
+      "sharing": "共有中のデータ",
+      "empty": "有効な共有リンクはありません。",
+      "recipient": "共有先のアカウント {id}",
+      "expires": "有効期限 {date}",
+      "revoke": "共有を停止",
+      "revokeLabel": "{id} との{resource}の共有を停止",
+      "loadError": "設定を読み込めませんでした。もう一度お試しください。",
+      "saveError": "変更結果を確認できませんでした。現在の設定をご確認ください。",
+      "conflict": "別の画面で設定が変更されました。最新の状態をご確認ください。",
+      "saving": "保存中…",
+      "saved": "設定を更新しました。",
+      "health": {
+        "name": "健康データ",
+        "description": "けが、痛みの報告、リハビリの記録の保存を許可します。"
+      },
+      "pt": {
+        "name": "理学療法士との共有",
+        "description": "共有を許可する記録の種類を選びます。共有先と記録は別途指定してください。健康記録には健康データの利用への同意も必要です。チェックを外して保存すると、その種類の共有リンクはすぐに無効になります。",
+        "save": "共有範囲を保存"
+      },
+      "location": {
+        "name": "位置情報の報告",
+        "description": "指定した留守連絡先への行程中の位置情報の報告を許可します。"
+      },
+      "reflection": {
+        "name": "クライミングの振り返り",
+        "description": "登る前後の自己評価と振り返りの保存を許可します。"
+      },
+      "resource": {
+        "injury_summary": "受診用の要約",
+        "pain_log": "痛みの報告",
+        "rehab_log": "リハビリ記録",
+        "ascent": "登攀記録",
+        "trip": "行程",
+        "reflection": "振り返り"
+      }
+    },
     "settingsTitle": "アカウント設定",
     "tabProfile": "プロフィール",
     "tabSecurity": "セキュリティ",
@@ -64,6 +111,24 @@
     "crag": "岩場",
     "allCrags": "すべての岩場",
     "reset": "リセット",
+    "climberPrivacy": {
+      "title": "登攀記録の公開設定",
+      "description": "年齢層は任意で選択できます。18 歳未満の場合、新しい記録は初期設定で非公開です。既存の記録は変更されません。",
+      "age": "年齢層",
+      "unknown": "未設定",
+      "minor": "18 歳未満",
+      "adult": "18 歳以上",
+      "visibility": "新しい記録の公開範囲",
+      "default": "システムの初期設定 ({value})",
+      "private": "自分のみ",
+      "public": "公開",
+      "current": "現在の公開範囲は「{value}」です。",
+      "save": "公開設定を保存",
+      "loadError": "公開設定を読み込めませんでした。",
+      "saveError": "保存できませんでした。現在の設定を確認してください。",
+      "conflict": "別の端末で変更されました。最新の設定を確認してください。",
+      "saved": "公開設定を保存しました。"
+    },
     "ascentsEmpty": "登攀記録がありません",
     "ascentsEmptyDesc": "ルートページに行って最初の登攀を記録しましょう！",
     "pagination": "{page} / {totalPages} ページ",
@@ -263,13 +328,26 @@
     "toastMemoryDeleted": "メモリが削除されました",
     "toastQuotaExceeded": "本日のAIクォータを使い果たしました。明日リセットされます",
     "toastRecommendationFailed": "おすすめの生成に失敗しました。しばらくしてから再試行してください",
-    "aiMemoryEmptyHint": "AI アシスタントと会話すると、あなたのクライミングの好みや習慣を自動で覚えます。お気に入りの岩場や目標グレードを伝えてみましょう！",
+    "aiMemoryEmptyHint": "好きな岩場やクライミングスタイルを AI アシスタントに伝えてみましょう。",
     "aiMemoryFilterAll": "すべて {count}",
     "aiMemoryFilterPreference": "好み {count}",
     "aiMemoryFilterBehavior": "行動 {count}",
     "aiMemoryFilterFact": "事実 {count}",
     "aiMemoryFilterEmpty": "このカテゴリーにはメモリがありません",
-    "photoAlt": "写真"
+    "photoAlt": "写真",
+    "memoryKeyBodyDimensions": "身長とリーチ",
+    "memoryKeyTransport": "希望の移動手段",
+    "memoryKeyDiet": "食事の好み",
+    "memoryKeySession": "普段の登り方",
+    "correctMemory": "修正",
+    "manualMemory": "手動で修正済み",
+    "manualMemoryHint": "保存後、AI はこの記憶を自動で上書きしません。",
+    "toastMemoryCorrected": "記憶を修正しました",
+    "memoryConflict": "記憶が変更または削除されました。最新の情報を確認してください。",
+    "memoryInvalid": "項目に合う内容を入力し、機密情報は含めないでください。",
+    "showMemorySource": "元のメッセージを表示",
+    "hideMemorySource": "元のメッセージを隠す",
+    "memorySourceMissing": "元のメッセージが見つかりません。削除された可能性があります。"
   },
   "ProfileDashboard": {
     "title": "マイプロフィール",
@@ -617,6 +695,16 @@
     }
   },
   "ProfileGoals": {
+    "drafts": {
+      "title": "目標の下書き",
+      "hint": "編集を再開すると以前のカードは無効になり、そのカードで確定していない編集内容は引き継がれません。確定するまで目標は変更されません。",
+      "resume": "編集を再開",
+      "expires": "有効期限 {date}",
+      "loadError": "下書きを読み込めませんでした。",
+      "retry": "再読み込み",
+      "stale": "下書きが変更されたか期限切れです。最新の一覧をご確認ください。",
+      "failed": "下書きを開けませんでした。後でもう一度お試しください。"
+    },
     "navLabel": "クライミング目標",
     "pageTitle": "クライミング目標",
     "pageSubtitle": "目標を設定して、クライミングの進捗を記録しましょう",
@@ -627,6 +715,7 @@
     "dateLabel": "目標日（任意）",
     "creating": "作成中...",
     "createGoal": "目標を作成",
+    "loadError": "クライミングの目標を読み込めませんでした。",
     "emptyTitle": "まだ目標がありません",
     "emptyHint": "AI アシスタントにクライミングの目標を伝えるか、上の「目標を追加」ボタンから設定してみましょう！",
     "achievedWithCount": "達成済み（{count}）",

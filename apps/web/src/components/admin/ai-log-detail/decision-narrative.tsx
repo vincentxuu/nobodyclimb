@@ -20,10 +20,11 @@ export function DecisionNarrative({
     const toolNames = turns.flatMap((t) => t.tools.map((tool) => tool.name))
     const uniqueTools = [...new Set(toolNames)]
     const agentParts: string[] = ['Agent']
-    if (turns[0]?.model) agentParts.push(turns[0].model.split('/').pop() ?? turns[0].model)
-    if (uniqueTools.length > 0) agentParts.push(uniqueTools.join('+'))
-    agentParts.push(`${pt.turn_count ?? turns.length} turns`)
-    if (pt.tool_call_count) agentParts.push(`${pt.tool_call_count} tool calls`)
+    if (pt.redacted) agentParts.push('已隱藏私密內容')
+    else if (turns[0]?.model) agentParts.push(turns[0].model.split('/').pop() ?? turns[0].model)
+    if (!pt.redacted && uniqueTools.length > 0) agentParts.push(uniqueTools.join('+'))
+    agentParts.push(`${pt.turn_count ?? turns.length} 輪`)
+    if (pt.tool_call_count) agentParts.push(`${pt.tool_call_count} 次工具呼叫`)
     if (latency.total_ms != null) agentParts.push(`${latency.total_ms} ms`)
     return (
       <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-3">

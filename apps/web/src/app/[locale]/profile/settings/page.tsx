@@ -1,8 +1,18 @@
 'use client'
 
-import { BarChart3, Bell, Key, Loader2, Upload, UserCircle } from 'lucide-react'
+import {
+  BarChart3,
+  Bell,
+  ChevronRight,
+  Key,
+  Loader2,
+  ShieldCheck,
+  Upload,
+  UserCircle,
+} from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import React, { useEffect, useState } from 'react'
+import { ClimberPrivacySettings } from '@/components/profile/ClimberPrivacySettings'
 import ProfilePageLayout from '@/components/profile/layout/ProfilePageLayout'
 import NotificationPreferences from '@/components/profile/NotificationPreferences'
 import NotificationStats from '@/components/profile/NotificationStats'
@@ -18,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/components/ui/use-toast'
+import { Link } from '@/i18n/navigation'
 import { authService, userService } from '@/lib/api/services'
 import { useIsMobile } from '@/lib/hooks/useIsMobile'
 import { cn } from '@/lib/utils'
@@ -600,6 +611,18 @@ export default function SettingsPage() {
       <div className={`bg-white ${isMobile ? 'p-4 md:p-6' : 'p-8 md:p-12'} rounded-sm`}>
         <ProfilePageTitle title={t('settingsTitle')} />
 
+        <Link
+          href="/profile/consents"
+          className="mb-6 flex items-center gap-3 rounded-lg border border-wb-20 p-4 hover:bg-wb-10"
+        >
+          <ShieldCheck aria-hidden="true" size={22} className="shrink-0" />
+          <span className="grow">
+            <span className="block font-medium">{t('consent.title')}</span>
+            <span className="block text-sm text-wb-80">{t('consent.settingsHint')}</span>
+          </span>
+          <ChevronRight aria-hidden="true" size={20} className="shrink-0" />
+        </Link>
+
         {/* 標籤切換區域 */}
         <div className="mb-6 border-b border-[#DBD8D8]">
           <div className={`flex ${isMobile ? 'w-full' : 'w-full md:w-[600px]'}`}>
@@ -666,6 +689,7 @@ export default function SettingsPage() {
                 onSave={handleSaveProfile}
               />
             </div>
+            <ClimberPrivacySettings />
           </div>
         )}
 

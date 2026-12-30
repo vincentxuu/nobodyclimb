@@ -2,12 +2,13 @@
 
 import { ArrowLeft, Clock, Loader2, ThumbsUp, User } from 'lucide-react'
 import { use } from 'react'
-import { AgentTimeline } from '@/components/admin/ai-log-detail/agent-timeline'
+import { AgentActions, AgentTimeline } from '@/components/admin/ai-log-detail/agent-timeline'
 import { CostAnalysisCard } from '@/components/admin/ai-log-detail/cost-analysis'
 import { DecisionNarrative } from '@/components/admin/ai-log-detail/decision-narrative'
 import { LatencyBreakdown } from '@/components/admin/ai-log-detail/latency-breakdown'
 import { PipelineTimeline } from '@/components/admin/ai-log-detail/pipeline-timeline'
 import { QualitySection } from '@/components/admin/ai-log-detail/quality-section'
+import { SkillContextCard } from '@/components/admin/ai-log-detail/skill-context'
 import { MarkdownContent } from '@/components/ai/ChatMessage'
 import { Link } from '@/i18n/navigation'
 import { useAILogDetail } from '@/lib/api/admin-ai'
@@ -34,7 +35,7 @@ export default function AdminAILogDetailPage({ params }: { params: Promise<{ log
   }
 
   const isCacheHit = log.pipeline?.cache?.hit
-  const isAgent = log.pipeline_trace?.strategy === 'agent' && !!log.pipeline_trace?.turn_traces
+  const isAgent = log.pipeline_trace?.strategy === 'agent'
   const sources = Array.isArray(log.sources) ? log.sources : []
 
   return (
@@ -117,6 +118,10 @@ export default function AdminAILogDetailPage({ params }: { params: Promise<{ log
         <h2 className="mb-2 text-sm font-semibold text-wb-100">使用者查詢</h2>
         <p className="text-sm text-wb-80 leading-relaxed">{log.query}</p>
       </div>
+
+      {isAgent && <SkillContextCard pipelineTrace={log.pipeline_trace} />}
+
+      {isAgent && <AgentActions pipelineTrace={log.pipeline_trace} />}
 
       {/* Agent 流程 */}
       {isAgent && log.pipeline_trace?.turn_traces && (

@@ -2,7 +2,6 @@ import { coachingAgentTool, recommendAgentTool } from '../sub-agents'
 import { suggestTrainingTool } from './coaching'
 import { cragInfoTool } from './crag-info'
 import { draftGoalChangeTool, listGoalsTool } from './goals'
-import { manageSkillTool } from './manage-skill'
 import { recallMemoryTool } from './memory'
 import { recommendTool } from './recommend'
 import { searchCragsTool } from './search-crags'
@@ -25,5 +24,4 @@ export const TOOL_MAP: Record<string, import('../types').Tool> = {
   coaching_agent: coachingAgentTool,
   list_goals: listGoalsTool,
   draft_goal_change: draftGoalChangeTool,
-  manage_skill: manageSkillTool,
 }

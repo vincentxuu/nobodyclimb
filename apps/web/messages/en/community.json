@@ -208,6 +208,7 @@
       "instagramPost": "Instagram post"
     },
     "form": {
+      "saveUncertain": "We couldn’t confirm the save. Check your ascent log before adding this ascent again.",
       "title": "Log an ascent",
       "type": "Ascent type",
       "date": "Date",
@@ -216,6 +217,10 @@
       "perceivedGrade": "Perceived grade (optional)",
       "perceivedGradePlaceholder": "e.g. a bit harder than the given grade",
       "notes": "Notes (optional)",
+      "visibility": "Who can see this ascent?",
+      "visibilityDefault": "Use account settings",
+      "visibilityPublic": "Public",
+      "visibilityPrivate": "Only me",
       "notesPlaceholder": "Jot down your thoughts on this climb...",
       "photos": "Photos (optional)",
       "mediaLinks": "Media links (optional)",

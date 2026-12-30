@@ -6,6 +6,7 @@
 
 // API 相關
 export * from './api'
+export * from './assistant-home'
 
 // 攀岩相關
 export * from './climbing'

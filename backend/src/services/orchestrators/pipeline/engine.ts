@@ -1,8 +1,8 @@
 import { AIAskResponse } from '../../../types'
+import { canCacheAnswer, privateTurn } from '../../../utils/ai-privacy'
 import { endSpan, startSpan } from '../../../utils/langfuse'
 import { TimeoutError, withTimeout } from '../../../utils/timeout'
 import { isTransientAIError } from '../../core/transient-retry'
-import { extractMemoriesFromQuery } from '../../domain/memory'
 import {
   applyGenerationTimeoutFallback,
   applyGenerationUnavailableFallback,
@@ -696,6 +696,7 @@ export class PipelineEngine {
 
     // 1. logQuery
     const queryId = await queryService.logQuery({
+      privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
       userId: ctx.userId ?? null,
       query: ctx.request.query,
       response: ctx.answer ?? '',
@@ -736,7 +737,11 @@ export class PipelineEngine {
         : {}),
     }
     // 生成逾時的降級回答（hybrid 候選清單）也不快取，下次再試 LLM
-    if (!isErrorAnswer && !ctx.degradedStages?.includes('llm-generation'))
+    const cacheable =
+      !isErrorAnswer &&
+      !ctx.degradedStages?.includes('llm-generation') &&
+      canCacheAnswer(ctx.request, response)
+    if (cacheable)
       await ctx.env.CACHE.put(ctx.cacheKey, JSON.stringify(response), {
         expirationTtl: ctx.cacheTtl,
       })
@@ -754,7 +759,7 @@ export class PipelineEngine {
     // waitUntil 後處理
     if (ctx.waitUntilCtx) {
       // 4. 語義快取寫入
-      if (pipelineConfig.semantic_cache_enabled && ctx.earlyQueryVector) {
+      if (cacheable && pipelineConfig.semantic_cache_enabled && ctx.earlyQueryVector) {
         ctx.waitUntilCtx.waitUntil(
           queryService.storeSemanticCache(
             `sc:${queryService.hashQuery(ctx.request.query)}`,
@@ -802,18 +807,7 @@ export class PipelineEngine {
 
       // 6. Memory extraction
       if (ctx.userId) {
-        const gatewayOpts = ctx.env.AI_GATEWAY_SLUG
-          ? { gateway: { id: ctx.env.AI_GATEWAY_SLUG } }
-          : undefined
-        ctx.waitUntilCtx.waitUntil(
-          extractMemoriesFromQuery(
-            ctx.request.query,
-            ctx.userId,
-            ctx.env.DB,
-            ctx.env.AI,
-            gatewayOpts
-          )
-        )
+        ctx.env.requestMemoryExtraction?.()
       }
     }
 

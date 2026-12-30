@@ -87,12 +87,12 @@ function invalidatePostQueries(queryClient: ReturnType<typeof useQueryClient>) {
 /**
  * 取得文章列表
  */
-export function usePosts(page = 1, limit = 20) {
+export function usePosts(page = 1, limit = 20, category?: PostCategory | null) {
   return useQuery<{ posts: Post[]; pagination: PaginationInfo }>({
-    queryKey: ['posts', page, limit],
+    queryKey: ['posts', page, limit, category ?? null],
     queryFn: async () => {
       const response = await apiClient.get('/posts', {
-        params: { page, limit },
+        params: { page, limit, category: category ?? undefined },
       })
       const data = response.data
       // 後端返回 { success, data: [...], pagination }

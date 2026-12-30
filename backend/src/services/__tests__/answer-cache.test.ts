@@ -35,10 +35,10 @@ describe('整份回答快取版本', () => {
     expect(get.mock.calls[0][0]).not.toMatch(/^ai:ask:v5:/)
   })
 
-  it('語意索引仍指向 v5 時不讀取舊回答', async () => {
+  it.each(['v5', 'v6'])('語意索引仍指向 %s 時不讀取舊回答', async (version) => {
     const get = vi.fn()
     const indexQuery = vi.fn(async () => ({
-      matches: [{ score: 1, metadata: { cache_key: `ai:ask:v5:${hashQuery(query)}` } }],
+      matches: [{ score: 1, metadata: { cache_key: `ai:ask:${version}:${hashQuery(query)}` } }],
     }))
     const env = { CACHE: { get }, VECTOR_INDEX: { query: indexQuery } } as unknown as Env
     expect(await checkSemanticCache(env, [1], 0.95)).toBeNull()
@@ -68,7 +68,9 @@ describe('整份回答快取版本', () => {
         bind: () => ({
           first: async () => null,
           all: async () => ({
-            results: sql.includes('user_ai_memory') ? [{ memory_key: '風格', content: style }] : [],
+            results: sql.includes('user_ai_memory')
+              ? [{ memory_key: 'preferred_style', content: style }]
+              : [],
           }),
         }),
       }),
@@ -128,7 +130,11 @@ describe('整份回答快取版本', () => {
     'alice:abc',
     'abc:hdef',
     'abc:p123',
-    'abc:lko',
+    'abc:lde',
+    'abc:lzh',
+    'abc:lzh-cn',
+    'alice:abc:lko',
+    'abc:h123:lzh-CN',
     'abc:len:extra',
   ])('匿名語意索引拒絕非公開單輪鍵 %s，讀寫都不碰私人資料', async (suffix) => {
     const key = ANSWER_CACHE_PREFIX + suffix
@@ -147,7 +153,7 @@ describe('整份回答快取版本', () => {
     expect(upsert).not.toHaveBeenCalled()
   })
 
-  it('同一句問題的中英日回答分別建索引，異語系指標不讀 KV', async () => {
+  it('同一句問題的五語系回答分別建索引，異語系指標不讀 KV', async () => {
     const get = vi.fn(async () => JSON.stringify(current))
     const upsert = vi.fn()
     const lookup = vi.fn()
@@ -155,7 +161,7 @@ describe('整份回答快取版本', () => {
     const service = new QueryService(env)
     const ids = new Set<string>()
     const types = new Set<string>()
-    for (const locale of ['zh', 'en', 'ja'] as const) {
+    for (const locale of ['zh', 'zh-CN', 'en', 'ja', 'ko'] as const) {
       const key = ANSWER_CACHE_PREFIX + 'abc' + (locale === 'zh' ? '' : ':l' + locale)
       await service.storeSemanticCache('sc:abc', [1], key)
       const { id, metadata } = upsert.mock.calls.at(-1)![0][0]
@@ -169,8 +175,8 @@ describe('整份回答快取版本', () => {
       expect(get).toHaveBeenCalledWith(key)
       expect(lookup.mock.calls.at(-1)![1].filter.type.$eq).toEqual(metadata.type)
     }
-    expect(ids.size).toBe(3)
-    expect(types.size).toBe(3)
+    expect(ids.size).toBe(5)
+    expect(types.size).toBe(5)
   })
 
   it.each([

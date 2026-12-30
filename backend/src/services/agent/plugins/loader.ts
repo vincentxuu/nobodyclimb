@@ -1,4 +1,4 @@
-import { computeContentHash } from '../skills/loader'
+import { computeContentHash, managedSkillKey } from '../skills/loader'
 import type { PluginManifest } from './types'
 
 export async function installPlugin(
@@ -23,7 +23,7 @@ export async function installPlugin(
         .replace(/-+/g, '-')
       const contentHash = computeContentHash(skillDef.content ?? skillDef.description)
 
-      await db
+      const inserted = await db
         .prepare(
           `INSERT OR IGNORE INTO skill (id, tenant_id, slug, display_name, scope, source, created_at)
          VALUES (?, ?, ?, ?, 'org', 'plugin', datetime('now'))`
@@ -31,11 +31,8 @@ export async function installPlugin(
         .bind(skillId, tenantId, slug, skillDef.name)
         .run()
 
-      const existingSkill = await db
-        .prepare('SELECT id FROM skill WHERE tenant_id = ? AND slug = ?')
-        .bind(tenantId, slug)
-        .first<{ id: string }>()
-      const actualSkillId = existingSkill?.id ?? skillId
+      // 同名技能可能屬於別的擁有者或來源。僅為本次實際新增的組織技能發布及綁定。
+      if (inserted.meta.changes !== 1) continue
 
       await db
         .prepare(
@@ -44,7 +41,7 @@ export async function installPlugin(
         )
         .bind(
           versionId,
-          actualSkillId,
+          skillId,
           skillDef.name,
           skillDef.description,
           skillDef.content ?? null,
@@ -54,7 +51,7 @@ export async function installPlugin(
 
       await db
         .prepare('UPDATE skill SET latest_version_id = ? WHERE id = ?')
-        .bind(versionId, actualSkillId)
+        .bind(versionId, skillId)
         .run()
 
       await db
@@ -62,11 +59,11 @@ export async function installPlugin(
           `INSERT OR IGNORE INTO enablement (subject_type, subject_id, component_type, component_id, source_plugin_id, enabled)
          VALUES (?, ?, 'skill', ?, ?, 1)`
         )
-        .bind(subjectType, subjectId, actualSkillId, pluginVersionId)
+        .bind(subjectType, subjectId, skillId, pluginVersionId)
         .run()
 
       if (skillDef.content) {
-        await storage.put(`skills/${slug}/SKILL.md`, skillDef.content, {
+        await storage.put(managedSkillKey(slug), skillDef.content, {
           httpMetadata: { contentType: 'text/markdown' },
         })
       }

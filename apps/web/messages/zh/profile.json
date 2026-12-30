@@ -25,6 +25,53 @@
     "navBookmarks": "收藏",
     "navSettings": "設定",
     "navMyBiography": "我的人物誌",
+    "consent": {
+      "title": "同意中心",
+      "settingsHint": "管理資料使用權限與分享連結",
+      "manageMemory": "查看或刪除 AI 記憶",
+      "deleteConversation": "AI 記憶和對話需分開刪除。開啟AI 助理，從聊天記錄選取一則，再點垃圾桶確認刪除。",
+      "intro": "每一項都由你決定。同意後仍需另選分享對象與內容。撤回會停止相關分享，已儲存的資料會保留。",
+      "grant": "同意",
+      "withdraw": "撤回同意",
+      "on": "已同意",
+      "off": "未同意",
+      "sharing": "正在分享",
+      "empty": "目前沒有有效的分享連結。",
+      "recipient": "接收帳號 {id}",
+      "expires": "到期時間 {date}",
+      "revoke": "停止分享",
+      "revokeLabel": "停止與 {id} 分享{resource}",
+      "loadError": "無法載入同意設定，請重試。",
+      "saveError": "無法確認變更結果，請先核對目前設定。",
+      "conflict": "其他裝置已更新這項設定，請核對最新狀態。",
+      "saving": "正在儲存…",
+      "saved": "已更新設定。",
+      "health": {
+        "name": "健康資料",
+        "description": "允許儲存傷況、疼痛回報與復健紀錄。"
+      },
+      "pt": {
+        "name": "物理治療師分享",
+        "description": "選擇可分享的紀錄類別。儲存後仍需指定對象和內容，健康紀錄另需同意使用健康資料。取消勾選並儲存後，該類別的分享連結會立即失效。",
+        "save": "儲存分享範圍"
+      },
+      "location": {
+        "name": "位置回報",
+        "description": "允許向你指定的留守人回報行程位置。"
+      },
+      "reflection": {
+        "name": "攀岩心理紀錄",
+        "description": "允許儲存攀岩前後的自評與反思。"
+      },
+      "resource": {
+        "injury_summary": "就醫摘要",
+        "pain_log": "疼痛回報",
+        "rehab_log": "復健紀錄",
+        "ascent": "攀登紀錄",
+        "trip": "行程",
+        "reflection": "反思"
+      }
+    },
     "settingsTitle": "帳號設定",
     "tabProfile": "個人資料",
     "tabSecurity": "安全設定",
@@ -64,6 +111,24 @@
     "crag": "岩場",
     "allCrags": "全部岩場",
     "reset": "重設",
+    "climberPrivacy": {
+      "title": "攀登紀錄隱私",
+      "description": "年齡段由你填寫。未滿 18 歲時，新增紀錄預設為私密。變更設定不影響既有紀錄。",
+      "age": "年齡段",
+      "unknown": "未填寫",
+      "minor": "未滿 18 歲",
+      "adult": "已滿 18 歲",
+      "visibility": "新增紀錄的可見範圍",
+      "default": "使用系統預設 ({value})",
+      "private": "只有我",
+      "public": "公開",
+      "current": "目前已儲存的可見範圍為「{value}」。",
+      "save": "儲存隱私設定",
+      "loadError": "無法載入隱私設定。",
+      "saveError": "儲存失敗，請確認目前設定。",
+      "conflict": "其他裝置已變更設定，請核對最新內容。",
+      "saved": "隱私設定已更新。"
+    },
     "ascentsEmpty": "尚無攀爬紀錄",
     "ascentsEmptyDesc": "前往路線頁面記錄你的攀爬吧！",
     "pagination": "第 {page} 頁，共 {totalPages} 頁",
@@ -263,13 +328,26 @@
     "toastMemoryDeleted": "記憶已刪除",
     "toastQuotaExceeded": "今日 AI 配額已用完，明日重置",
     "toastRecommendationFailed": "推薦生成失敗，請稍後再試",
-    "aiMemoryEmptyHint": "和 AI 助理聊天時，它會自動記住你的攀岩偏好和習慣。試試告訴它你喜歡的岩場或目標難度！",
+    "aiMemoryEmptyHint": "和 AI 助理聊天時，試試告訴它你喜歡的岩場或攀登類型。",
     "aiMemoryFilterAll": "全部 {count}",
     "aiMemoryFilterPreference": "偏好 {count}",
     "aiMemoryFilterBehavior": "行為 {count}",
     "aiMemoryFilterFact": "事實 {count}",
     "aiMemoryFilterEmpty": "此分類沒有記憶",
-    "photoAlt": "照片"
+    "photoAlt": "照片",
+    "memoryKeyBodyDimensions": "身高與臂展",
+    "memoryKeyTransport": "交通偏好",
+    "memoryKeyDiet": "飲食偏好",
+    "memoryKeySession": "常見攀登方式",
+    "correctMemory": "修正",
+    "manualMemory": "已手動修正",
+    "manualMemoryHint": "儲存後，AI 不會自動覆寫這筆記憶。",
+    "toastMemoryCorrected": "記憶已修正",
+    "memoryConflict": "記憶已變更或刪除，請核對最新資料。",
+    "memoryInvalid": "請確認內容符合這項偏好或事實，並避免提供敏感資訊。",
+    "showMemorySource": "查看原始訊息",
+    "hideMemorySource": "隱藏原始訊息",
+    "memorySourceMissing": "找不到原始訊息，可能已刪除。"
   },
   "ProfileDashboard": {
     "title": "我的人物誌",
@@ -617,6 +695,16 @@
     }
   },
   "ProfileGoals": {
+    "drafts": {
+      "title": "目標草稿",
+      "hint": "繼續編輯後，原本的卡片會失效，卡片上未確認的修改不會帶過來。只有按下確認才會更新目標。",
+      "resume": "繼續編輯",
+      "expires": "{date} 到期",
+      "loadError": "無法載入草稿。",
+      "retry": "重新載入",
+      "stale": "這份草稿已過期或有變更，請核對最新清單。",
+      "failed": "無法開啟草稿，請稍後再試。"
+    },
     "navLabel": "攀岩目標",
     "pageTitle": "攀岩目標",
     "pageSubtitle": "設定目標，追蹤你的攀岩進度",
@@ -627,6 +715,7 @@
     "dateLabel": "目標日期（可選）",
     "creating": "建立中...",
     "createGoal": "建立目標",
+    "loadError": "無法載入攀岩目標。",
     "emptyTitle": "還沒設定目標",
     "emptyHint": "試試告訴 AI 助理你的攀岩目標，或點擊上方「新增目標」按鈕設定！",
     "achievedWithCount": "已達成（{count}）",

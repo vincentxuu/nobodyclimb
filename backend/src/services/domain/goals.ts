@@ -1,4 +1,10 @@
 import { gradeToNumeric } from '../core/climbing-schema'
+import { adultTrainingGuard, restrictedTraining, visibleGoals } from './goal-training'
+
+export class RestrictedGoalError extends Error {}
+export class InactiveGoalOwnerError extends Error {}
+
+const activeOwner = 'EXISTS (SELECT 1 FROM users WHERE id=user_goals.user_id AND is_active=1)'
 
 export interface UserGoal {
   id: string
@@ -24,14 +30,19 @@ export interface GoalProgressSummary {
 export class GoalService {
   constructor(private db: D1Database) {}
 
-  async getActiveGoals(userId: string): Promise<UserGoal[]> {
+  async getActiveGoals(
+    userId: string,
+    includeAchieved = false,
+    limit?: 3 | 5
+  ): Promise<UserGoal[]> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM user_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC"
+        `SELECT * FROM user_goals WHERE user_id = ? AND ${activeOwner}
+         AND ${includeAchieved ? "status IN ('active','achieved')" : "status = 'active'"} ORDER BY created_at DESC, id DESC${limit === undefined ? '' : ' LIMIT ?'}`
       )
-      .bind(userId)
+      .bind(userId, ...(limit === undefined ? [] : [limit]))
       .all<UserGoal>()
-    return result.results ?? []
+    return visibleGoals(this.db, userId, result.results ?? [], (goal) => restrictedTraining(goal))
   }
 
   async createGoal(
@@ -46,22 +57,28 @@ export class GoalService {
   ): Promise<UserGoal> {
     const id = crypto.randomUUID()
     const now = new Date().toISOString()
-    await this.db
+    const restricted = restrictedTraining(goal)
+    const result = await this.db
       .prepare(
-        'INSERT INTO user_goals (id, user_id, goal_type, title, target, target_date, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        `INSERT INTO user_goals (id, user_id, goal_type, title, target, target_date, notes, created_at, updated_at)
+         SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id=? AND is_active=1 ${restricted ? adultTrainingGuard('users.id') : ''}`
       )
       .bind(
         id,
-        userId,
         goal.goal_type,
         goal.title,
         goal.target,
         goal.target_date ?? null,
         goal.notes ?? null,
         now,
-        now
+        now,
+        userId
       )
       .run()
+    if (!result.meta.changes) {
+      if (restricted) throw new RestrictedGoalError()
+      throw new InactiveGoalOwnerError()
+    }
 
     return {
       id,
@@ -79,53 +96,78 @@ export class GoalService {
     }
   }
 
-  // 寫入一律帶 user_id，只能改本人的目標
+  // 手動操作也必須核對本人與年齡。寫入時比對剛驗證過的內容，避免同時修改繞過限制。
+  private async updateActiveGoal(
+    userId: string,
+    goalId: string,
+    currentValue?: string
+  ): Promise<UserGoal | null> {
+    const goal = await this.db
+      .prepare(
+        `SELECT * FROM user_goals WHERE id = ? AND user_id = ? AND status='active' AND ${activeOwner}`
+      )
+      .bind(goalId, userId)
+      .first<UserGoal>()
+    if (!goal) return null
+    const restricted = restrictedTraining(goal, { current_value: currentValue })
+    const now = new Date().toISOString()
+    const action =
+      currentValue === undefined ? "status='achieved', achieved_at=?" : 'current_value=?'
+    return this.db
+      .prepare(
+        `UPDATE user_goals SET ${action},updated_at=? WHERE id = ? AND user_id = ? AND status='active'
+       AND title IS ? AND target IS ? AND notes IS ? AND current_value IS ? AND updated_at IS ?
+       AND ${activeOwner} ${restricted ? adultTrainingGuard('user_goals.user_id') : ''} RETURNING *`
+      )
+      .bind(
+        currentValue ?? now,
+        now,
+        goalId,
+        userId,
+        goal.title,
+        goal.target,
+        goal.notes,
+        goal.current_value,
+        goal.updated_at
+      )
+      .first<UserGoal>()
+  }
+
   async updateProgress(
     userId: string,
     goalId: string,
     currentValue: string
   ): Promise<UserGoal | null> {
-    const now = new Date().toISOString()
-    await this.db
-      .prepare(
-        'UPDATE user_goals SET current_value = ?, updated_at = ? WHERE id = ? AND user_id = ?'
-      )
-      .bind(currentValue, now, goalId, userId)
-      .run()
-    return this.db
-      .prepare('SELECT * FROM user_goals WHERE id = ? AND user_id = ?')
-      .bind(goalId, userId)
-      .first<UserGoal>()
+    return this.updateActiveGoal(userId, goalId, currentValue)
   }
 
-  /** 標記本人的目標為已達成；回傳是否有更新到資料（不是本人或不存在時為 false） */
   async achieveGoal(userId: string, goalId: string): Promise<boolean> {
-    const now = new Date().toISOString()
-    const result = await this.db
-      .prepare(
-        "UPDATE user_goals SET status = 'achieved', achieved_at = ?, updated_at = ? WHERE id = ? AND user_id = ?"
-      )
-      .bind(now, now, goalId, userId)
-      .run()
-    return (result.meta?.changes ?? 0) > 0
+    return !!(await this.updateActiveGoal(userId, goalId))
   }
 
-  async checkGoalProgress(userId: string): Promise<GoalProgressSummary> {
-    const [activeGoals, recentlyAchieved] = await Promise.all([
+  async checkGoalProgress(
+    userId: string,
+    includeGoal?: (goal: UserGoal) => boolean
+  ): Promise<GoalProgressSummary> {
+    const [activeGoals, recent] = await Promise.all([
       this.getActiveGoals(userId),
       this.db
         .prepare(
-          "SELECT * FROM user_goals WHERE user_id = ? AND status = 'achieved' ORDER BY achieved_at DESC LIMIT 3"
+          `SELECT * FROM user_goals WHERE user_id = ? AND ${activeOwner} AND status = 'achieved' ORDER BY achieved_at DESC LIMIT 3`
         )
         .bind(userId)
         .all<UserGoal>()
         .then((r) => r.results ?? []),
     ])
 
+    const recentlyAchieved = await visibleGoals(this.db, userId, recent, (goal) =>
+      restrictedTraining(goal)
+    )
     const enriched: Array<UserGoal & { progressNote?: string }> = []
     const suggestions: string[] = []
 
     for (const goal of activeGoals) {
+      if (includeGoal && !includeGoal(goal)) continue
       const entry: UserGoal & { progressNote?: string } = { ...goal }
 
       if (goal.goal_type === 'grade') {
@@ -145,7 +187,11 @@ export class GoalService {
       enriched.push(entry)
     }
 
-    return { activeGoals: enriched, recentlyAchieved, suggestions }
+    return {
+      activeGoals: enriched,
+      recentlyAchieved: includeGoal ? recentlyAchieved.filter(includeGoal) : recentlyAchieved,
+      suggestions,
+    }
   }
 
   private async checkGradeProgress(

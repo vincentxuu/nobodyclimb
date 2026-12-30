@@ -272,12 +272,34 @@ usersRoutes.put(
       )
     }
 
-    // 更新狀態
-    await c.env.DB.prepare(
-      "UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?"
-    )
-      .bind(is_active ? 1 : 0, targetUserId)
-      .run()
+    // JWT 可能早於管理員被停權或降權，兩個寫入都要核對資料庫中的現行權限。
+    const activeAdmin = "EXISTS (SELECT 1 FROM users WHERE id=? AND is_active=1 AND role='admin')"
+    const updateStatus = c.env.DB.prepare(
+      `UPDATE users SET is_active = ?, updated_at = datetime('now')
+       WHERE id = ? AND role <> 'admin' AND ${activeAdmin} RETURNING id, is_active`
+    ).bind(is_active ? 1 : 0, targetUserId, currentUserId)
+
+    // 與停用同一交易撤銷目標票證。保留操作識別碼，避免重啟帳號後重送舊操作。
+    const statements = [updateStatus]
+    if (!is_active) {
+      statements.push(
+        c.env.DB.prepare(
+          `UPDATE goal_drafts
+         SET status=CASE WHEN status='pending' THEN 'discarded' ELSE status END,
+             discarded_at=CASE WHEN status='pending' THEN ? ELSE discarded_at END,
+             undo_token_hash=NULL, snapshot=NULL
+         WHERE user_id=? AND (status='pending' OR (status IN ('confirmed','undone') AND (undo_token_hash IS NOT NULL OR snapshot IS NOT NULL)))
+           AND EXISTS (SELECT 1 FROM users WHERE id=goal_drafts.user_id AND is_active=0 AND role<>'admin')
+           AND ${activeAdmin}`
+        ).bind(new Date().toISOString(), targetUserId, currentUserId)
+      )
+    }
+    const [updated] = await c.env.DB.batch<{ id: string; is_active: number }>(statements)
+    // D1 的 changes 包含停用帳號後觸發的其他寫入，直接檢查本次更新的帳號。
+    const account = updated.results[0]
+    if (account?.id !== targetUserId || account.is_active !== Number(is_active)) {
+      return c.json({ success: false, error: 'Forbidden', message: '帳號狀態或權限已變更' }, 403)
+    }
 
     return c.json({
       success: true,

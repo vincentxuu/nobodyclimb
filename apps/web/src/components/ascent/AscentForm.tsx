@@ -1,10 +1,12 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
+import { changedAscentMedia } from '@nobodyclimb/utils'
 import { format } from 'date-fns'
 import { Calendar as CalendarIcon, Instagram, Star, Youtube } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -12,12 +14,12 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { PhotoUpload } from '@/components/ui/photo-upload'
 import { Textarea } from '@/components/ui/textarea'
-import { galleryService } from '@/lib/api/services'
 import { AscentFormData, AscentType } from '@/lib/types/ascent'
 import { cn } from '@/lib/utils'
+import { AscentPhotoUpload } from './AscentPhotoUpload'
 import { AscentTypeSelect } from './AscentTypeSelect'
+import { AscentVisibility, withVisibility } from './AscentVisibility'
 
 const ascentFormSchema = z.object({
   route_id: z.string().min(1, '請選擇路線'),
@@ -64,6 +66,8 @@ export function AscentForm({
   isLoading = false,
 }: AscentFormProps) {
   const t = useTranslations('Ascent.form')
+  const [uploading, setUploading] = useState(false)
+  const submitting = useRef(false)
   const [photos, setPhotos] = useState<string[]>(initialData?.photos ?? [])
 
   const form = useForm<AscentFormData>({
@@ -79,7 +83,7 @@ export function AscentForm({
       photos: initialData?.photos ?? [],
       youtube_url: initialData?.youtube_url ?? null,
       instagram_url: initialData?.instagram_url ?? null,
-      is_public: initialData?.is_public ?? true,
+      is_public: initialData?.is_public,
     },
   })
 
@@ -106,25 +110,39 @@ export function AscentForm({
         photos: initialData?.photos ?? [],
         youtube_url: initialData?.youtube_url ?? null,
         instagram_url: initialData?.instagram_url ?? null,
-        is_public: initialData?.is_public ?? true,
+        is_public: initialData?.is_public,
       })
       setPhotos(initialData?.photos ?? [])
     }
   }, [open, form, routeId, initialData])
 
   const handleFormSubmit = async (data: AscentFormData) => {
-    await onSubmit({
-      ...data,
-      photos: photos.length > 0 ? photos : undefined,
-      youtube_url: data.youtube_url || null,
-      instagram_url: data.instagram_url || null,
-    })
+    if (uploading || isLoading || submitting.current) return
+    const payload = changedAscentMedia(
+      withVisibility(data, initialData?.is_public),
+      photos,
+      initialData
+    )
+    // 父層更新儲存狀態前，連按或按 Enter 仍可能再次送出。
+    submitting.current = true
+    try {
+      await onSubmit(payload)
+    } catch (error) {
+      // 保留使用者輸入，結果未明時將提醒留在儲存按鈕旁。
+      form.setError('root.server', {
+        type: 'server',
+        message: !initialData && isAscentSaveUncertain(error) ? t('saveUncertain') : undefined,
+      })
+      return
+    } finally {
+      submitting.current = false
+    }
     setPhotos([])
     onOpenChange(false)
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('title')}</DialogTitle>
@@ -215,11 +233,11 @@ export function AscentForm({
           {/* 照片上傳 */}
           <div className="space-y-2">
             <Label>{t('photos')}</Label>
-            <PhotoUpload
+            <AscentPhotoUpload
               photos={photos}
               onChange={setPhotos}
+              onUploadingChange={setUploading}
               maxPhotos={5}
-              uploadFn={galleryService.uploadImage}
               disabled={isLoading}
             />
           </div>
@@ -242,17 +260,33 @@ export function AscentForm({
             </div>
           </div>
 
+          <AscentVisibility
+            value={form.watch('is_public')}
+            onChange={(value) => form.setValue('is_public', value)}
+            editing={initialData?.is_public !== undefined}
+          />
+
+          {form.formState.errors.root?.server?.message && (
+            <p
+              role="alert"
+              className="text-balance text-sm font-medium text-red-800 dark:text-red-200"
+            >
+              {form.formState.errors.root.server.message}
+            </p>
+          )}
+
           {/* 提交按鈕 */}
           <div className="flex gap-2">
             <Button
               type="button"
               variant="outline"
+              disabled={isLoading}
               onClick={() => onOpenChange(false)}
               className="flex-1"
             >
               {t('cancel')}
             </Button>
-            <Button type="submit" className="flex-1" disabled={isLoading}>
+            <Button type="submit" className="flex-1" disabled={isLoading || uploading}>
               {isLoading ? t('saving') : t('save')}
             </Button>
           </div>

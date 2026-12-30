@@ -89,14 +89,14 @@ vi.mock('../tools/coaching', () => ({
 function createRealisticDb(opts: {
   personalityType?: string | null
   trainingProgress?: Array<{ week: number; day: number; completed: number }>
-  goals?: Array<{ title: string; target: string; current_progress: string | null; status: string }>
+  goals?: Array<{ title: string; target: string; current_value: string | null; status: string }>
 }) {
   return {
     prepare: (sql: string) => ({
       bind: (..._args: unknown[]) => ({
         first: async () => {
           if (sql.includes('personality_type') && sql.includes('users')) {
-            return opts.personalityType ? { personality_type: opts.personalityType } : null
+            return { personality_type: opts.personalityType ?? null }
           }
           return null
         },
@@ -162,8 +162,8 @@ describe('coaching gatherContext integration: 完整用戶', () => {
       { week: 2, day: 3, completed: 0 },
     ],
     goals: [
-      { title: '挑戰 5.12', target: '5.12a', current_progress: '5.11c', status: 'active' },
-      { title: '龍洞全路線', target: '完攀 50 條', current_progress: '42 條', status: 'active' },
+      { title: '挑戰 5.12', target: '5.12a', current_value: '5.11c', status: 'active' },
+      { title: '龍洞全路線', target: '完攀 50 條', current_value: '42 條', status: 'active' },
     ],
   })
 
@@ -173,6 +173,7 @@ describe('coaching gatherContext integration: 完整用戶', () => {
     const ctx = makeCtx(db)
     context = await coachingSubAgent.gatherContext({}, ctx)
 
+    expect(context).not.toMatch(/campus|校[園园]板/i)
     expect(context).toContain('【使用者資料】')
     expect(context).toContain('【訓練分析】')
     expect(context).toContain('【弱點分析】')

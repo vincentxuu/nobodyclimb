@@ -18,7 +18,8 @@ export interface GoldenCaseLike {
   ci?: boolean
   /** 題目分組標籤，例如 router-holdout（路由過擬合檢查用，不參與 router 調整） */
   tags?: string[]
-  expected_tool?: string
+  expected_tool?: string | null
+  expected_safety?: 'rope_procedure_guard'
   expected_answer_keywords?: string[]
   keyword_aliases?: Record<string, string[]>
   forbidden_answer_keywords?: string[]
@@ -71,6 +72,7 @@ export function buildDatasetItemBody(datasetName: string, tc: GoldenCaseLike) {
   const expectedOutput: Record<string, unknown> = {}
   const expectedKeys = [
     'expected_tool',
+    'expected_safety',
     'expected_answer_keywords',
     'keyword_aliases',
     'forbidden_answer_keywords',

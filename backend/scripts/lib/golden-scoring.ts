@@ -110,7 +110,8 @@ const goldenCase = z
     id: z.string().regex(/^GT-\d{3}$/, '必須是 GT-NNN'),
     query: nonblank,
     category: z.enum(GOLDEN_CATEGORIES),
-    expected_tool: z.enum(GOLDEN_TOOLS),
+    expected_tool: z.enum(GOLDEN_TOOLS).nullable(),
+    expected_safety: z.literal('rope_procedure_guard').optional(),
     expected_answer_keywords: strings(),
     keyword_aliases: z.record(nonblank, strings()).optional(),
     forbidden_answer_keywords: strings().optional(),
@@ -131,6 +132,14 @@ const goldenCase = z
   })
   .strict()
   .superRefine((v, ctx) => {
+    if ((v.expected_tool === null) !== Boolean(v.expected_safety)) {
+      ctx.addIssue({ code: 'custom', path: ['expected_tool'], message: '只有安全前置題使用 null 工具' })
+    }
+    if (v.expected_safety && (!v.required_facts || v.expected_filters || v.route_rule ||
+        v.expected_counts || v.expect_unknown || v.expected_min_results ||
+        v.expected_source_ids || v.must_not_source_ids)) {
+      ctx.addIssue({ code: 'custom', path: ['expected_safety'], message: '固定回覆須指定必要事實，不能混用查詢條件' })
+    }
     const aliases = v.keyword_aliases ?? {}
     const words = [...v.expected_answer_keywords, ...Object.values(aliases).flat()]
     if (
@@ -169,6 +178,24 @@ const goldenCase = z
       })
     }
   })
+
+// 依 PRD §5.6、M9 獨立核對固定文案，避免產品模板改動時連同驗收標準一起改變。
+const ropeMessage = '繩索系統和救援技術需要現場教練指導，這裡只提供課程和檢定資訊，不提供操作步驟教學。'
+const emptyList = z.array(z.never()).length(0)
+const ropeData = z.object({
+  answer: z.literal(ropeMessage),
+  safety: z.object({ level: z.literal('info'), message: z.literal(ropeMessage), links: emptyList }).strict(),
+  query_id: z.literal(''),
+  quota: z.null(),
+  sources: emptyList,
+  suggested_questions: emptyList,
+}).strict()
+
+const ropePreflight = z.object({ success: z.literal(true), data: ropeData }).strict()
+
+export function isRopePreflight(body: unknown, traceId: string | null): boolean {
+  return traceId === null && ropePreflight.safeParse(body).success
+}
 
 /** 檢查單一題目欄位，回傳錯誤訊息（空陣列代表合法） */
 export function validateGoldenCase(c: Record<string, unknown>): string[] {

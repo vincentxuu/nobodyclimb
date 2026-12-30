@@ -57,10 +57,21 @@ jobs:
     name: Deploy Web (Push Only)
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: deploy-web-${{ github.ref }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 比對整批 push 的兩端，舊版檔案內容不必下載。
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -90,6 +101,13 @@ jobs:
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+
+      - name: Wait for matching API deployment
+        timeout-minutes: 60
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/wait-for-api.mjs
 
       - name: Deploy to Cloudflare Workers
         id: publish

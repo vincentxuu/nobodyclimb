@@ -3,6 +3,8 @@
  */
 
 export { useAboutStats } from './useAboutStats'
+export { useAiMemory, useAiMemorySource, useDeleteAiMemory, useUpdateAiMemory } from './useAiMemory'
+export { useAscentPhotoUpload } from './useAscentPhoto'
 export { useBiographyStats } from './useBiographyStats'
 export type { BookmarkedPost } from './useBookmarks'
 // 個人收藏相關 hooks
@@ -18,6 +20,8 @@ export {
   useUpdateBucketItem,
   useUpdateBucketMilestone,
 } from './useBucketList'
+export { useClimberPrivacy } from './useClimberPrivacy'
+export { useConsentCenter } from './useConsentCenter'
 export { type UnclaimedContent, useContentClaim } from './useContentClaim'
 export { useCoreStories } from './useCoreStories'
 // 岩場相關 hooks
@@ -53,6 +57,7 @@ export { useAdjacentGyms, useGymDetail, useGyms, useRelatedGyms, useSearchGyms }
 export { useInfiniteScroll } from './useInfiniteScroll'
 // 響應式設計 hooks
 export { BREAKPOINTS, useIsTablet, useMediaQuery, useScreenSize } from './useMediaQuery'
+export { usePendingGoalDrafts, useUserGoals } from './usePendingGoalDrafts'
 export type { GalleryPhoto } from './usePhotos'
 // 照片相關 hooks
 export {

@@ -115,7 +115,6 @@ export default function BasicInfoScreen() {
         climbing_start_year: normalizedStartYear || undefined,
         frequent_locations: frequentLocations,
         favorite_route_type: favoriteRouteTypes.join('、') || undefined,
-        visibility: 'public',
       })
       await hydrate()
       router.push('/auth/profile-setup/tags')

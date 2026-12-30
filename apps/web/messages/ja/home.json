@@ -85,6 +85,41 @@
     "meta": {
       "title": "台湾ロッククライミングコミュニティ",
       "description": "台湾のロッククライミングコミュニティプラットフォーム。龍洞、墾丁、関子嶺、デフランなどの屋外クラッグや室内クライミングジムを探索し、ルート情報やクライミング動画を提供。"
+    },
+    "assistant": {
+      "title": "クライミングアシスタント",
+      "climbing": {
+        "label": "自分の登り",
+        "description": "登った記録を見る・追加する"
+      },
+      "crags": {
+        "label": "岩場とルート",
+        "description": "岩場やルートを探す"
+      },
+      "trips": {
+        "label": "遠征計画",
+        "description": "遠征の体験記を読む"
+      },
+      "training": {
+        "label": "トレーニングと回復",
+        "description": "トレーニング計画の記事を読む"
+      },
+      "gear": {
+        "label": "ギア",
+        "description": "仲間のギアレビューを読む"
+      },
+      "learning": {
+        "label": "学ぶ",
+        "description": "初心者向けガイドから始める"
+      },
+      "community": {
+        "label": "コミュニティとイベント",
+        "description": "イベント情報を見る"
+      },
+      "injury": {
+        "label": "けがをしたら",
+        "description": "けがの予防に関する記事を読む"
+      }
     }
   }
 }

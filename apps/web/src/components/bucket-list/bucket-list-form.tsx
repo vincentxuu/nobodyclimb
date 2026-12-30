@@ -72,7 +72,8 @@ export function BucketListForm({
         completed: Boolean(m.completed),
         percentage: Number(m.percentage),
       })),
-      is_public: item?.is_public !== undefined ? Boolean(item.is_public) : true,
+      status: item?.status ?? 'active',
+      is_public: Boolean(item?.is_public),
     },
   })
 
@@ -144,7 +145,7 @@ export function BucketListForm({
             <SelectTrigger className="mt-1">
               <SelectValue placeholder={t('categoryPlaceholder')} />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="z-[20003]">
               {BUCKET_LIST_CATEGORIES.map((cat) => (
                 <SelectItem key={cat.value} value={cat.value}>
                   {tCategory(cat.value)}
@@ -398,6 +399,7 @@ export function BucketListForm({
           <p className="text-sm text-gray-500">{t('publicHint')}</p>
         </div>
         <Switch
+          aria-label={t('publicLabel')}
           checked={watch('is_public')}
           onCheckedChange={(checked) => setValue('is_public', checked)}
         />

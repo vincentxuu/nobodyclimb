@@ -1,3 +1,4 @@
+import { privateTurn } from '../../../../utils/ai-privacy'
 import { PipelineContext, PipelineStep } from '../types'
 
 export const semanticCacheStep: PipelineStep = {
@@ -27,6 +28,7 @@ export const semanticCacheStep: PipelineStep = {
       // 記錄快取命中日誌
       queryService
         .logQuery({
+          privateContext: privateTurn(ctx.request.query, ctx.request.chat_history),
           userId: null,
           query: ctx.request.query,
           response: '',

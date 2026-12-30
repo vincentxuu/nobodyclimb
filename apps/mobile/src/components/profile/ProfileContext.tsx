@@ -132,7 +132,7 @@ function mapBiographyToProfileData(biography: Biography | null): Partial<Profile
     adviceForBeginners: (bio.advice_to_self as string) || '',
     advancedStories,
     socialLinks,
-    isPublic: Number(bio.is_public ?? 1) === 1,
+    isPublic: bio.visibility != null ? bio.visibility === 'public' : Number(bio.is_public) === 1,
     avatarUrl: biography.avatar_url || null,
     coverImageUrl: biography.cover_image || null,
   }
@@ -152,7 +152,6 @@ function mapUserToProfileData(user: User | null): ProfileData {
     climbingMeaning?: string
     climbingBucketList?: string
     messageToBeginners?: string
-    isPublic?: boolean
   } = {}
 
   if (user.bio) {
@@ -177,7 +176,7 @@ function mapUserToProfileData(user: User | null): ProfileData {
     adviceForBeginners: bioData.messageToBeginners || '',
     advancedStories: initialAdvancedStories,
     socialLinks: initialSocialLinks,
-    isPublic: bioData.isPublic ?? true,
+    isPublic: false,
     avatarUrl: user.avatar || null,
     coverImageUrl: null,
   }

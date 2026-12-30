@@ -1,4 +1,5 @@
 import { getMemoriesSummary, getUserMemories } from '../../../repositories/memory'
+import { allowMemory } from '../../../utils/ai-privacy'
 import type { Tool, ToolContext, ToolResult } from '../types'
 
 export const recallMemoryTool: Tool = {
@@ -7,7 +8,7 @@ export const recallMemoryTool: Tool = {
   alwaysLoad: false,
   concurrencySafe: true,
   maxResultChars: 2000,
-  cacheTTL: 60,
+  cacheTTL: 0,
   parameters: {
     type: 'object',
     properties: {
@@ -35,7 +36,7 @@ export const recallMemoryTool: Tool = {
 
     // 如果有 query 關鍵字，取全部記憶再過濾；否則回傳摘要
     if (query) {
-      const memories = await getUserMemories(ctx.userId, ctx.env.DB)
+      const memories = (await getUserMemories(ctx.userId, ctx.env.DB)).filter(allowMemory)
       const filtered = memories.filter(
         (m) => m.content.includes(query) || m.memory_key.includes(query)
       )

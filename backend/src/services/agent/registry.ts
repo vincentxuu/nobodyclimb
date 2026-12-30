@@ -4,6 +4,10 @@ import type { Tool, ToolContext } from './types'
 export class ToolRegistry {
   private tools: Map<string, Tool> = new Map()
 
+  get size(): number {
+    return this.tools.size
+  }
+
   registerTool(tool: Tool): void {
     this.tools.set(tool.name, tool)
   }
@@ -37,14 +41,8 @@ export class ToolRegistry {
     }))
   }
 
-  /**
-   * 動態生成 system prompt 的工具說明區塊。
-   * 每個 tool 的描述來自 tool.prompt(ctx)，可根據 context（如是否登入）調整內容。
-   * 供 buildAgentBasePrompt() 使用。
-   */
-  toSystemPromptSection(ctx: ToolContext): string {
-    return this.getTools()
-      .map((tool) => `- **${tool.name}**：${tool.prompt(ctx)}`)
-      .join('\n')
+  /** 系統提示只列名稱，依帳號生成的完整說明由 toAPISchema 傳給模型。 */
+  toSystemPromptSection(): string {
+    return this.getToolNames().join('、')
   }
 }

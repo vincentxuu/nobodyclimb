@@ -43,6 +43,7 @@ vi.mock('../../repositories/chat', () => ({
 const state = vi.hoisted(() => ({
   extraTrace: null as Record<string, unknown> | null,
   askCalls: 0,
+  fail: false,
 }))
 vi.mock('../../services/entry', () => ({
   QueryService: class {
@@ -54,6 +55,10 @@ vi.mock('../../services/entry', () => ({
       extraTrace: Record<string, unknown>
     ) {
       state.askCalls++
+      if (state.fail)
+        throw Object.assign(new Error('PRIVATE-ERROR'), {
+          circuitBreaker: { input: 'PRIVATE-CIRCUIT' },
+        })
       state.extraTrace = extraTrace
       return { query_id: 'q1', answer: '龍洞有很多路線', sources: [], suggested_questions: [] }
     }
@@ -66,6 +71,7 @@ vi.mock('../../services/entry', () => ({
   },
 }))
 
+import { checkInput, GuardrailError } from '../../utils/guardrails'
 import { aiRoutes } from '../ai'
 
 let cfg: Record<string, string> = {}
@@ -82,7 +88,7 @@ const db = {
         if (sql.includes('INSERT INTO ai_query_logs')) inserts.push(args)
         return { meta: { changes: 1 } }
       },
-      first: async () => null,
+      first: async () => (sql.includes('FROM users') ? { 1: 1 } : null),
     }),
   }),
 }
@@ -113,6 +119,7 @@ beforeEach(() => {
   inserts.length = 0
   state.extraTrace = null
   state.askCalls = 0
+  state.fail = false
   aiRun.mockReset()
 })
 
@@ -164,5 +171,32 @@ describe('POST /ai/ask Clef 輸入防護', () => {
       blocked: false,
       fallback_reason: 'error',
     })
+  })
+})
+
+describe('異常路徑只保存分類，不收集輸入與錯誤內容', () => {
+  it.each(['keyword', 'clef', 'error'])('%s 路徑不在 D1 或 console 保存原文', async (kind) => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      if (kind === 'keyword')
+        vi.mocked(checkInput).mockRejectedValueOnce(
+          new GuardrailError('拒絕', 'blocklist', 'PRIVATE-PATTERN')
+        )
+      if (kind === 'clef') {
+        cfg = { guardrail_model: 'clef-flash', guardrail_mode: 'enforce' }
+        aiRun.mockResolvedValue(clefAnswer(0.98))
+      }
+      state.fail = kind === 'error'
+      const res = await ask('我的住址是 PRIVATE-ADDRESS')
+      expect(res.status).toBe(kind === 'error' ? 500 : 400)
+      expect(inserts).toHaveLength(1)
+      expect(JSON.stringify(inserts)).not.toContain('PRIVATE')
+      expect(String(inserts[0].at(-1))).toContain(
+        kind === 'error' ? 'internal_error' : kind === 'clef' ? 'clef_injection' : 'blocklist'
+      )
+      expect(spy.mock.calls.flat().map(String).join(' ')).not.toContain('PRIVATE')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

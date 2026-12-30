@@ -11,6 +11,7 @@ function wrapSubAgent(
 ): Tool {
   return {
     ...toolConfig,
+    innerTools: agent.innerTools,
     prompt(ctx: ToolContext): string {
       if (toolConfig.tags.includes('personal') && !ctx.userId) {
         return `${agent.description}。（目前用戶未登入，無法使用此工具）`
@@ -74,7 +75,7 @@ export const coachingAgentTool: Tool = wrapSubAgent(coachingSubAgent, {
   alwaysLoad: false,
   concurrencySafe: true,
   maxResultChars: 3000,
-  cacheTTL: 300,
+  cacheTTL: 0,
   parameters: {
     type: 'object',
     properties: {

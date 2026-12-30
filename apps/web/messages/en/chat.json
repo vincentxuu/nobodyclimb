@@ -1,5 +1,11 @@
 {
   "Chat": {
+    "safety": {
+      "emergency": "Emergency help",
+      "see_doctor": "Seek medical care",
+      "info": "Safety note",
+      "unavailable": "This safety notice could not be displayed. Please try again."
+    },
     "title": "NobodyClimb AI",
     "watchVideo": "Watch on YouTube",
     "watchRouteVideo": "Watch {route} on YouTube",
@@ -11,6 +17,8 @@
     "confirmClear": "Clear chat?",
     "confirm": "Confirm",
     "cancel": "Cancel",
+    "clearFailed": "Could not confirm deletion. Check your chat history or try again.",
+    "clearing": "Deleting chat…",
     "clearChat": "Clear chat",
     "newChat": "New chat",
     "history": "Chat history",
@@ -82,6 +90,8 @@
     "toolActivity": {
       "running": "{label}…",
       "runningProgress": "{label}… ({done}/{total})",
+      "failedOne": "{label} did not finish",
+      "failedMany": "{count} steps did not finish",
       "doneOne": "{label}",
       "doneMany": "Completed {count} steps",
       "expand": "Show tool activity",
@@ -109,6 +119,11 @@
       "recommend_agent": "Personalized recommendation"
     },
     "drafts": {
+      "pendingNotice": "Draft · Takes effect after confirmation",
+      "reviewGradeTitle": "The title still mentions the previous grade. Check whether it needs updating.",
+      "reviewGradeNotes": "The notes still mention the previous grade. Check whether they need updating.",
+      "createBasis": "Based on the goal you described in chat",
+      "changeBasis": "Based on your request and your saved goal",
       "action": {
         "create": "Create goal",
         "progress": "Update goal progress",
@@ -128,6 +143,15 @@
         "currentValue": "Current progress",
         "goalType": "Goal type"
       },
+      "preview": {
+        "from": "Current",
+        "to": "Proposed",
+        "empty": "Not set",
+        "active": "In progress",
+        "achieved": "Achieved",
+        "edit": "Edit new progress",
+        "constraint": "The goal must still be active and unchanged when you confirm."
+      },
       "achieveHint": "Confirming will mark this goal as achieved.",
       "confirm": "Confirm",
       "confirming": "Confirming…",
@@ -145,7 +169,7 @@
         "action": "Action failed, please try again later",
         "alreadyHandled": "This draft was already handled elsewhere, or the goal has changed. Ask the AI for a new draft if needed.",
         "expired": "This draft has expired. Ask the AI to create a new one.",
-        "notFound": "This draft or its goal is no longer available.",
+        "notFound": "This card is no longer valid. Check Climbing Goals for the latest status.",
         "conflict": "The goal was changed or this action was already handled, so it can no longer be undone.",
         "undoExpired": "The undo period has ended, so this change can no longer be undone."
       }
