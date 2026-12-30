@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { renderToString } from 'react-dom/server.node'
 import { ChatClient } from '@/app/[locale]/chat/ChatClient'
 import MobileNav from '@/app/[locale]/profile/MobileNav'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   clearExpansionOnAccountChange,
   expandChatUrl,
@@ -120,6 +121,30 @@ it('個人頁小窗使用導覽右側的預留位置，離開個人頁恢復原�
   } finally {
     window.history.replaceState(null, '', initial)
   }
+})
+
+it('攀爬紀錄彈窗將入口標記為背景時，隱藏浮鈕，關閉後仍能聊天', async () => {
+  window.history.replaceState(null, '', '/profile/ascents')
+  const renderPage = (open: boolean) => (
+    <>
+      <ChatWidget />
+      <Dialog open={open}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>新增紀錄</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+  const view = render(renderPage(false))
+  const launcher = screen.getByRole('button', { name: 'openWidget' })
+  view.rerender(renderPage(true))
+  await waitFor(() => expect(launcher).toHaveAttribute('aria-hidden', 'true'))
+  expect(launcher).toHaveClass('aria-hidden:hidden')
+  view.rerender(renderPage(false))
+  await waitFor(() => expect(launcher).not.toHaveAttribute('aria-hidden'))
+  fireEvent.click(launcher)
+  expect(await screen.findByText('之前的回答')).toBeVisible()
+  expect(screen.getByRole('dialog')).not.toHaveClass('aria-hidden:hidden')
 })
 
 beforeEach(() => {

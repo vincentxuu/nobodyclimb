@@ -182,6 +182,8 @@ function AccountChatWidget({ userId }: { userId: string | null }) {
             ? 'bottom-2 right-2 size-12 md:bottom-6 md:size-14'
             : 'bottom-6 right-6 size-14',
           'fixed z-[20000] flex items-center justify-center rounded-full pointer-events-auto',
+          // Radix 將入口標為背景時，避免浮鈕攔截彈窗內的操作。
+          'aria-hidden:hidden',
           'bg-primary text-primary-foreground shadow-lg',
           'hover:bg-primary/90 hover:scale-105 transition-all',
           isOpen && 'hidden'
