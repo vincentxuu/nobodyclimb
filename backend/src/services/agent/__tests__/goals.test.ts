@@ -4,6 +4,7 @@ import { createGoalDraft } from '../../domain/goal-drafts'
 import type { UserGoal } from '../../domain/goals'
 import { GoalService } from '../../domain/goals'
 import type { AgentCache } from '../cache'
+import { singleGradeTarget } from '../grade-request'
 import { draftGoalChangeTool, hasYearOnlyGoal, listGoalsTool } from '../tools/goals'
 import { DefaultTokenTracker } from '../tracker'
 import type { ToolContext } from '../types'
@@ -403,6 +404,47 @@ describe('draft_goal_change', () => {
     target: '5.12a',
   } as const
   const draft = vi.mocked(createGoalDraft)
+  it.each([
+    ['完成 5.11b 難度路線', '5.11b'],
+    ['挑戰 ５．１１Ｂ', '5.11b'],
+    ['完攀 5.12a+ 的路線', '5.12a+'],
+    ['5.10-', '5.10-'],
+    ['達到 v6 難度', 'V6'],
+    ['5.11a 或 5.11b', '5.11a 或 5.11b'],
+    ['5.11b/c', '5.11b/c'],
+    ['5.11b 以上', '5.11b 以上'],
+    ['完攀 3 條 5.11b 路線', '完攀 3 條 5.11b 路線'],
+    ['抱石 6C+', '抱石 6C+'],
+  ])('只整理單一難度目標的級數，保留額外條件（%s）', async (target, expected) => {
+    const input = { ...create, title: '今年的攀登計畫', target, notes: '原備註' }
+    const ctx = makeCtx({ userId: 'user-1', onDraft: vi.fn() })
+    await draftGoalChangeTool.execute(input, ctx)
+    expect(draft.mock.calls.at(-1)?.[2]).toEqual({ ...input, target: expected })
+    expect(input.target).toBe(target)
+    draft.mockReset()
+  })
+  it.each([
+    ['我想設定一個目標，今年挑戰 5.11b，請幫我起草', '完成一次 5.11b 路線攀登', '5.11b'],
+    ['新增目標 V4', '完攀 1 條 V4', 'V4'],
+    ['設定目標 5.11b 一次', '完成一次 5.11b 路線攀登', '完成一次 5.11b 路線攀登'],
+    ['設定目標 5.11b 與 V4', '完成一條 5.11b', '完成一條 5.11b'],
+    ['設定目標 5.11b', '完成一次 5.11c', '完成一次 5.11c'],
+    ['設定目標 5.11b', '完成兩次 5.11b', '完成兩次 5.11b'],
+    ['設定目標 5.11b', '完成一次 5.11b 以上', '完成一次 5.11b 以上'],
+  ])('僅在使用者明確指定單一級數時省略模型補的單次量詞（%s，%s）', async (query, target, expected) => {
+    const input = { ...create, target }
+    const ctx = makeCtx({ userId: 'user-1', onDraft: vi.fn(), goalGrade: singleGradeTarget(query) })
+    await draftGoalChangeTool.execute(input, ctx)
+    expect(draft.mock.calls.at(-1)?.[2]).toEqual({ ...input, target: expected })
+    draft.mockReset()
+  })
+  it.each(['custom', 'route', 'volume'])('不改寫 %s 目標的內容', async (goal_type) => {
+    const input = { ...create, goal_type, target: '完成 5.11b 難度路線' }
+    const ctx = makeCtx({ userId: 'user-1', onDraft: vi.fn() })
+    await draftGoalChangeTool.execute(input, ctx)
+    expect(draft.mock.calls.at(-1)?.[2]).toEqual(input)
+    draft.mockReset()
+  })
   it.each([
     ['今年挑戰 5.11b', true],
     ['明年挑戰 V5', true],

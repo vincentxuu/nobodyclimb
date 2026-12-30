@@ -184,6 +184,58 @@ describe('攀岩目標草稿 API（SQLite）', () => {
     expect(sqlite.prepare('SELECT count(*) AS n FROM goal_drafts').get()).toEqual({ n: 2 })
   })
 
+  it('難度的文字敘述與單一級數共用一張卡，確認時保留使用者手動編輯', async () => {
+    const send = batch('req-grade')
+    const plain = { ...create, target: '5.11b' }
+    const card = await send({ ...plain, target: '完成 5.11b 難度路線' })
+    expect(card?.payload).toEqual(plain)
+    expect(await send(plain)).toBeNull()
+    const retry = await batch('req-grade')(plain)
+    expect(retry?.id).toBe(card?.id)
+    expect(
+      sqlite.prepare("SELECT json_extract(payload,'$.target') AS target FROM goal_drafts").all()
+    ).toEqual([{ target: '5.11b' }])
+    denied(await confirm(card!))
+    expect(goals()).toEqual([])
+    const edited = { ...plain, target: '完成 5.11c 難度路線' }
+    expect((await confirm(retry!, edited)).status).toBe(200)
+    expect(goals()).toMatchObject([{ target: edited.target }])
+  })
+
+  it('重送可從多張舊草稿辨認同一級數，遇到歧義不換票', async () => {
+    const legacy = { ...create, title: '第一項', target: '完成 5.11b 難度路線' }
+    const first = await createGoalDraft(db, 'alice', legacy, 'req-old:create:0')
+    const second = await createGoalDraft(db, 'alice', create, 'req-old:create:1')
+    const plain = { ...create, title: '換句話說', target: '5.11b' }
+    const retry = await batch('req-old')(plain)
+    expect(retry?.id).toBe(first.id)
+    const third = await createGoalDraft(db, 'alice', legacy, 'req-old:create:2')
+    expect(await batch('req-old')({ ...plain, title: '重新命名' })).toBeNull()
+    expect(goals()).toEqual([])
+    for (const card of [retry!, second, third]) expect((await confirm(card)).status).toBe(200)
+  })
+
+  it.each([
+    [{ notes: '限龍洞' }, { notes: '限室內' }],
+    [{ target_date: '2099-03-01' }, { target_date: '2099-04-02' }],
+    [{ goal_type: 'grade' }, { goal_type: 'custom' }],
+  ] as const)('舊稿轉成相同級數後，標題與其他條件矛盾時不覆蓋另一張卡 %j', async (left, right) => {
+    const a = { ...create, title: '春季目標', target: '完成 5.11b 難度路線', ...left }
+    const b = { ...create, title: '秋季目標', target: '5.11b', ...right }
+    const first = await createGoalDraft(db, 'alice', a, 'req-seasons:create:0')
+    const second = await createGoalDraft(db, 'alice', b, 'req-seasons:create:1')
+    expect(
+      (await request(first.id, 'discard', { approval_token: first.approval_token })).status
+    ).toBe(200)
+    const changes = () => sqlite.prepare('SELECT total_changes() AS writes').get()
+    const before = changes()
+    expect(await batch('req-seasons')({ ...a, title: b.title })).toBeNull()
+    expect(changes()).toEqual(before)
+    expect(goals()).toEqual([])
+    expect((await confirm(second)).status).toBe(200)
+    expect(goals()).toMatchObject([{ ...right, title: b.title, target: b.target }])
+  })
+
   it('同一輪重複呼叫新增工具不會多出第二張相同卡片，另一則訊息仍可刻意重複', async () => {
     const send = batch('req-identical')
     const first = await send(create)

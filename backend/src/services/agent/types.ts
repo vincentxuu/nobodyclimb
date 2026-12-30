@@ -111,8 +111,9 @@ export type GoalBatchItem =
   | { operation_id: string; action: 'progress' | 'achieve'; goal_id: string }
 
 export interface ToolContext {
-  /** 只傳遞時間精度，不把原始對話交給工具。 */
+  /** 只傳遞時間精度與明確指定的單一難度，不把原始對話交給工具。 */
   goalYearOnly?: boolean
+  goalGrade?: string
   /** 只送往當前使用者的獨立 SSE 事件，不進入模型或追蹤紀錄。 */
   onDraft?: (draft: import('@nobodyclimb/schemas').GoalDraftCard) => Promise<void>
   /** 同一次送出的操作識別與本輪已使用的批次項目。 */

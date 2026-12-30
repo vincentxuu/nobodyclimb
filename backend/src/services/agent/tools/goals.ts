@@ -18,6 +18,22 @@ export function hasYearOnlyGoal(query: string): boolean {
   )
 }
 
+// 僅整理模型提議的單一級數。保留數量、範圍、比較條件和未識別的分級系統。
+function gradeTarget(target: string, requested?: string): string {
+  const value = target
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(?:完成|完攀|挑戰|達到|攀登)/, '')
+    .replace(/(?:難度(?:的?路線)?|級數|的?路線(?:攀登)?|攀登)$/, '')
+    .trim()
+  // 只有原句明確要求同一級數、沒有次數限制，才能略去模型自行補的「一次」。
+  const grade = value.replace(/^[一1]\s*[次條]\s*/, '')
+  if (value !== grade && grade.toLowerCase() !== requested?.toLowerCase()) return target
+  if (/^5\.(?:1[0-5][a-d]?|\d)[+-]?$/i.test(grade)) return grade.toLowerCase()
+  if (/^v(?:[1-9]?\d|b)[+-]?$/i.test(grade)) return grade.toUpperCase()
+  return target
+}
+
 const loginError = '用戶未登入，無法管理目標'
 const querySchema = z.object({ action: z.enum(['list', 'progress']).default('list') }).strict()
 
@@ -195,7 +211,9 @@ export async function nextDraftOperationId(
       ) {
         throw new GoalDraftError(409, 'BatchMismatch', '無法對應原批次，請重新提出變更')
       }
-      return { ...row, title: normalize(row.title), target: normalize(row.target) }
+      // 舊草稿可能把「完成」等描述一併存入，重送配對也需使用相同的級數。
+      const value = row.goal_type === 'grade' ? gradeTarget(row.target, ctx.goalGrade) : row.target
+      return { ...row, title: normalize(row.title), target: normalize(value) }
     })
   // 先從完整原批次辨認，再檢查本輪是否已配對。先排除用過的項目會讓
   // 同一項目的重複呼叫落到另一張同值卡，甚至把已放棄的內容移過去。
@@ -211,7 +229,8 @@ export async function nextDraftOperationId(
   } else if (previous.length !== 1) {
     candidates = []
   }
-  if (candidates.length > 1) {
+  // 同值卡片即使只剩一張標題相符，仍須排除日期、備註或類型指向另一張的情形。
+  if (byTarget.length > 1 || candidates.length > 1) {
     candidates = candidates.filter(
       (row) =>
         row.goal_type === draft.goal_type &&
@@ -248,7 +267,10 @@ export const draftGoalChangeTool: Tool = {
           '目標類型（create 時必填）：grade=挑戰難度、route=完攀特定路線、volume=攀登量、custom=自訂',
       },
       title: { type: 'string', description: '目標標題（create 時必填）' },
-      target: { type: 'string', description: '目標值（create 時必填），如 5.12a、飛簷、10' },
+      target: {
+        type: 'string',
+        description: '目標值（create 時必填），單一難度只填級數，如 5.12a；路線填名稱，數量填數字',
+      },
       goal_id: { type: 'string', description: '目標 ID（progress、achieve 時必填）' },
       target_date: { type: 'string', description: '目標日期（可選），僅明確日期 YYYY-MM-DD' },
       current_value: { type: 'string', description: '新進度字串（progress 時必填）' },
@@ -266,6 +288,9 @@ export const draftGoalChangeTool: Tool = {
     if (!ctx.onDraft) return { error: '此對話不支援草稿確認，請改用支援草稿卡片的聊天介面。' }
     const parsed = goalDraftSchema.safeParse(input)
     if (!parsed.success) return { error: '目標變更資料不完整或格式錯誤，請確認後再試。' }
+    if (parsed.data.action === 'create' && parsed.data.goal_type === 'grade') {
+      parsed.data.target = gradeTarget(parsed.data.target, ctx.goalGrade)
+    }
     const omittedDate =
       !!ctx.goalYearOnly && parsed.data.action === 'create' && !!parsed.data.target_date
     if (omittedDate && parsed.data.action === 'create') delete parsed.data.target_date

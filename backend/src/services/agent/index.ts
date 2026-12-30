@@ -508,11 +508,9 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     requiredToolNames
   )
   const cache = new KVAgentCache(env.CACHE, privateTurn(query, chatHistory))
-  const gradeRequest = trackGradeRequest(
-    !params.carryOverContext && !chatHistory?.length ? singleGradeTarget(query) : undefined,
-    uiLocale,
-    params.onDraft
-  )
+  const goalGrade =
+    !params.carryOverContext && !chatHistory?.length ? singleGradeTarget(query) : undefined
+  const gradeRequest = trackGradeRequest(goalGrade, uiLocale, params.onDraft)
   const toolCtx: ToolContext = {
     env,
     userId,
@@ -524,6 +522,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     availableTools: registry.getToolNames(),
     onDraft: gradeRequest.onDraft,
     goalYearOnly: hasYearOnlyGoal(query),
+    goalGrade,
     // 舊客戶端沒有請求識別時仍在同一輪去重，跨請求重送需由客戶端沿用原識別。
     draftOperations: params.onDraft
       ? { prefix: params.draftOperationPrefix ?? crypto.randomUUID(), seen: {} }
