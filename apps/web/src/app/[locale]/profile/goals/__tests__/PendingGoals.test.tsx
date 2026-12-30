@@ -386,6 +386,7 @@ it('已達成的長目標保留類型與達成標記，不套用按鈕的懸停�
   setup()
   await click('已達成（1）')
   expect(screen.getByRole('listitem')).toHaveTextContent(achieved.title)
+  expect(screen.getByText('自訂目標')).toBeVisible()
   expect(screen.getByText('已達成')).not.toHaveClass('hover:bg-primary/80')
   expect(screen.queryByRole('button', { name: '標記達成' })).toBeNull()
   expect(screen.getByRole('button', { name: '刪除' })).toBeEnabled()
