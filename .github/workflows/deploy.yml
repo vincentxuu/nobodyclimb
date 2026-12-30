@@ -7,6 +7,7 @@ on:
       - 'apps/web/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
+      - 'scripts/release/wait-for-api.mjs'
       - '.github/workflows/deploy.yml'
   pull_request:
     branches: [main]
