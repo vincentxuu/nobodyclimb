@@ -10,6 +10,7 @@ import {
 import { buildThinkingParams } from '../../../core/model-params'
 import { limitRouteRecommendations } from '../../../core/recommendation-count'
 import { buildPersonalizedSystemPrompt } from '../../../domain/personalization'
+import { answerEquipmentQuestion } from '../../equipment-guide'
 import {
   gradeSelectionPrompt,
   needsGradeSelection,
@@ -89,6 +90,12 @@ export const llmGenerationStep: PipelineStep = {
     // 生成一律關 thinking：參數依模型家族由 buildThinkingParams 統一決定
     // （GLM / DeepSeek / Kimi → chat_template_kwargs、Qwen3 → budget_tokens: 0、Mistral 等不加）
     if (ctx.queryType === 'general-knowledge') {
+      const guide = await answerEquipmentQuestion(ctx)
+      if (guide) {
+        ctx.trace = guide.trace
+        ctx.earlyReturn = guide.earlyReturn
+        return ctx
+      }
       const gkPersonalized = buildPersonalizedSystemPrompt(
         ctx.memorySummary ?? null,
         ctx.ascentContext ?? null,

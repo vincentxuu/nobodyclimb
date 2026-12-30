@@ -575,6 +575,7 @@ export class QueryService {
           const reactResult = await withTimeout(
             runAgent({
               query: request.query,
+              climbedRouteIds: request.climbed_route_ids,
               chatHistory: recentHistory.map((h) => ({
                 role: h.role as 'user' | 'assistant',
                 content: h.content,

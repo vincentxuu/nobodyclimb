@@ -6,6 +6,7 @@ import type { LangfuseParent } from '../../utils/langfuse'
 import { buildTodayDirective } from '../../utils/taipei-date'
 import { injectRouteLinks } from '../core/documents'
 import { limitRouteRecommendations } from '../core/recommendation-count'
+import { equipmentGuide } from '../domain/equipment-guide'
 import {
   buildAscentContext,
   buildPersonalizedSystemPrompt,
@@ -214,6 +215,7 @@ function buildLanguageDirective(locale: AiLocale): string {
 
 export interface RunAgentParams {
   query: string
+  climbedRouteIds?: string[]
   chatHistory?: Array<{ role: 'user' | 'assistant'; content: string }>
   /** 追問時上一輪回答的來源清單（精簡版），放進 system prompt 讓指代有對象 */
   carryOverContext?: string | null
@@ -272,6 +274,34 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     return {
       routing: { path: 'privacy', skills: [], tools: [] },
       answer: OTHER_USERS_RECORD_MESSAGE,
+      sources: [],
+      totalTokens: 0,
+      turnCount: 0,
+      toolCallCount: 0,
+      perModelStats: [],
+    }
+  }
+
+  // 入門清單不需要生成模型，仍須經過既有的 post_loop 檢查。
+  const guide =
+    !params.carryOverContext &&
+    equipmentGuide({
+      query,
+      locale: uiLocale,
+      chat_history: chatHistory,
+      climbed_route_ids: params.climbedRouteIds,
+    })
+  if (guide) {
+    const { answer, guard } = await runPostLoopGuards(guide, query, env, await loadModelMap(env.DB))
+    return {
+      guard,
+      routing: {
+        path: 'general_knowledge',
+        answerSource: 'equipment-guide',
+        skills: [],
+        tools: [],
+      },
+      answer,
       sources: [],
       totalTokens: 0,
       turnCount: 0,
