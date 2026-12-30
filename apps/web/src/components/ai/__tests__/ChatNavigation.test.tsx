@@ -23,8 +23,17 @@ const mockUndo = jest.fn()
 const mockMessages = jest.fn()
 const mockSessions = jest.fn()
 jest.mock('@/i18n/navigation', () => ({
-  Link: 'a',
-  usePathname: () => window.location.pathname,
+  Link: ({
+    prefetch: _prefetch,
+    scroll: _scroll,
+    onNavigate,
+    ...props
+  }: React.ComponentProps<'a'> & {
+    prefetch?: boolean
+    scroll?: boolean
+    onNavigate?: (event: { preventDefault: () => void }) => void
+  }) => <a {...props} onClick={onNavigate ?? props.onClick} />,
+  usePathname: () => window.location.pathname.replace(/^\/en(?=\/)/, ''),
   useRouter: () => ({ push: mockPush }),
 }))
 jest.mock('next/navigation', () => ({
@@ -101,6 +110,73 @@ it.each(['true', 'false'])('手機導覽只在開啟聊天時預留入口空間�
   } finally {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_ENABLE_AI_CHAT
     else process.env.NEXT_PUBLIC_ENABLE_AI_CHAT = previous
+  }
+})
+
+it('從非預設語系進入個人頁及換頁後，只有目前的連結標示為所在頁', () => {
+  const initial = window.location.href
+  try {
+    window.history.replaceState(null, '', '/en/profile/goals')
+    const view = render(<MobileNav />)
+    const current = () => screen.getByRole('link', { current: 'page' })
+    expect(current()).toHaveAttribute('href', '/profile/goals')
+    expect(current().tabIndex).toBe(0)
+    expect(fireEvent.click(current())).toBe(false)
+    expect(screen.getAllByRole('link')).toHaveLength(12)
+    window.history.replaceState(null, '', '/en/profile/settings')
+    view.rerender(<MobileNav />)
+    expect(current()).toHaveAttribute('href', '/profile/settings')
+  } finally {
+    window.history.replaceState(null, '', initial)
+  }
+})
+
+it('手機目前的目標頁籤被切掉時才水平捲動，縮小後仍可看到所在位置', () => {
+  const initial = window.location.href
+  const previous = global.ResizeObserver
+  const disconnect = jest.fn()
+  let resize = () => {}
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+  let left = 268
+  let width = 326
+  try {
+    global.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resize = callback
+      }
+      observe() {}
+      unobserve() {}
+      disconnect = disconnect
+    } as unknown as typeof ResizeObserver
+    bounds.mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute('href') === '/profile/settings') return new DOMRect(235, 0, 48, 48)
+      const active = this.getAttribute('aria-current') === 'page'
+      return new DOMRect(active ? left : 0, 0, active ? 80 : width, 48)
+    })
+    window.history.replaceState(null, '', '/profile/goals')
+    const view = render(<MobileNav />)
+    const scroller = screen.getByRole('link', { current: 'page' }).parentElement!
+    expect(scroller.scrollLeft).toBeGreaterThanOrEqual(22)
+    const last = scroller.scrollLeft
+    left = 182
+    resize()
+    expect(scroller.scrollLeft).toBe(last)
+    width = 240
+    resize()
+    expect(scroller.scrollLeft).toBeGreaterThanOrEqual(last + 22)
+    // Tab 到最後一項但尚未換頁，縮窄時要看得到焦點。
+    screen.getByRole('link', { name: 'navSettings' }).focus()
+    left = -540
+    const beforeResize = scroller.scrollLeft
+    width = 220
+    resize()
+    expect(scroller.scrollLeft).toBeGreaterThanOrEqual(beforeResize + 63)
+    view.unmount()
+    expect(disconnect).toHaveBeenCalled()
+  } finally {
+    bounds.mockRestore()
+    global.ResizeObserver = previous
+    window.history.replaceState(null, '', initial)
   }
 })
 
