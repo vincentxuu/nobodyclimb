@@ -1,11 +1,9 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { usePathname } from '@/i18n/navigation'
 
-// 判斷是否為 admin 或 chat 路徑（含 /en/admin、/ja/chat 等 locale 前綴）
-const ADMIN_PATH_RE = /^\/(?:[a-z]{2}\/)?admin(?:\/|$)/
-const CHAT_PATH_RE = /^\/(?:[a-z]{2}\/)?chat(?:\/|$)/
+const FULL_PAGE_PATH = /^\/(?:admin|chat)(?:\/|$)/
 
 interface SiteChromeProps {
   children: ReactNode
@@ -16,16 +14,14 @@ interface SiteChromeProps {
 }
 
 /**
- * 前台 shell：admin 路徑不套 Navbar / Footer，讓後台自己接管整個畫面。
+ * 後台與全頁聊天有自己的導覽，避免額外的聊天浮鈕擋住送出按鈕。
  * root layout 是 Server Component 拿不到 pathname，所以用這個 client wrapper 判斷。
  * Navbar / Footer 以 slot 傳入，維持原本的 server / client 邊界。
  */
 export function SiteChrome({ children, navbar, footer, extras }: SiteChromeProps) {
   const pathname = usePathname()
-  const isAdmin = ADMIN_PATH_RE.test(pathname)
-  const isChat = CHAT_PATH_RE.test(pathname)
 
-  if (isAdmin || isChat) {
+  if (FULL_PAGE_PATH.test(pathname)) {
     return <main className="min-h-screen">{children}</main>
   }
 
