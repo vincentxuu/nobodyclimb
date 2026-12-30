@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { fireEvent, render } from '@testing-library/react-native'
+import { QueryClient, QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
+import { act, fireEvent, fireEventAsync, render, waitFor } from '@testing-library/react-native'
 import { Alert } from 'react-native'
 import { apiClient } from '@/lib/api'
 import CreateAscentPage from '../../../../app/profile/ascents/create'
@@ -19,7 +19,9 @@ jest.mock('@/store/authStore', () => ({
 jest.mock('@/lib/api', () => ({
   apiClient: {
     get: jest.fn().mockResolvedValue({ data: { data: { crags: [], routes: [] } } }),
-    post: jest.fn().mockResolvedValue({ data: { data: { id: 'new-1' } } }),
+    post: jest
+      .fn()
+      .mockResolvedValue({ status: 201, data: { success: true, data: { id: 'new-1' } } }),
   },
 }))
 
@@ -89,6 +91,7 @@ it('未逐筆指定公開範圍時交由伺服器判斷', () => {
 
 it.each([
   [{ isAxiosError: true, code: 'ERR_NETWORK' }, /請先查看個人攀登紀錄，避免重複新增/],
+  [{ isAxiosError: true, response: { status: 401 } }, /請重新登入/],
   [{ isAxiosError: true, response: { status: 404 } }, /新增失敗，請確認欄位後再試一次/],
 ])('個人頁新增保留心得，依儲存結果提示 %j', (error, message) => {
   mockRoutes()
@@ -104,6 +107,91 @@ it.each([
   expect(onSuccess).not.toHaveBeenCalled()
   expect(view.getByDisplayValue('攀登心得')).toBeTruthy()
   expect(view.getByText(message)).toBeTruthy()
+  fireEvent.press(view.getByText('新增記錄'))
+  expect(mutate).toHaveBeenCalledTimes(2)
+  expect(view.queryByText(message)).toBeNull()
+})
+
+it('同步連按新增記錄只送一次', () => {
+  mockRoutes()
+  const mutate = jest.fn()
+  ;(useMutation as jest.Mock).mockReturnValue({ mutate, isPending: false })
+  const view = render(<CreateAscentFlow onSuccess={jest.fn()} onCancel={jest.fn()} />)
+  fireEvent.press(view.getByText('測試岩場'))
+  fireEvent.press(view.getByText('測試路線'))
+  const save = view.getByText('新增記錄')
+  act(() => {
+    fireEvent.press(save)
+    fireEvent.press(save)
+  })
+  expect(mutate).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  '再次按下',
+  '取消',
+  '離頁',
+  '換帳號再切回',
+] as const)('已成功等候推薦計數時%s', async (action) => {
+  mockRoutes()
+  const client = new QueryClient()
+  const actual = jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query')
+  ;(useMutation as jest.Mock).mockImplementation(actual.useMutation)
+  const post = jest.mocked(apiClient.post).mockClear()
+  const read = jest.mocked(AsyncStorage.getItem).mockClear()
+  const write = jest.mocked(AsyncStorage.setItem).mockClear()
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  let resume!: (count: string) => void
+  const delayed = new Promise<string>((resolve) => {
+    resume = resolve
+  })
+  read.mockReturnValue(delayed)
+  try {
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <CreateAscentPage />
+      </QueryClientProvider>
+    )
+    const view = render(page())
+    fireEvent.press(view.getByText('測試岩場'))
+    fireEvent.press(view.getByText('測試路線'))
+    fireEvent.press(view.getByText('新增記錄'))
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    expect(client.getMutationCache().getAll()[0].state.status).toBe('success')
+    await waitFor(() => expect(view.getByText('新增記錄')).toBeDisabled())
+    expect(alert).not.toHaveBeenCalled()
+    if (action === '取消') fireEvent.press(view.getByText('取消'))
+    else if (action === '離頁') view.unmount()
+    else if (action === '換帳號再切回') {
+      mockAuth.user.id = 'bob'
+      view.rerender(page())
+      mockAuth.user.id = 'alice'
+      view.rerender(page())
+    } else await fireEventAsync.press(view.getByText('新增記錄'))
+    await act(async () => resume('0'))
+    expect(post).toHaveBeenCalledTimes(1)
+    if (action === '再次按下') {
+      expect(alert).toHaveBeenCalledTimes(1)
+      expect(write).toHaveBeenCalledTimes(1)
+      await fireEventAsync.press(view.getByText('新增記錄'))
+      expect(post).toHaveBeenCalledTimes(1)
+    } else {
+      expect(alert).not.toHaveBeenCalled()
+      expect(write).not.toHaveBeenCalled()
+      if (action === '換帳號再切回') {
+        fireEvent.press(view.getByText('測試岩場'))
+        fireEvent.press(view.getByText('測試路線'))
+        await fireEventAsync.press(view.getByText('新增記錄'))
+        await waitFor(() => expect(alert).toHaveBeenCalledTimes(1))
+        expect(post).toHaveBeenCalledTimes(2)
+        expect(post.mock.calls[0][1]).not.toEqual(post.mock.calls[1][1])
+      }
+    }
+  } finally {
+    mockAuth.user.id = 'alice'
+    alert.mockRestore()
+    client.clear()
+  }
 })
 
 it.each([

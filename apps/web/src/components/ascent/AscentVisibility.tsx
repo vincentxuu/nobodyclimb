@@ -17,7 +17,7 @@ export function AscentVisibility({
     <label className="block space-y-2 text-sm font-medium">
       <span>{t('form.visibility')}</span>
       <select
-        className="block min-h-11 w-full rounded-md border border-wb-30 bg-white px-3 text-base"
+        className="block min-h-11 w-full rounded-md border border-wb-30 bg-background px-3 text-base text-foreground"
         value={value === undefined ? 'default' : value ? 'public' : 'private'}
         onChange={(event) =>
           onChange(event.target.value === 'default' ? undefined : event.target.value === 'public')

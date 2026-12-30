@@ -7,7 +7,7 @@ import {
 } from '@nobodyclimb/constants'
 import { useQuery } from '@tanstack/react-query'
 import { Calendar, Instagram, Star, Youtube } from 'lucide-react-native'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
@@ -77,6 +77,8 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
   const debouncedRouteQuery = useDebounce(routeQuery, 200)
 
   const createMutation = useCreateAscent()
+  const submitted = useRef(false)
+  const saveDisabled = createMutation.isPending || createMutation.isSuccess || uploading
 
   const cragsQuery = useQuery({
     queryKey: ['crags', 'search', debouncedCragQuery],
@@ -120,6 +122,7 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
   }
 
   const handleCreate = () => {
+    if (submitted.current || saveDisabled) return
     if (!ascentDate.trim()) {
       setFormError('請輸入攀爬日期。')
       return
@@ -132,6 +135,8 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
       setFormError('請輸入有效的 Instagram 貼文連結。')
       return
     }
+    // 同步連按時 mutation 尚未更新。成功後等候推薦提示及離頁，只有失敗才能重送。
+    submitted.current = true
     setFormError(null)
     createMutation.mutate(
       {
@@ -146,7 +151,13 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
         youtube_url: youtubeUrl.trim() || null,
         instagram_url: instagramUrl.trim() || null,
       },
-      { onSuccess, onError: (error) => setFormError(getCreateAscentErrorMessage(error)) }
+      {
+        onSuccess,
+        onError: (error) => {
+          submitted.current = false
+          setFormError(getCreateAscentErrorMessage(error))
+        },
+      }
     )
   }
 
@@ -372,12 +383,9 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
           ) : null}
           {createMutation.isPending && <ActivityIndicator color={SEMANTIC_COLORS.success} />}
           <Pressable
-            style={[
-              styles.saveBtn,
-              (createMutation.isPending || uploading) && styles.saveBtnDisabled,
-            ]}
+            style={[styles.saveBtn, saveDisabled && styles.saveBtnDisabled]}
             onPress={handleCreate}
-            disabled={createMutation.isPending || uploading}
+            disabled={saveDisabled}
           >
             <Text style={styles.saveText}>新增記錄</Text>
           </Pressable>

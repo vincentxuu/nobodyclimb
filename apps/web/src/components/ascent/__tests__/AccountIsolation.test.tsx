@@ -11,7 +11,7 @@ jest.mock('@/i18n/navigation', () => ({
   Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }))
 jest.mock('@/components/ascent', () => ({
-  AscentCard: ({ ascent }: { ascent: { id: string } }) => <span>public-{ascent.id}</span>,
+  AscentCard: jest.requireActual('@/components/ascent/AscentCard').AscentCard,
   AscentForm: (props: Parameters<typeof MockCreateForm>[0]) => <MockCreateForm {...props} />,
 }))
 let mockUser: string | null
@@ -95,6 +95,28 @@ const mockSaved = jest.fn()
 const mockRejected = jest.fn()
 jest.mock('@/components/ui/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }))
 const get = jest.mocked(apiClient.get)
+function publicAscent(id: string) {
+  return {
+    id,
+    is_public: true,
+    ascent_type: 'redpoint',
+    ascent_date: '2026-01-01',
+    notes: 'public-' + id,
+  }
+}
+function mountRoute() {
+  const client = new QueryClient()
+  const view = () => (
+    <QueryClientProvider client={client}>
+      <RouteAscentsSection routeId="r" routeName="route" />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(view())
+  return (user: string | null) => {
+    mockUser = user
+    rerender(view())
+  }
+}
 function result(path: string, id: string | null) {
   return {
     data: {
@@ -218,23 +240,15 @@ it('本人可刪除，請求附帶發起帳號並重讀該帳號的列表與統�
 
 it('從公開路線開啟的私人表單也隨帳號重設，訪客仍能看路線', async () => {
   get.mockImplementation(async () => ({ data: { data: [] } }))
-  const client = new QueryClient()
-  const view = () => (
-    <QueryClientProvider client={client}>
-      <RouteAscentsSection routeId="r" routeName="route" />
-    </QueryClientProvider>
-  )
-  const { rerender } = render(view())
+  const change = mountRoute()
   await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   fireEvent.click(screen.getByText('記錄攀爬'))
   fireEvent.change(screen.getByLabelText('攀登筆記'), { target: { value: 'private-alice' } })
-  mockUser = 'bob'
-  rerender(view())
+  change('bob')
   expect(screen.queryByLabelText('攀登筆記')).not.toBeInTheDocument()
   fireEvent.click(screen.getByText('記錄攀爬'))
   expect(screen.getByLabelText('攀登筆記')).toHaveValue('')
-  mockUser = null
-  rerender(view())
+  change(null)
   await waitFor(() => expect(get).toHaveBeenCalledTimes(6))
   expect(screen.queryByLabelText('攀登筆記')).not.toBeInTheDocument()
   expect(screen.queryByText('記錄攀爬')).not.toBeInTheDocument()
@@ -254,24 +268,102 @@ it('拒收不屬於登入者的列表與近期攀登', async () => {
   expect(screen.queryAllByText(/bob/)).toHaveLength(0)
 })
 
-it('路線頁新增完成後統計更新失敗，不誤報失敗或要求再送一次', async () => {
-  const client = new QueryClient()
+it.each([true, false])('路線頁儲存後統計更新失敗，維持成功及原公開設定（%s）', async (isPublic) => {
   get.mockResolvedValue({ data: { data: [] } })
-  render(
-    <QueryClientProvider client={client}>
-      <RouteAscentsSection routeId="r" routeName="route" />
-    </QueryClientProvider>
-  )
+  mountRoute()
   await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   get.mockRejectedValueOnce(new Error('統計暫時無法使用'))
-  jest
-    .mocked(apiClient.post)
-    .mockResolvedValueOnce({ data: { data: { id: 'new', is_public: true } } })
+  jest.mocked(apiClient.post).mockResolvedValueOnce({
+    data: { data: { ...publicAscent('new'), is_public: isPublic } },
+  })
   fireEvent.click(screen.getByText('記錄攀爬'))
   fireEvent.click(screen.getByText('送出紀錄'))
   await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))
   expect(apiClient.post).toHaveBeenCalledTimes(1)
   expect(get).toHaveBeenCalledTimes(3)
+  expect(screen.queryAllByText('public-new')).toHaveLength(isPublic ? 1 : 0)
+  expect(mockRejected).not.toHaveBeenCalled()
+  expect(mockToast).toHaveBeenCalledTimes(1)
+  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: '記錄成功' }))
+})
+
+it.each([
+  ['只有識別碼', { id: 'new' }],
+  ['未提供攀登類型', { id: 'new', is_public: true }],
+  ['未知攀登類型', { ...publicAscent('new'), ascent_type: 'unknown' }],
+  ['未提供日期', { ...publicAscent('new'), ascent_date: undefined }],
+  ['日期無效', { ...publicAscent('new'), ascent_date: '2026-02-30' }],
+])('新增成功但卡片資料不完整時只重讀公開列表（%s）', async (_, receipt) => {
+  let reads = 0
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  get.mockImplementation(async (path) => {
+    if (path.endsWith('/summary')) return { data: { data: null } }
+    if (++reads === 1) return { data: { data: [publicAscent('old')] } }
+    await gate
+    return {
+      data: {
+        data: [
+          publicAscent('new'),
+          publicAscent('old'),
+          { ...publicAscent('bad'), ascent_date: 'invalid' },
+          { ...publicAscent('private'), is_public: false },
+        ],
+      },
+    }
+  })
+  jest
+    .mocked(apiClient.post)
+    .mockResolvedValueOnce({ status: 201, data: { success: true, data: receipt } })
+  mountRoute()
+  await screen.findByText('public-old')
+  fireEvent.click(screen.getByText('記錄攀爬'))
+  fireEvent.click(screen.getByText('送出紀錄'))
+  await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))
+  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: '記錄成功' }))
+  expect(screen.queryByText('public-new')).not.toBeInTheDocument()
+  expect(reads).toBe(2)
+  await act(async () => finish())
+  expect(screen.getAllByText('public-new')).toHaveLength(1)
+  expect(screen.getAllByText('public-old')).toHaveLength(1)
+  expect(screen.queryByText(/public-(bad|private)/)).not.toBeInTheDocument()
+  expect(apiClient.post).toHaveBeenCalledTimes(1)
+  expect(mockRejected).not.toHaveBeenCalled()
+  expect(mockToast).toHaveBeenCalledTimes(1)
+})
+
+it.each(['讀取失敗', '切換帳號'])('重新讀取公開卡片不影響已完成的儲存（%s）', async (mode) => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  let reads = 0
+  get.mockImplementation(async (path) => {
+    if (path.endsWith('/summary')) return { data: { data: null } }
+    if (++reads === 2) {
+      await gate
+      if (mode === '讀取失敗') throw new Error('列表暫時無法使用')
+      return { data: { data: [publicAscent('late')] } }
+    }
+    return { data: { data: [publicAscent(mockUser!)] } }
+  })
+  jest.mocked(apiClient.post).mockResolvedValueOnce({ data: { data: { id: 'late' } } })
+  const change = mountRoute()
+  await screen.findByText('public-alice')
+  fireEvent.click(screen.getByText('記錄攀爬'))
+  fireEvent.click(screen.getByText('送出紀錄'))
+  await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))
+  expect(reads).toBe(2)
+  if (mode === '切換帳號') {
+    change('bob')
+    await screen.findByText('public-bob')
+  }
+  await act(async () => finish())
+  expect(screen.getAllByText(/^public-/)).toHaveLength(1)
+  expect(screen.getByText('public-' + mockUser)).toBeInTheDocument()
+  expect(apiClient.post).toHaveBeenCalledTimes(1)
   expect(mockRejected).not.toHaveBeenCalled()
   expect(mockToast).toHaveBeenCalledTimes(1)
   expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: '記錄成功' }))
@@ -324,19 +416,12 @@ it.each([
     if (path.endsWith('/summary')) return { data: { data: null } }
     await gate
     if (mode === '載入失敗') throw new Error('列表暫時無法使用')
-    return {
-      data: { data: mode === '已含新紀錄' ? [{ id: 'new' }, { id: 'old' }] : [{ id: 'old' }] },
-    }
+    const data = [publicAscent('old')]
+    if (mode === '已含新紀錄') data.unshift(publicAscent('new'))
+    return { data: { data } }
   })
-  const client = new QueryClient()
-  render(
-    <QueryClientProvider client={client}>
-      <RouteAscentsSection routeId="r" routeName="route" />
-    </QueryClientProvider>
-  )
-  jest
-    .mocked(apiClient.post)
-    .mockResolvedValueOnce({ data: { data: { id: 'new', is_public: true } } })
+  mountRoute()
+  jest.mocked(apiClient.post).mockResolvedValueOnce({ data: { data: publicAscent('new') } })
   fireEvent.click(screen.getByText('記錄攀爬'))
   fireEvent.click(screen.getByText('送出紀錄'))
   await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))

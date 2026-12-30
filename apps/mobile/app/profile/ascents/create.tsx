@@ -1,6 +1,7 @@
 import { SEMANTIC_COLORS } from '@nobodyclimb/constants'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { useEffect, useRef } from 'react'
 import { Alert, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { CreateAscentFlow } from '@/components/ascent/CreateAscentFlow'
@@ -13,10 +14,25 @@ const getRecommendationCountKey = (owner: string) => {
 }
 
 export default function CreateAscentPage() {
-  const router = useRouter()
   const owner = useAuthStore(ascentOwner)
-  if (!owner) return null
-  const current = () => ascentOwner(useAuthStore.getState()) === owner
+  return owner ? <AccountAscentPage key={owner} owner={owner} /> : null
+}
+
+function AccountAscentPage({ owner }: { owner: string }) {
+  const router = useRouter()
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  const current = () => active.current && ascentOwner(useAuthStore.getState()) === owner
+  const leave = () => {
+    if (!current()) return
+    active.current = false
+    router.back()
+  }
 
   const handleSuccess = async () => {
     const countKey = getRecommendationCountKey(owner)
@@ -36,7 +52,7 @@ export default function CreateAscentPage() {
 
     if (showRecommendation) {
       Alert.alert('新增成功', '攀登記錄已新增。要看看 AI 推薦的下一條路線嗎？', [
-        { text: '稍後再說', style: 'cancel', onPress: () => current() && router.back() },
+        { text: '稍後再說', style: 'cancel', onPress: leave },
         {
           text: '查看推薦',
           onPress: () => current() && router.replace('/profile/recommendations' as any),
@@ -45,14 +61,12 @@ export default function CreateAscentPage() {
       return
     }
 
-    Alert.alert('新增成功', '攀登記錄已新增', [
-      { text: '確定', onPress: () => current() && router.back() },
-    ])
+    Alert.alert('新增成功', '攀登記錄已新增', [{ text: '確定', onPress: leave }])
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <CreateAscentFlow key={owner} onSuccess={handleSuccess} onCancel={() => router.back()} />
+      <CreateAscentFlow onSuccess={handleSuccess} onCancel={leave} />
     </SafeAreaView>
   )
 }

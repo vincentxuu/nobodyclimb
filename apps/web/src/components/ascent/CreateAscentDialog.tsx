@@ -3,7 +3,7 @@
 import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { ChevronLeft, Grid3X3, Layers, MapPin, Route, Search } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -680,6 +680,7 @@ function AscentFormContent({
 }: AscentFormContentProps) {
   const t = useTranslations('Ascent.form')
   const [uploading, setUploading] = useState(false)
+  const submitting = useRef(false)
   const [photos, setPhotos] = useState<string[]>([])
 
   const form = useForm<AscentFormData>({
@@ -707,13 +708,15 @@ function AscentFormContent({
   const currentRating = form.watch('rating')
 
   const handleFormSubmit = async (data: AscentFormData) => {
-    if (uploading || isLoading) return
+    if (uploading || isLoading || submitting.current) return
     const payload = {
       ...withVisibility(data),
       photos: photos.length > 0 ? photos : undefined,
       youtube_url: data.youtube_url || null,
       instagram_url: data.instagram_url || null,
     }
+    // 父層更新儲存狀態前，連按或按 Enter 仍可能再次送出。
+    submitting.current = true
     try {
       await onSubmit(payload)
     } catch (error) {
@@ -722,6 +725,8 @@ function AscentFormContent({
         type: 'server',
         message: isAscentSaveUncertain(error) ? t('saveUncertain') : undefined,
       })
+    } finally {
+      submitting.current = false
     }
   }
 

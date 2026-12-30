@@ -60,6 +60,7 @@ function getTodayString(): string {
 export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
   ({ routeId, routeName, routeGrade, onSubmit, isLoading }, ref) => {
     const bottomSheetRef = useRef<BottomSheet>(null)
+    const submitting = useRef(false)
     const [ascentType, setAscentType] = useState<AscentType>('redpoint')
     const [ascentDate, setAscentDate] = useState(getTodayString())
     const [rating, setRating] = useState<number | undefined>(undefined)
@@ -89,8 +90,9 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
     }, [])
 
     const handleSubmit = useCallback(async () => {
-      if (!ascentType || !ascentDate.trim() || isLoading) return
+      if (!ascentType || !ascentDate.trim() || isLoading || submitting.current) return
 
+      submitting.current = true
       setFormError(null)
       try {
         await onSubmit({
@@ -102,6 +104,8 @@ export const AscentForm = forwardRef<AscentFormRef, AscentFormProps>(
       } catch (error) {
         setFormError(getCreateAscentErrorMessage(error))
         return
+      } finally {
+        submitting.current = false
       }
 
       // 清空表單並關閉

@@ -128,6 +128,41 @@ it.each([
   expect(onSubmit.mock.calls[1][0]).toMatchObject({ is_public: false, notes: '保留這筆心得' })
 })
 
+it.each(['個人紀錄', '路線頁'])('%s 在儲存中連續送出，只新增一筆', async (entry) => {
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const onSubmit = jest.fn(() => pending)
+  const onOpenChange = jest.fn()
+  const props = { open: true, onSubmit, onOpenChange }
+  if (entry === '個人紀錄') {
+    render(<CreateAscentDialog {...props} />)
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Summit' } })
+    fireEvent.click(screen.getByRole('button', { name: /Summit/ }))
+  } else {
+    render(<AscentForm {...props} routeId="test-route" routeName="Summit" />)
+  }
+  const form = screen.getByLabelText('這筆紀錄的可見範圍').closest('form')!
+  await act(async () => {
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+  })
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    finish()
+    await pending
+  })
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  if (entry === '個人紀錄') {
+    expect(screen.queryByLabelText('這筆紀錄的可見範圍')).not.toBeInTheDocument()
+  } else {
+    expect(onOpenChange).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  }
+})
+
 it.each([true, false])('編輯紀錄只送變更的媒體，移除最後一張 %s', async (remove) => {
   const onSubmit = jest.fn()
   const { container } = render(

@@ -2,6 +2,7 @@
 
 import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { useQueryClient } from '@tanstack/react-query'
+import { isMatch } from 'date-fns'
 import { LogIn, MountainSnow, Plus, Star, Users } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
@@ -11,12 +12,29 @@ import { useToast } from '@/components/ui/use-toast'
 import { Link } from '@/i18n/navigation'
 import { useAuth } from '@/lib/hooks'
 import { invalidateMyAscents, useAscents } from '@/lib/hooks/useAscents'
-import type { RouteAscentSummary, UserRouteAscent } from '@/lib/types/ascent'
+import {
+  ASCENT_TYPE_DISPLAY,
+  type RouteAscentSummary,
+  type UserRouteAscent,
+} from '@/lib/types/ascent'
 
 interface RouteAscentsSectionProps {
   routeId: string
   routeName: string
   routeGrade?: string
+}
+
+function canShowPublicCard(ascent: UserRouteAscent) {
+  return (
+    ascent?.is_public === true &&
+    typeof ascent.id === 'string' &&
+    ascent.id.trim().length > 0 &&
+    typeof ascent.ascent_type === 'string' &&
+    Object.hasOwn(ASCENT_TYPE_DISPLAY, ascent.ascent_type) &&
+    typeof ascent.ascent_date === 'string' &&
+    Number.isFinite(Date.parse(ascent.ascent_date)) &&
+    isMatch(ascent.ascent_date.slice(0, 10), 'yyyy-MM-dd')
+  )
 }
 
 export function RouteAscentsSection(props: RouteAscentsSectionProps) {
@@ -44,6 +62,7 @@ function RouteRecords({
   const [isAscentFormOpen, setIsAscentFormOpen] = useState(false)
   const [isAscentSubmitting, setIsAscentSubmitting] = useState(false)
 
+  const [listVersion, setListVersion] = useState(0)
   const [summaryVersion, setSummaryVersion] = useState(0)
 
   useEffect(() => {
@@ -51,11 +70,12 @@ function RouteRecords({
     let cancelled = false
     getRouteAscents(routeId, { limit: 5 })
       .then((result) => {
-        if (cancelled) return
+        if (cancelled || !Array.isArray(result.data)) return
+        const cards = result.data.filter(canShowPublicCard)
         // 讀取期間可能已經新增成功，只補入尚未顯示的紀錄。
         setAscents((saved) => {
           const ids = new Set(saved.map((row) => row.id))
-          return [...saved, ...result.data.filter((row) => !ids.has(row.id))]
+          return [...saved, ...cards.filter((row) => !ids.has(row.id))]
         })
       })
       .catch(() => {
@@ -68,7 +88,7 @@ function RouteRecords({
       cancelled = true
       active.current = false
     }
-  }, [getRouteAscents, routeId])
+  }, [getRouteAscents, routeId, listVersion])
 
   // 統計是獨立查詢，讀取失敗不可把已完成的新增改判為失敗。
   useEffect(() => {
@@ -106,9 +126,12 @@ function RouteRecords({
     }
     if (!active.current) return
     invalidateMyAscents(queryClient, owner)
-    if (newAscent.is_public) {
+    if (canShowPublicCard(newAscent)) {
       setAscents((prev) => [newAscent, ...prev.filter((row) => row.id !== newAscent.id)])
       setIsLoading(false)
+    } else if (newAscent.is_public !== false) {
+      // 收到識別碼就已儲存成功，缺少卡片資料時只重讀公開清單。
+      setListVersion((version) => version + 1)
     }
     setSummaryVersion((version) => version + 1)
     toast({

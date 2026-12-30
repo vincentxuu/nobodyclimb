@@ -6,7 +6,7 @@ import { changedAscentMedia } from '@nobodyclimb/utils'
 import { format } from 'date-fns'
 import { Calendar as CalendarIcon, Instagram, Star, Youtube } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -67,6 +67,7 @@ export function AscentForm({
 }: AscentFormProps) {
   const t = useTranslations('Ascent.form')
   const [uploading, setUploading] = useState(false)
+  const submitting = useRef(false)
   const [photos, setPhotos] = useState<string[]>(initialData?.photos ?? [])
 
   const form = useForm<AscentFormData>({
@@ -116,12 +117,14 @@ export function AscentForm({
   }, [open, form, routeId, initialData])
 
   const handleFormSubmit = async (data: AscentFormData) => {
-    if (uploading || isLoading) return
+    if (uploading || isLoading || submitting.current) return
     const payload = changedAscentMedia(
       withVisibility(data, initialData?.is_public),
       photos,
       initialData
     )
+    // 父層更新儲存狀態前，連按或按 Enter 仍可能再次送出。
+    submitting.current = true
     try {
       await onSubmit(payload)
     } catch (error) {
@@ -131,6 +134,8 @@ export function AscentForm({
         message: !initialData && isAscentSaveUncertain(error) ? t('saveUncertain') : undefined,
       })
       return
+    } finally {
+      submitting.current = false
     }
     setPhotos([])
     onOpenChange(false)

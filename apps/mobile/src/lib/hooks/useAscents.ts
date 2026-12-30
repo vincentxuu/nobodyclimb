@@ -2,6 +2,7 @@ import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { CREATE_ASCENT_PATH } from '@nobodyclimb/constants'
 import { generateOperationId } from '@nobodyclimb/utils'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { apiClient } from '@/lib/api'
 import type { AscentType } from '@/lib/constants/ascent'
 import { useAuthStore } from '@/store/authStore'
@@ -117,6 +118,9 @@ function useAscentWrite(owner: string | undefined, operation: string) {
 }
 
 export function getCreateAscentErrorMessage(error: unknown) {
+  if (isAxiosError(error) && error.response?.status === 401) {
+    return '登入已失效，請重新登入後再試一次。'
+  }
   return isAscentSaveUncertain(error)
     ? '無法確認是否已儲存，請先查看個人攀登紀錄，避免重複新增。'
     : '新增失敗，請確認欄位後再試一次。'
