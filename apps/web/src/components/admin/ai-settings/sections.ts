@@ -128,8 +128,8 @@ export const SECTIONS: SectionDef[] = [
           {
             key: 'ai_mode',
             label: '執行模式',
-            placeholder: 'agent',
-            hint: 'Agent：LLM 每輪判斷呼叫哪些工具、呼叫幾次，靈活但成本較不可預測。Pipeline：tool-selection 一次性分類後走預設流程，行為確定性高、成本可控',
+            placeholder: 'pipeline',
+            hint: 'Agent 每輪選擇工具，成本可能隨呼叫次數變動。Pipeline 依預設流程回答。攀岩目標草稿需使用 Agent，會員須登入，技能也要能使用已啟用的 draft_goal_change。',
             kind: 'select',
             options: [
               { value: 'agent', label: 'Agent — LLM 即時編排工具' },
@@ -151,7 +151,7 @@ export const SECTIONS: SectionDef[] = [
           {
             key: 'rag_strategy',
             label: 'RAG 策略（Pipeline 模式）',
-            placeholder: 'thorough',
+            placeholder: 'baseline',
             hint: 'fast = 低延遲；thorough = 完整精排；corrective = 檢索品質修正；deep = 子問題分解；custom = 自訂工具開關；agentic = 多輪動態搜尋；auto = 依複雜度自動選擇',
             kind: 'select',
             options: [

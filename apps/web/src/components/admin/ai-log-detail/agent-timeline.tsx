@@ -380,7 +380,7 @@ function AgentWaterfallChart({
   )
 }
 
-function AgentCostCard({ pipelineTrace }: { pipelineTrace: AILogDetail['pipeline_trace'] }) {
+export function AgentCostCard({ pipelineTrace }: { pipelineTrace: AILogDetail['pipeline_trace'] }) {
   const stats = pipelineTrace?.per_model_stats
   if (!stats || stats.length === 0) return null
 
@@ -414,7 +414,11 @@ function AgentCostCard({ pipelineTrace }: { pipelineTrace: AILogDetail['pipeline
             {stats.map((m, i) => (
               <tr key={i} className="hover:bg-wb-05">
                 <td className="px-4 py-2 text-wb-60">{m.provider}</td>
-                <td className="px-4 py-2 font-mono text-wb-70">{m.model.split('/').pop()}</td>
+                <td className="px-4 py-2 font-mono text-wb-70">
+                  {m.model.split('/').pop()}
+                  {m.cost_usd != null && <div>${m.cost_usd.toFixed(6)} USD</div>}
+                  {m.cost_twd != null && <div>NT${m.cost_twd.toFixed(4)}</div>}
+                </td>
                 <td className="px-3 py-2 text-right font-mono text-wb-70">
                   {(m.inputTokens ?? m.prompt_tokens ?? 0).toLocaleString()}
                 </td>

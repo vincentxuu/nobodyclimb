@@ -899,9 +899,7 @@ export function useUpdateAIConfig() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: updateAIConfig,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-ai-config'] })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-ai-config'] }),
   })
 }
 

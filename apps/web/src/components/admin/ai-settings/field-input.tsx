@@ -25,6 +25,11 @@ interface FieldInputProps {
 
 export function FieldInput({ field, value, dirty, onChange }: FieldInputProps) {
   const inputId = `cfg-${field.key}`
+  const legacyStrategy = field.key === 'rag_strategy' && value === 'react'
+  const unknownStrategy =
+    field.key === 'rag_strategy' &&
+    !legacyStrategy &&
+    !field.options?.some((opt) => opt.value === value)
   return (
     <div className="min-w-0">
       <label
@@ -37,10 +42,15 @@ export function FieldInput({ field, value, dirty, onChange }: FieldInputProps) {
       {field.kind === 'select' && field.options ? (
         <select
           id={inputId}
-          value={value ?? field.placeholder}
+          value={unknownStrategy ? field.placeholder : (value ?? field.placeholder)}
           onChange={(e) => onChange(e.target.value)}
           className={INPUT_CLASS}
         >
+          {legacyStrategy && (
+            <option value="react" disabled>
+              react（舊版，執行模式優先）
+            </option>
+          )}
           {field.options.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
@@ -65,8 +75,8 @@ export function FieldInput({ field, value, dirty, onChange }: FieldInputProps) {
           className={INPUT_CLASS}
         />
       )}
-      <p className="mt-1 text-[11px] leading-snug text-wb-60">{field.hint}</p>
-      <p className="mt-1 inline-block rounded bg-wb-5 px-1 py-0.5 font-mono text-[10px] text-wb-40">
+      <p className="mt-1 text-[11px] leading-snug text-wb-70">{field.hint}</p>
+      <p className="mt-1 inline-block rounded bg-wb-5 px-1 py-0.5 font-mono text-[10px] text-wb-70">
         {field.key}
       </p>
     </div>
