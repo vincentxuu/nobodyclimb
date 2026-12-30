@@ -32,16 +32,21 @@ on:
         required: false
         type: boolean
         default: false
+      prepare_preview_photos:
+        description: '僅在缺少時建立 Preview 私有照片桶並檢查，不部署。不可與 preflight_only 同選'
+        required: false
+        type: boolean
+        default: false
 
 # 同一分支依序部署，避免較舊的執行較晚完成而覆蓋較新的文章內容。
 concurrency:
-  group: deploy-api-${{ github.ref }}${{ inputs.preflight_only && '-preflight' || '' }}
+  group: deploy-api-${{ github.ref }}${{ (inputs.preflight_only || inputs.prepare_preview_photos) && '-preflight' || '' }}
   cancel-in-progress: false
 
 jobs:
   lint-and-typecheck:
     name: Lint & Type Check
-    if: github.event_name != 'workflow_dispatch' || !inputs.preflight_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.preflight_only && !inputs.prepare_preview_photos)
     runs-on: ubuntu-latest
 
     steps:
@@ -76,6 +81,11 @@ jobs:
     outputs:
       environment: ${{ steps.target.outputs.environment }}
     steps:
+      - name: Reject conflicting photo storage options
+        if: inputs.prepare_preview_photos && (inputs.preflight_only || inputs.environment != 'preview')
+        run: |
+          echo "::error::建立照片桶僅限 Preview，請勿同時選擇唯讀預檢。"
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -83,7 +93,13 @@ jobs:
         env:
           TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref == 'refs/heads/main' && 'production' || 'preview') }}
         run: echo "environment=$TARGET" >> "$GITHUB_OUTPUT"
+      - name: Prepare and verify missing Preview photo bucket
+        if: github.event_name == 'workflow_dispatch' && inputs.prepare_preview_photos && !inputs.preflight_only && inputs.environment == 'preview'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 -I scripts/release/verify_ascent_photos.py preview --prepare-preview
       - name: Verify ASCENT_PHOTOS before D1
+        if: ${{ !inputs.prepare_preview_photos }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TARGET: ${{ steps.target.outputs.environment }}
@@ -93,7 +109,7 @@ jobs:
     name: Deploy to Cloudflare
     runs-on: ubuntu-latest
     needs: [lint-and-typecheck, photo-storage]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.preflight_only)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.preflight_only && !inputs.prepare_preview_photos)
 
     steps:
       - name: Checkout

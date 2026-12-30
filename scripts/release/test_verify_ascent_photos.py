@@ -1,8 +1,11 @@
 import json
+import subprocess
+import sys
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-from verify_ascent_photos import CONFIG, CheckFailed, check, configured_bucket, request
+from verify_ascent_photos import CONFIG, CheckFailed, check, configured_bucket, request, verify
 
 
 class PrivatePhotosTest(unittest.TestCase):
@@ -101,3 +104,100 @@ class PrivatePhotosTest(unittest.TestCase):
         self.assertNotIn("d1 migrations apply", verify)
         self.assertEqual(deploy.count("d1 migrations apply"), 2)
         self.assertNotIn("steps.env.outputs.environment", deploy)
+
+    def test_prepare_is_opt_in_and_does_not_deploy(self):
+        workflow = (CONFIG.parents[1] / ".github/workflows/deploy-api.yml").read_text()
+        setup, deploy = workflow.split("\n  deploy:\n")
+        self.assertIn("default: false", setup.split("prepare_preview_photos:\n", 1)[1].split("\n\n", 1)[0])
+        self.assertIn("!inputs.preflight_only && !inputs.prepare_preview_photos", deploy)
+        self.assertIn("inputs.prepare_preview_photos && (inputs.preflight_only || inputs.environment != 'preview')", setup)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.prepare_preview_photos", setup)
+        self.assertEqual(workflow.count("--prepare-preview"), 1)
+
+    def test_prepare_requires_the_full_flag(self):
+        script = Path(__file__).with_name("verify_ascent_photos.py")
+        result = subprocess.run(
+            [sys.executable, "-I", str(script), "preview", "--p"],
+            env={}, capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--p", result.stderr)
+
+    def exercise(self, responses, environment="preview", *, prepare_preview=False):
+        with patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": "test-only"}), patch(
+            "verify_ascent_photos.HTTPSConnection"
+        ) as connection:
+            client = connection.return_value
+            self.http = client.request
+            client.getresponse.side_effect = [
+                Mock(status=status, read=Mock(return_value=json.dumps(body).encode()))
+                for status, body in responses
+            ]
+            verify(self.config, environment, prepare_preview=prepare_preview)
+
+    def ok(self, result):
+        return 200, {"success": True, "result": result}
+
+    @patch("builtins.print")
+    def test_creation_requires_a_missing_preview_bucket_then_rechecks_public_domains(self, _print):
+        account, name = configured_bucket(self.config, "preview")
+        base = f"/client/v4/accounts/{account}/r2/buckets"
+        self.exercise([
+            (404, {}), self.ok({"name": "nobodyclimb-storage-preview"}), self.ok({"buckets": []}),
+            self.ok({"name": name}), *(self.ok(result) for result in self.results.values()),
+        ], prepare_preview=True)
+        calls = self.http.call_args_list
+        self.assertEqual([call.args[:2] for call in calls], [
+            ("GET", f"{base}/{name}"),
+            ("GET", f"{base}/nobodyclimb-storage-preview"),
+            ("GET", f"{base}?name_contains={name}"),
+            ("POST", base),
+            *(("GET", f"{base}/{name}{suffix}") for suffix in self.results),
+        ])
+        self.assertEqual(json.loads(calls[3].kwargs["body"]), {"name": name})
+
+    @patch("builtins.print")
+    def test_no_retry_or_success_after_failed_create_or_unverified_privacy(self, _print):
+        before = [(404, {}), self.ok({"name": "nobodyclimb-storage-preview"}), self.ok({"buckets": []})]
+        photo = self.ok({"name": self.bucket})
+        for after in (
+            [(403, {})], [(409, {})], [(302, {})], [self.ok({"name": "other"})],
+            [photo, (404, {})], [photo, photo, self.ok({"enabled": True})],
+            [photo, photo, self.ok({"enabled": False}), self.ok({"domains": [{"enabled": True}]})],
+        ):
+            with self.subTest(after=after), self.assertRaises(CheckFailed):
+                self.exercise(before + after, prepare_preview=True)
+            self.assertEqual(sum(call.args[0] == "POST" for call in self.http.call_args_list), 1)
+
+    def test_prepare_never_changes_existing_bucket_even_if_public(self):
+        for enabled in (True, False):
+            reads = [self.ok({"name": self.bucket}), self.ok({"enabled": enabled}), self.ok({"domains": []})]
+            if enabled:
+                with self.assertRaises(CheckFailed):
+                    self.exercise(reads, prepare_preview=True)
+            else:
+                self.exercise(reads, prepare_preview=True)
+            self.assertTrue(all(call.args[0] == "GET" for call in self.http.call_args_list))
+
+    def test_read_only_does_not_try_to_create_and_production_rejects_prepare(self):
+        for env in ("preview", "production"):
+            with self.subTest(env=env), self.assertRaises(CheckFailed):
+                self.exercise([(404, {})], environment=env)
+            self.assertEqual([call.args[0] for call in self.http.call_args_list], ["GET"])
+        with self.assertRaises(CheckFailed):
+            self.exercise([], environment="production", prepare_preview=True)
+        self.http.assert_not_called()
+
+    def test_no_write_on_access_error_ambiguous_bucket_or_unknown_account(self):
+        missing = (404, {})
+        reference = self.ok({"name": "nobodyclimb-storage-preview"})
+        for responses in (
+            [(403, {})], [(500, {})], [self.ok({"name": "other"})],
+            [self.ok({"name": self.bucket}), missing],
+            [missing, missing], [missing, self.ok({"name": "other"})],
+            [missing, reference, (403, {})], [missing, reference, self.ok({})],
+            [missing, reference, self.ok({"buckets": [{"name": self.bucket}]})],
+        ):
+            with self.subTest(responses=responses), self.assertRaises(CheckFailed):
+                self.exercise(responses, prepare_preview=True)
+            self.assertTrue(all(call.args[0] == "GET" for call in self.http.call_args_list))

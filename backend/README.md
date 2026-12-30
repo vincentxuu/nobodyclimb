@@ -160,7 +160,9 @@ API 只可切回保有隱私規則的版本。上線前請用未成年測試帳�
 | 預覽 | `nobodyclimb-ascent-photos-preview` |
 | 正式 | `nobodyclimb-ascent-photos-production` |
 
-在 Actions 的 Deploy API to Cloudflare Workers 選擇含有預檢程式的受信任分支，指定環境並勾選 `preflight_only`。此模式只跑 `Verify private ascent photo storage`，不會建立桶、套用 D1、部署或更新密鑰。**未勾選會走部署流程**。
+在 Actions 的 Deploy API to Cloudflare Workers 選擇含有預檢程式的受信任分支，指定環境並只勾選 `preflight_only`。此模式只跑 `Verify private ascent photo storage`，不會建立桶、套用 D1、部署或更新密鑰。**兩個選項都未勾選會走部署流程**。
+
+如果 Preview 尚未建立照片桶，可指定 `preview` 且只勾選 `prepare_preview_photos`。此模式不部署。只有照片桶回傳 404、同帳號的 `nobodyclimb-storage-preview` 可讀且依照片桶名篩選的結果為空，才會建立上表的預覽桶，並重新檢查公開網域。若已存在，只做檢查。無法確認時停止，請核對帳號和 R2 權限。兩個選項同時勾選，或在正式環境選擇建立，都會中止。準備完成後，請再獨立跑一次唯讀預檢。
 
 也可在 `backend/` 使用 Python 3.11 以上執行同一支程式。由本機安全環境提供 `CLOUDFLARE_API_TOKEN`，不要把密鑰寫在指令、檔案或日誌。每個環境都要確認設定中的帳號和桶名正確、沒有共用綁定、桶可讀取、r2.dev 關閉且沒有啟用中的自訂網域。
 
