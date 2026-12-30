@@ -133,6 +133,51 @@ it('放棄後重新讀取，避免顯示已處理項目', async () => {
   expect(get).toHaveBeenCalledTimes(2)
   expect(v.queryByText('續編')).toBeNull()
 })
+
+it.each([
+  ['確認建立', 'confirm', '已建立目標'],
+  ['放棄', 'discard', '已放棄這張草稿'],
+  ['復原', 'undo', '已復原這次變更'],
+])('同一張草稿連按%s，等待回應時只送出最先選擇的操作', async (label, action, result) => {
+  const v = setup()
+  await resume(v)
+  await v.findByText('確認建立')
+  if (action === 'undo') {
+    getGoals.mockResolvedValueOnce(ok([goal]))
+    post.mockResolvedValueOnce(ok({ goal_id: goal.id, undo_token: 'UNDO_PRIVATE' }))
+    fireEvent.press(v.getByText('確認建立'))
+    await v.findByText(goal.title)
+  }
+
+  post.mockClear()
+  let finish!: () => void
+  const response = action === 'confirm' ? { goal_id: goal.id, undo_token: 'UNDO_PRIVATE' } : {}
+  post.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve(ok(response))
+    })
+  )
+  const first = v.getByText(label)
+  const other = action === 'undo' ? null : v.getByText(action === 'confirm' ? '放棄' : '確認建立')
+  // 在 React 重繪停用按鈕前連按，涵蓋先確認再放棄與反向操作。
+  act(() => {
+    fireEvent.press(first)
+    fireEvent.press(first)
+    if (other) fireEvent.press(other)
+  })
+  expect(post.mock.calls.map(([path]) => path)).toEqual([`/goals/drafts/${card.id}/${action}`])
+  expect(v.queryByText(result)).toBeNull()
+  expect(v.queryAllByText(goal.title)).toHaveLength(action === 'undo' ? 1 : 0)
+
+  if (action === 'confirm') getGoals.mockResolvedValueOnce(ok([goal]))
+  await act(async () => finish())
+  await v.findByText(result)
+  if (action === 'confirm') await v.findByText(goal.title)
+  else await v.findByText('還沒有攀岩目標。')
+  expect(v.queryAllByText(goal.title)).toHaveLength(action === 'confirm' ? 1 : 0)
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
 it.each([404, 409, 410])('續編遇到 %s 不重試並更新清單', async (status) => {
   post.mockReset().mockRejectedValue({ response: { status } })
   const v = setup()
