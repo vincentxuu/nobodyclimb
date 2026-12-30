@@ -102,9 +102,9 @@ export type GoalBatchItem =
   | {
       operation_id: string
       action: 'create'
-      title: string
-      target: string
-      goal_type: string
+      title: string | null
+      target: string | null
+      goal_type: string | null
       target_date: string | null
       notes: string | null
     }

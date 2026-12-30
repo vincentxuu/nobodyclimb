@@ -354,9 +354,14 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
   const scrollRef = useRef<ScrollView>(null)
   const isNearBottomRef = useRef(true)
   const deletingRef = useRef<string | null>(null)
+  // 只在本帳號掛載期間保留已刪除的 ID，防止較早送出的歷史請求恢復舊對話。
+  const deletedIdsRef = useRef(new Set<string>())
   const [clearing, setClearing] = useState(false)
   const [clearFailed, setClearFailed] = useState(false)
-  const skipLatestRef = useRef(false)
+  // 切換對話時捨棄上一輪結果。單純瀏覽或取消歷史清單不會中斷目前的問答。
+  const conversationRef = useRef(0)
+  const historyRequestRef = useRef(0)
+  const blankSessionRef = useRef<Promise<ChatSession> | null>(null)
   const sessionIdRef = useRef<string | null>(null)
   const { isStreaming, run: runAskStream, stop: stopAskStream } = useAIAskStream()
   const [isOpen, setIsOpen] = useState(false)
@@ -393,6 +398,17 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
     [revokeChat]
   )
 
+  const rememberSessions = useCallback((history: ChatSession[]) => {
+    const visible = history.filter((session) => !deletedIdsRef.current.has(session.id))
+    setSessions(visible)
+    return visible
+  }, [])
+
+  const markDeleted = useCallback((sessionId: string) => {
+    deletedIdsRef.current.add(sessionId)
+    setSessions((prev) => prev.filter((s) => s.id !== sessionId))
+  }, [])
+
   const updateSessionId = useCallback((sessionId: string | null) => {
     setClearFailed(false)
     sessionIdRef.current = sessionId
@@ -413,14 +429,16 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
         if (!cancelled && ownsSession()) setQuota(latest)
       })
       .catch(handleError)
+    const request = historyRequestRef.current
+    const canLoad = () => !cancelled && ownsSession() && request === historyRequestRef.current
     getChatSessions(userId)
       .then(async (history) => {
-        if (cancelled || !ownsSession()) return
-        setSessions(history)
-        const latest = history[0]
-        if (!latest || skipLatestRef.current || sessionIdRef.current || messages.length) return
+        if (!canLoad()) return
+        const latest = rememberSessions(history)[0]
+        if (!latest || conversationRef.current || sessionIdRef.current || messages.length) return
         const savedMessages = await getChatMessages(latest.id, userId)
-        if (cancelled || !ownsSession()) return
+        if (!canLoad() || deletedIdsRef.current.has(latest.id) || deletingRef.current === latest.id)
+          return
         updateSessionId(latest.id)
         isNearBottomRef.current = true
         setMessages(savedMessages.map(toChatMessage))
@@ -430,7 +448,16 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
     return () => {
       cancelled = true
     }
-  }, [isAuthenticated, isOpen, messages.length, ownsSession, updateSessionId, handleDenied, userId])
+  }, [
+    isAuthenticated,
+    isOpen,
+    messages.length,
+    ownsSession,
+    updateSessionId,
+    handleDenied,
+    userId,
+    rememberSessions,
+  ])
 
   useEffect(() => {
     if (!isOpen) return
@@ -456,15 +483,44 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
     setIsOpen(true)
   }
 
-  // 沒有既有對話時等到實際送出才建立，避免開窗與第一次提問同時建兩個對話。
+  // 新增按鈕與首次送出共用同一個空白對話。建立失敗後可再次嘗試。
   const ensureSession = useCallback(async () => {
     if (!userId || !ownsSession()) return null
     if (sessionIdRef.current) return sessionIdRef.current
-    const session = await createChatSession(userId)
-    if (!ownsSession()) return null
-    updateSessionId(session.id)
-    return session.id
+    const conversation = conversationRef.current
+    const pending = blankSessionRef.current ?? createChatSession(userId)
+    blankSessionRef.current = pending
+    try {
+      const session = await pending
+      if (!ownsSession() || conversation !== conversationRef.current) return null
+      if (!sessionIdRef.current) updateSessionId(session.id)
+      return session.id
+    } catch (error) {
+      if (blankSessionRef.current === pending) blankSessionRef.current = null
+      throw error
+    }
   }, [ownsSession, updateSessionId, userId])
+
+  const replaceConversation = useCallback(
+    (sessionId: string | null, next: ChatMessage[]) => {
+      conversationRef.current += 1
+      historyRequestRef.current += 1
+      // 切到已存在的對話才需要放棄建立中的空白對話，連按新增仍沿用同一個 POST。
+      if (sessionId) blankSessionRef.current = null
+      stopAskStream()
+      setIsSubmitting(false)
+      setIsRegenerating(false)
+      updateSessionId(sessionId)
+      isNearBottomRef.current = true
+      messagesRef.current = next
+      setMessages(next)
+      setSuggestions(sessionId ? [] : getRandomSuggestions())
+      setShowHistory(false)
+      setShowLoginPrompt(false)
+      setShowConfirmClear(false)
+    },
+    [stopAskStream, updateSessionId]
+  )
 
   // 送出一次問答（新問題與重新生成共用）：先放一則串流中的 assistant 訊息，再隨串流更新
   // 帶 session_id 時 user / assistant 訊息由後端寫入，前端不另外儲存
@@ -477,6 +533,8 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
       replacedMessage?: ChatMessage
     ) => {
       if (!userId) return
+      historyRequestRef.current += 1
+      const conversation = conversationRef.current
       const assistantId = createMessageId()
       // 只替換該則物件，其餘訊息維持同參考，讓 memo 的 MessageBubble 不重繪
       const patchAssistant = (patch: Partial<ChatMessage>) =>
@@ -510,12 +568,13 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
       let sessionId: string | null
       try {
         sessionId = await ensureSession()
+        if (conversation !== conversationRef.current) return
         if (!sessionId || !ownsSession()) {
           if (mounted.current) restoreReplaced('登入狀態已變更，請重新確認後再試。')
           return
         }
       } catch (error) {
-        if (handleDenied(error)) return
+        if (handleDenied(error) || conversation !== conversationRef.current) return
         if (replacedMessage) {
           restoreReplaced('無法建立 AI 對話，請稍後再試。')
         } else {
@@ -528,6 +587,8 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
         return
       }
 
+      // 開始問答才消耗這個空白對話，避免兩次點擊之間 POST 已完成而重複建立。
+      blankSessionRef.current = null
       let streamedDrafts: GoalDraftCardData[] | undefined
       const outcome = await runAskStream(
         {
@@ -539,7 +600,7 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
           ...(isRegenerate ? { no_cache: true } : {}),
         },
         ({ text, tools, drafts }) => {
-          if (!ownsSession()) return
+          if (!ownsSession() || conversation !== conversationRef.current) return
           patchAssistant({ content: text, tools, drafts })
           // 文字或工具更新會沿用原草稿陣列，不需逐字重讀。
           if (userId && drafts.length && drafts !== streamedDrafts) {
@@ -555,6 +616,9 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
           setMessages((current) => current.filter((message) => message.id !== assistantId))
         return
       }
+
+      if (outcome.status === 'error' && handleDenied(outcome.error)) return
+      if (conversation !== conversationRef.current) return
 
       if (outcome.status === 'done') {
         const { result } = outcome
@@ -599,7 +663,6 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
       }
 
       const { error } = outcome
-      if (handleDenied(error)) return
       if (error instanceof AIChatError) {
         const quotaData = error.quota
         if (quotaData) {
@@ -614,8 +677,19 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
               : current
           )
         }
-        // session 已不存在：下次送出時重新建立
-        if (error.code === 'session_not_found') updateSessionId(null)
+        // 其他裝置已刪除這段對話，下一次提問也不能帶入原問答。
+        if (error.code === 'session_not_found') {
+          markDeleted(sessionId)
+          replaceConversation(null, [
+            {
+              id: assistantId,
+              role: 'assistant',
+              content: getAIErrorMessage(error),
+              isError: true,
+            },
+          ])
+          return
+        }
       }
 
       if (outcome.partialText || outcome.drafts.length > 0) {
@@ -631,7 +705,16 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
         patchAssistant({ content: getAIErrorMessage(error), status: undefined, isError: true })
       }
     },
-    [ensureSession, runAskStream, updateSessionId, ownsSession, queryClient, userId, handleDenied]
+    [
+      ensureSession,
+      runAskStream,
+      markDeleted,
+      replaceConversation,
+      ownsSession,
+      queryClient,
+      userId,
+      handleDenied,
+    ]
   )
 
   const handleSubmit = useCallback(
@@ -650,7 +733,8 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
         content: query,
       }
 
-      const chatHistory = toChatHistory(messages)
+      const conversation = conversationRef.current
+      const chatHistory = toChatHistory(messagesRef.current)
 
       setMessages((current) => [...current, userMessage])
       setInput('')
@@ -661,14 +745,15 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
       try {
         await runAsk({ query, chat_history: chatHistory }, false)
       } finally {
-        setIsSubmitting(false)
+        if (conversation === conversationRef.current) setIsSubmitting(false)
       }
     },
-    [isAuthenticated, isRegenerating, isSubmitting, messages, runAsk]
+    [isAuthenticated, isRegenerating, isSubmitting, runAsk]
   )
 
   const handleRegenerate = useCallback(async () => {
     if (deletingRef.current || isSubmitting || isRegenerating) return
+    const conversation = conversationRef.current
     const current = messagesRef.current
     const lastMessage = current[current.length - 1]
     if (!lastMessage || !canRegenerateMessage(lastMessage)) return
@@ -691,7 +776,7 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
     try {
       await runAsk({ query: lastUserMessage.content, chat_history: chatHistory }, true, lastMessage)
     } finally {
-      setIsRegenerating(false)
+      if (conversation === conversationRef.current) setIsRegenerating(false)
     }
   }, [isRegenerating, isSubmitting, runAsk])
 
@@ -706,7 +791,7 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
       try {
         await deleteChatSession(sessionId, userId)
         if (!ownsSession()) return
-        setSessions((prev) => prev.filter((s) => s.id !== sessionId))
+        markDeleted(sessionId)
         if (sessionIdRef.current !== sessionId) return
       } catch (error) {
         if (!handleDenied(error) && ownsSession() && sessionIdRef.current === sessionId)
@@ -717,63 +802,66 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
         setClearing(false)
       }
     }
-    skipLatestRef.current = true
-    setMessages([])
-    setSuggestions(getRandomSuggestions())
-    setShowLoginPrompt(false)
-    updateSessionId(null)
-  }, [ownsSession, isSubmitting, isRegenerating, updateSessionId, handleDenied, userId])
+    replaceConversation(null, [])
+  }, [
+    ownsSession,
+    isSubmitting,
+    isRegenerating,
+    replaceConversation,
+    markDeleted,
+    handleDenied,
+    userId,
+  ])
 
   const handleNewChat = useCallback(async () => {
     if (!userId || !ownsSession()) return
-    stopAskStream()
-    setMessages([])
-    setSuggestions(getRandomSuggestions())
-    setShowLoginPrompt(false)
-    setShowConfirmClear(false)
-    updateSessionId(null)
-
+    replaceConversation(null, [])
     try {
-      const session = await createChatSession(userId)
-      if (!ownsSession()) return
-      updateSessionId(session.id)
-      const latest = await getChatSessions(userId)
-      if (ownsSession()) setSessions(latest)
+      await ensureSession()
     } catch (error) {
       handleDenied(error)
     }
-  }, [ownsSession, stopAskStream, updateSessionId, handleDenied, userId])
+  }, [ownsSession, replaceConversation, ensureSession, handleDenied, userId])
 
   const handleOpenHistory = useCallback(async () => {
     if (!userId || !ownsSession()) return
+    const request = ++historyRequestRef.current
     try {
       const latest = await getChatSessions(userId)
-      if (ownsSession()) setSessions(latest)
+      if (ownsSession() && request === historyRequestRef.current) rememberSessions(latest)
     } catch (error) {
       if (handleDenied(error)) return
     }
-    if (ownsSession()) setShowHistory(true)
-  }, [ownsSession, handleDenied, userId])
+    if (ownsSession() && request === historyRequestRef.current) setShowHistory(true)
+  }, [ownsSession, handleDenied, userId, rememberSessions])
 
   const handleSwitchSession = useCallback(
     async (sessionId: string) => {
-      if (!userId || !ownsSession()) return
+      if (!userId || !ownsSession() || deletedIdsRef.current.has(sessionId)) return
+      const request = ++historyRequestRef.current
       try {
         const savedMessages = await getChatMessages(sessionId, userId)
-        if (!ownsSession()) return
-        stopAskStream()
-        updateSessionId(sessionId)
-        isNearBottomRef.current = true
-        setMessages(savedMessages.map(toChatMessage))
-        setSuggestions([])
-        setShowHistory(false)
-        setShowConfirmClear(false)
+        if (!ownsSession() || request !== historyRequestRef.current) return
+        // 訊息若先於刪除結果抵達，保留使用者目前所在的對話。
+        if (deletingRef.current === sessionId || deletedIdsRef.current.has(sessionId)) return
+        replaceConversation(sessionId, savedMessages.map(toChatMessage))
       } catch (error) {
         handleDenied(error)
       }
     },
-    [ownsSession, stopAskStream, updateSessionId, handleDenied, userId]
+    [ownsSession, replaceConversation, handleDenied, userId]
   )
+
+  const handleBack = () => {
+    historyRequestRef.current += 1
+    setShowHistory(false)
+  }
+
+  const handleClose = () => {
+    handleBack()
+    setIsOpen(false)
+    setShowConfirmClear(false)
+  }
 
   const handleLogin = () => {
     setIsOpen(false)
@@ -800,7 +888,7 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
         <MessageCircle size={24} color="#FFFFFF" />
       </Pressable>
 
-      <Modal visible={isOpen} animationType="slide" onRequestClose={() => setIsOpen(false)}>
+      <Modal visible={isOpen} animationType="slide" onRequestClose={handleClose}>
         <SafeAreaView style={styles.modal}>
           <KeyboardAvoidingView
             style={styles.keyboardView}
@@ -867,17 +955,14 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
                   <IconButton
                     icon={<ChevronLeft size={20} color={SEMANTIC_COLORS.textMuted} />}
                     variant="ghost"
-                    onPress={() => setShowHistory(false)}
+                    accessibilityLabel="返回對話"
+                    onPress={handleBack}
                   />
                 )}
                 <IconButton
                   icon={<X size={22} color={SEMANTIC_COLORS.textMain} />}
                   variant="ghost"
-                  onPress={() => {
-                    setIsOpen(false)
-                    setShowHistory(false)
-                    setShowConfirmClear(false)
-                  }}
+                  onPress={handleClose}
                 />
               </View>
             </View>

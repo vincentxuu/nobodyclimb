@@ -70,12 +70,26 @@ describe('useMyAscentStats', () => {
 })
 
 describe('useCreateAscent', () => {
-  it('posts to /ascents and invalidates queries', async () => {
+  it('透過支援隱私設定的 API 新增攀登紀錄', async () => {
     mockedApiClient.post.mockResolvedValueOnce({ data: { data: { id: 'abc' } } })
     const { result } = renderHook(() => useCreateAscent(), { wrapper: createWrapper() })
     act(() => result.current.mutate({ ascent_type: 'redpoint', route_id: 'r1' }))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(mockedApiClient.post).toHaveBeenCalledWith('/ascents', expect.any(Object), aliceConfig)
+    expect(mockedApiClient.post).toHaveBeenCalledWith(
+      '/ascents/with-privacy',
+      expect.any(Object),
+      aliceConfig
+    )
+  })
+  it('舊 API 不支援隱私設定時不退回預設公開的路徑', async () => {
+    const error = { response: { status: 404 } }
+    mockedApiClient.post.mockRejectedValueOnce(error)
+    const body = { ascent_type: 'redpoint', route_id: 'r1' } as const
+    const { result } = renderHook(() => useCreateAscent(), { wrapper: createWrapper() })
+    act(() => result.current.mutate(body))
+    await waitFor(() => expect(result.current.error).toBe(error))
+    expect(mockedApiClient.post).toHaveBeenCalledTimes(1)
+    expect(mockedApiClient.post).toHaveBeenCalledWith('/ascents/with-privacy', body, aliceConfig)
   })
 })
 

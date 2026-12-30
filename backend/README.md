@@ -144,9 +144,15 @@ wrangler kv:namespace create CACHE
 wrangler r2 bucket create nobodyclimb-storage
 ```
 
+#### 攀登紀錄的部署與回滾
+
+同一次推送至 `develop` 或 `main` 同時觸發 Web 和 API 時，Web 會等待同分支、同一提交的 API 部署工作及 Worker 發布步驟成功。手動預檢不能放行，部署失敗或逾時會停止 Web 發布。僅變更 Web 時無需等待 API，Preview 後續的 Golden 評測獨立執行。
+
+API 只可切回保有隱私規則的版本。上線前請用未成年測試帳號驗證新舊新增路徑皆預設私密，匿名路線與排行榜均不包含該筆紀錄或統計。若無相容版本，應保留現有隱私處理並發布修復版。舊 Worker 會將舊客戶端的新增預設公開，公開排行榜也可能計入私密紀錄。若已發生混用，先限制相關寫入及公開查詢，核對受影響時段的紀錄與統計。切回新版不會自動收回已公開的紀錄。
+
 #### 攀登紀錄的私有照片
 
-在套用 `0096_ascent_photos.sql` 或部署 Worker 前，確認 `wrangler.toml` 的 `ASCENT_PHOTOS` 指向對應環境的獨立私有桶。API 部署工作流會在 D1 遷移前查核桶與公開網域，無法確認時停止。Web 與 API 分開部署，合併含前後端變更的 PR 前應先完成預檢。
+在套用 `0096_ascent_photos.sql` 或部署 Worker 前，確認 `wrangler.toml` 的 `ASCENT_PHOTOS` 指向對應環境的獨立私有桶。API 部署工作流會在 D1 遷移前查核桶與公開網域，無法確認時停止。合併含前後端變更的 PR 前應先完成預檢。
 
 | 環境 | Bucket |
 |---|---|
@@ -325,12 +331,15 @@ API 文檔（開發伺服器啟動後可訪問）：
 
 ### 攀爬記錄 `/api/v1/ascents`
 
+Web 與手機新增時使用 `POST /with-privacy?expected_user_id=<使用者 ID>`。帳號設定未填或未成年時預設私密。逐筆公開需同時傳送 `is_public: true` 與 `visibility_confirmed: true`。API 回滾時若路徑不存在，保留表單並提示失敗，禁止改送舊路徑，避免舊版將紀錄預設公開。
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/` | 取得當前使用者的攀爬記錄 |
 | GET | `/stats` | 取得攀爬統計 |
 | GET | `/:id` | 取得單筆攀爬記錄 |
-| POST | `/` | 新增攀爬記錄 |
+| POST | `/with-privacy` | 新增攀爬記錄，預設沿用帳號隱私設定 |
+| POST | `/` | 供舊客戶端使用，新版 API 套用相同隱私規則 |
 | PUT | `/:id` | 更新攀爬記錄 |
 | DELETE | `/:id` | 刪除攀爬記錄 |
 | GET | `/route/:routeId/public` | 取得路線的公開攀爬記錄 |

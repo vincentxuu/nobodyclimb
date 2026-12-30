@@ -1,5 +1,6 @@
 'use client'
 
+import { CREATE_ASCENT_PATH } from '@nobodyclimb/constants'
 import { useCallback, useState } from 'react'
 import apiClient from '@/lib/api/client'
 import type {
@@ -114,7 +115,7 @@ export function useAscents(userId?: string) {
       setError(null)
       try {
         const response = await apiClient.post<ApiResponse<UserRouteAscent>>(
-          '/ascents',
+          CREATE_ASCENT_PATH,
           data,
           ownerConfig(userId)
         )

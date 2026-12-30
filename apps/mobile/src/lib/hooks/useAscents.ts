@@ -1,3 +1,4 @@
+import { CREATE_ASCENT_PATH } from '@nobodyclimb/constants'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 import type { AscentType } from '@/lib/constants/ascent'
@@ -118,7 +119,7 @@ export function useCreateAscent() {
   return useMutation({
     ...useAscentWrite(owner, 'create'),
     mutationFn: async (body: CreateAscentPayload) => {
-      const { data } = await apiClient.post('/ascents', body, ownerConfig(owner))
+      const { data } = await apiClient.post(CREATE_ASCENT_PATH, body, ownerConfig(owner))
       checkOwner(owner)
       return data.data
     },

@@ -38,3 +38,6 @@ export const RETRY_CONFIG = {
  * API 版本
  */
 export const API_VERSION = 'v1'
+
+/** 舊版 POST /ascents 會將未指定可見範圍的紀錄公開。此路徑若不支援，請保留表單，勿降級重送。 */
+export const CREATE_ASCENT_PATH = '/ascents/with-privacy'

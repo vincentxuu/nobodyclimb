@@ -218,6 +218,7 @@ export function useChatSession({
     userResetRef.current = true
     cancelRun(false)
     loadSeqRef.current++
+    messagesRef.current = []
     setMessages([])
     setShowLoginPrompt(false)
     updateSessionId(null)
@@ -225,7 +226,6 @@ export function useChatSession({
 
   const clearAccount = useCallback(() => {
     resetConversation()
-    messagesRef.current = []
     quotaRef.current = null
     deletedIds.current = new Set()
     deletingRef.current = null
@@ -279,7 +279,7 @@ export function useChatSession({
 
   // 錯誤統一處理：串流 / 非串流、送出 / 重新生成共用這一份
   const handleRequestError = useCallback(
-    (messageId: string, error: AIRequestError) => {
+    (messageId: string, error: AIRequestError, newQuestion?: string) => {
       if (handleDenied(error)) return
       let messageError: ChatMessageData['error'] = { code: error.code }
       if (error.code === 'quota_exceeded') {
@@ -289,8 +289,24 @@ export function useChatSession({
         // rate_limited / token_quota_exceeded：回應沒有完整配額，向後端重取
         void loadQuota()
       } else if (error.code === 'session_not_found') {
-        // session 已被刪除或不屬於目前使用者：丟掉，下次送出時會建立新的
-        updateSessionId(null)
+        // 同步清掉已刪對話、舊票證和未完成的回覆。只保留本次新輸入的問題，
+        // 重新生成的提問屬於已刪歷史，不可帶進下一段對話。
+        const sid = sessionIdRef.current
+        if (sid && userId) publishSessionDeleted(userId, sid)
+        else resetConversation()
+        const next: ChatMessageData[] = []
+        if (newQuestion) next.push({ id: crypto.randomUUID(), role: 'user', content: newQuestion })
+        next.push({
+          id: messageId,
+          role: 'assistant',
+          content: '',
+          isStreaming: false,
+          status: 'error',
+          error: messageError,
+        })
+        messagesRef.current = next
+        setMessages(next)
+        return
       }
       patchMessage(messageId, (m) => ({
         ...m,
@@ -300,7 +316,7 @@ export function useChatSession({
         toolProgress: m.toolProgress?.filter((step) => step.status === 'done'),
       }))
     },
-    [handleDenied, loadQuota, patchMessage, updateSessionId]
+    [handleDenied, loadQuota, patchMessage, resetConversation, userId]
   )
 
   // 送出與重新生成共用的請求流程；呼叫前 busy 已鎖定、訊息列表已含佔位的 assistant 訊息
@@ -347,6 +363,9 @@ export function useChatSession({
         ...(regenerate ? { no_cache: true } : {}),
         ...(replaceLastAnswer ? { regenerate: true } : {}),
       }
+
+      const fail = (error: AIRequestError) =>
+        handleRequestError(assistantId, error, regenerate ? undefined : query)
 
       const finish = () => {
         abortControllerRef.current = null
@@ -400,7 +419,7 @@ export function useChatSession({
           })
         } catch (error) {
           if (isStale()) return
-          handleRequestError(assistantId, toAIRequestError(error))
+          fail(toAIRequestError(error))
           finish()
         }
         return
@@ -447,7 +466,7 @@ export function useChatSession({
           if (isStale()) return
           // 已收到的字保留在訊息裡，錯誤提示由 UI 依 status 顯示
           flushTokenQueue(assistantId)
-          handleRequestError(assistantId, error)
+          fail(error)
           finish()
         },
         abortController.signal,

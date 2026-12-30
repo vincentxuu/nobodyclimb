@@ -92,6 +92,37 @@ it.each(['default', 'private', 'public'])('從個人紀錄新增時，可選擇 
   expect(payload.visibility_confirmed).toBe(choice === 'public' ? true : undefined)
 })
 
+it.each([
+  '個人紀錄',
+  '路線頁',
+])('%s 新增失敗保留筆記與可見範圍，手動重試才再次送出', async (entry) => {
+  const onSubmit = jest.fn().mockRejectedValueOnce(new Error('Not Found')).mockResolvedValueOnce({})
+  const onOpenChange = jest.fn()
+  const props = { open: true, onSubmit, onOpenChange }
+  if (entry === '個人紀錄') {
+    render(<CreateAscentDialog {...props} />)
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Summit' } })
+    fireEvent.click(screen.getByRole('button', { name: /Summit/ }))
+  } else {
+    render(<AscentForm {...props} routeId="test-route" routeName="Summit" />)
+  }
+  const note = screen.getByLabelText(/筆記|notes/i)
+  const visibility = screen.getByLabelText('這筆紀錄的可見範圍')
+  fireEvent.change(note, { target: { value: '保留這筆心得' } })
+  fireEvent.change(visibility, { target: { value: 'private' } })
+  await act(async () => {
+    fireEvent.submit(visibility.closest('form')!)
+  })
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(note).toHaveValue('保留這筆心得')
+  expect(visibility).toHaveValue('private')
+  fireEvent.submit(visibility.closest('form')!)
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+  expect(onSubmit.mock.calls[1][0]).toEqual(onSubmit.mock.calls[0][0])
+  expect(onSubmit.mock.calls[1][0]).toMatchObject({ is_public: false, notes: '保留這筆心得' })
+})
+
 it.each([true, false])('編輯紀錄只送變更的媒體，移除最後一張 %s', async (remove) => {
   const onSubmit = jest.fn()
   const { container } = render(

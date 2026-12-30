@@ -422,9 +422,11 @@ ascentsRoutes.get(
 )
 
 // ============================================
-// POST /ascents - 新增攀爬記錄
+// 新客戶端只送 /with-privacy，遇到尚未支援帳號隱私設定的舊 API 就會停止寫入。
+// 保留 / 供既有客戶端使用，兩條路徑共用驗證與隱私規則。
 // ============================================
-ascentsRoutes.post(
+const createAscent = new Hono<{ Bindings: Env }>()
+createAscent.post(
   '/',
   describeRoute({
     tags: ['Ascents'],
@@ -565,6 +567,9 @@ ascentsRoutes.post(
     )
   }
 )
+
+ascentsRoutes.route('/', createAscent)
+ascentsRoutes.route('/with-privacy', createAscent)
 
 // ============================================
 // PUT /ascents/:id - 更新攀爬記錄

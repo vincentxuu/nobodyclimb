@@ -452,6 +452,52 @@ describe('useChatSession', () => {
     expect(calls[1].request.chat_history).toEqual([{ role: 'user', content: 'hi' }])
   })
 
+  it.each([false, true])('對話已刪除時不將舊問答帶入新對話，重新生成=%s', async (regenerate) => {
+    const { hook: widget } = await setup()
+    const { hook, calls } = await setup()
+    act(() => hook.result.current.send('舊對話的私人內容'))
+    act(() => calls[0].onDone(DONE))
+    expect(hook.result.current.messages).toHaveLength(2)
+    act(() => {
+      if (regenerate) hook.result.current.regenerate()
+      else hook.result.current.send('剛送出的新問題')
+    })
+    act(() => {
+      calls[1].onToken('尚未完成的回覆')
+      calls[1].onError({ code: 'session_not_found', status: 404 })
+    })
+    expect(hook.result.current.sessionId).toBeNull()
+    expect(hook.result.current.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      content: '',
+      error: { code: 'session_not_found' },
+    })
+    expect(hook.result.current.suggestedQuestions).toEqual([])
+    expect(widget.result.current.sessionId).toBeNull()
+    expect(mocked.deleteChatSession).not.toHaveBeenCalled()
+    act(() => hook.result.current.send('另一個問題'))
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[2].request.session_id).toBe('new')
+    expect(calls[2].request.chat_history).toEqual(
+      regenerate ? undefined : [{ role: 'user', content: '剛送出的新問題' }]
+    )
+    expect(hook.result.current.messages.map((m) => m.content)).not.toContain('舊對話的私人內容')
+  })
+
+  it('對話已刪除時同一輪事件送出下一問也不帶入已刪除的歷史', async () => {
+    const { hook, calls } = await setup()
+    act(() => hook.result.current.send('舊問題'))
+    act(() => calls[0].onDone(DONE))
+    act(() => hook.result.current.regenerate())
+    act(() => {
+      calls[1].onError({ code: 'session_not_found', status: 404 })
+      hook.result.current.send('新問題')
+    })
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[2].request.session_id).toBe('new')
+    expect(calls[2].request.chat_history).toBeUndefined()
+  })
+
   it('重新生成：走同一條串流路徑，帶 regenerate + no_cache，不重複 user 訊息', async () => {
     const { hook, calls } = await setup()
     act(() => hook.result.current.send('q1'))

@@ -698,12 +698,18 @@ function AscentFormContent({
 
   const handleFormSubmit = async (data: AscentFormData) => {
     if (uploading || isLoading) return
-    await onSubmit({
+    const payload = {
       ...withVisibility(data),
       photos: photos.length > 0 ? photos : undefined,
       youtube_url: data.youtube_url || null,
       instagram_url: data.instagram_url || null,
-    })
+    }
+    try {
+      await onSubmit(payload)
+    } catch {
+      // 個人頁已提示失敗。保留選定的路線及輸入內容，不自動重送。
+      form.setError('root.server', { type: 'server' })
+    }
   }
 
   return (

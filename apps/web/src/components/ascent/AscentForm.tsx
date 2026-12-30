@@ -116,9 +116,18 @@ export function AscentForm({
 
   const handleFormSubmit = async (data: AscentFormData) => {
     if (uploading || isLoading) return
-    await onSubmit(
-      changedAscentMedia(withVisibility(data, initialData?.is_public), photos, initialData)
+    const payload = changedAscentMedia(
+      withVisibility(data, initialData?.is_public),
+      photos,
+      initialData
     )
+    try {
+      await onSubmit(payload)
+    } catch {
+      // 呼叫端已提示失敗。保留表單及照片，讓使用者決定何時重試。
+      form.setError('root.server', { type: 'server' })
+      return
+    }
     setPhotos([])
     onOpenChange(false)
   }

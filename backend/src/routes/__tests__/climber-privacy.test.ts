@@ -222,6 +222,30 @@ describe('攀登隱私', () => {
       default_is_public: false,
     })
   })
+  it.each([
+    ['尚未設定', null, {}, false],
+    ['未成年', minor, {}, false],
+    ['成年', adult, {}, true],
+    ['成年預設私密', { ...adult, ascent_visibility: 'private' }, {}, false],
+    ['逐筆私密', adult, { is_public: false }, false],
+    ['未確認公開', minor, { is_public: true }, false],
+    ['已確認公開', minor, publish, true],
+  ] as const)('新版新增路徑依帳號及逐筆選擇決定公開範圍（%s）', async (_, settings, fields, visible) => {
+    if (settings) expect((await call(privacy, 'PUT', settings)).status).toBe(200)
+    const saved = await call('/ascents/with-privacy?expected_user_id=alice', 'POST', {
+      ...base,
+      ...fields,
+    })
+    expect(saved).toMatchObject({ status: 201, data: { user_id: 'alice', is_public: visible } })
+    expect((await call('/ascents/route/r', 'GET', undefined, 'bob')).data).toHaveLength(
+      visible ? 1 : 0
+    )
+  })
+  it('新版新增路徑拒絕換帳號後的請求，完全不寫入', async () => {
+    const saved = await call('/ascents/with-privacy?expected_user_id=bob', 'POST', base)
+    expect(saved.status).toBe(403)
+    expect(sql.prepare('SELECT id FROM user_route_ascents').all()).toEqual([])
+  })
   it('未成年和未填寫時預設私密，舊版硬編碼 true 也不公開', async () => {
     expect((await create()).data.is_public).toBe(false)
     await call(privacy, 'PUT', minor)

@@ -183,17 +183,29 @@ export async function nextDraftOperationId(
     ops.seen.create = n + 1
     return `${ops.prefix}:create:${n}`
   }
-  const previous = batch.filter((row) => row.action === 'create')
   const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase()
+  const previous = batch
+    .filter((row) => row.action === 'create')
+    .map((row) => {
+      // 安全攔截會清空提案。不能略過該筆，否則重送可能誤配同批其他新增卡。
+      if (
+        typeof row.title !== 'string' ||
+        typeof row.target !== 'string' ||
+        typeof row.goal_type !== 'string'
+      ) {
+        throw new GoalDraftError(409, 'BatchMismatch', '無法對應原批次，請重新提出變更')
+      }
+      return { ...row, title: normalize(row.title), target: normalize(row.target) }
+    })
   // 先從完整原批次辨認，再檢查本輪是否已配對。先排除用過的項目會讓
   // 同一項目的重複呼叫落到另一張同值卡，甚至把已放棄的內容移過去。
   const target = normalize(draft.target)
   const title = normalize(draft.title)
-  const byTarget = previous.filter((row) => normalize(row.target) === target)
-  const byTitle = previous.filter((row) => normalize(row.title) === title)
+  const byTarget = previous.filter((row) => row.target === target)
+  const byTitle = previous.filter((row) => row.title === title)
   let candidates = previous
   if (byTarget.length && byTitle.length) {
-    candidates = byTarget.filter((row) => normalize(row.title) === title)
+    candidates = byTarget.filter((row) => row.title === title)
   } else if (byTarget.length || byTitle.length) {
     candidates = byTarget.length ? byTarget : byTitle
   } else if (previous.length !== 1) {

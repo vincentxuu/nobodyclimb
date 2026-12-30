@@ -1,9 +1,10 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import AscentsPage from '@/app/[locale]/profile/ascents/page'
 import { RouteAscentsSection } from '@/components/crag/RouteAscentsSection'
 import apiClient from '@/lib/api/client'
+import { useAscents } from '@/lib/hooks/useAscents'
 
 jest.mock('@/lib/hooks', () => ({ useAuth: () => ({ ...mockAuth(), isSignedIn: !!mockUser }) }))
 jest.mock('@/i18n/navigation', () => ({
@@ -25,7 +26,7 @@ jest.mock('@/store/authStore', () => ({
 }))
 jest.mock('@/lib/api/client', () => ({
   __esModule: true,
-  default: { get: jest.fn(), delete: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), delete: jest.fn() },
 }))
 jest.mock('@/components/profile/layout/ProfilePageLayout', () => ({
   __esModule: true,
@@ -123,6 +124,19 @@ it('登入確認中與登出時不讀取私人資料', async () => {
   change(null)
   expect(screen.queryAllByText(/alice/)).toHaveLength(0)
   expect(get).toHaveBeenCalledTimes(2)
+})
+it('舊 API 無法套用帳號隱私設定時保留錯誤，不改用預設公開的新增路徑', async () => {
+  const error = Object.assign(new Error('Not Found'), { response: { status: 404 } })
+  jest.mocked(apiClient.post).mockRejectedValueOnce(error)
+  const { result } = renderHook(() => useAscents('alice'))
+  const body = { route_id: 'r', ascent_type: 'redpoint', ascent_date: '2026-01-01' } as const
+  await act(async () => {
+    await expect(result.current.createAscent(body)).rejects.toBe(error)
+  })
+  expect(apiClient.post).toHaveBeenCalledTimes(1)
+  expect(apiClient.post).toHaveBeenCalledWith('/ascents/with-privacy', body, {
+    params: { expected_user_id: 'alice' },
+  })
 })
 it('離線刪除不在換帳號後重送', async () => {
   const change = mount()

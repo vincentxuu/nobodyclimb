@@ -10,6 +10,7 @@ import type { ToolContext } from '../../services/agent/types'
 import {
   cleanupExpiredGoalDrafts,
   createGoalDraft,
+  discardGoalDraft,
   enableGoalDraftRecovery,
 } from '../../services/domain/goal-drafts'
 import { GoalService } from '../../services/domain/goals'
@@ -1464,6 +1465,62 @@ describe('目標頁找回已交付草稿', () => {
     )
     expect((await list()).data).toEqual([])
     expect((await request(card.id, 'resume', body)).status).toBe(410)
+  })
+  it.each([
+    null,
+    { action: 'progress', goal_id: 'a', current_value: '6' },
+    { action: 'achieve', goal_id: 'a' },
+  ] as const)('安全攔截清空新增提案後，重送拒絕配對且不影響同批其他卡片（%j）', async (change) => {
+    seed()
+    const prefix = 'req-blocked'
+    const blocked = await createGoalDraft(db, 'alice', create, prefix + ':create:0')
+    const sibling = change
+      ? await createGoalDraft(
+          db,
+          'alice',
+          { ...create, title: '同難度的另一項目標' },
+          prefix + ':create:1'
+        )
+      : null
+    const independent = change
+      ? await createGoalDraft(db, 'alice', change, prefix + ':' + change.action + '.a:0')
+      : null
+    await discardGoalDraft(db, 'alice', blocked.id, blocked.approval_token, 'safety')
+    const writes = () => sqlite.prepare('SELECT total_changes() AS n').get()
+    const before = writes()
+    const original = goals()
+    expect(
+      sqlite
+        .prepare('SELECT status, payload, goal_title FROM goal_drafts WHERE id=?')
+        .get(blocked.id)
+    ).toEqual({ status: 'discarded', payload: '{}', goal_title: null })
+    const cards: GoalDraftCard[] = []
+    const ctx = {
+      env: { DB: db },
+      userId: 'alice',
+      draftOperations: { prefix, seen: {} },
+      onDraft: async (card: GoalDraftCard) => {
+        cards.push(card)
+      },
+    } as ToolContext
+    const result = await draftGoalChangeTool.execute(create, ctx)
+    expect(result).toEqual({
+      error: '無法對應原批次，請使用者核對待確認清單後另行提出變更，不要自動重試。',
+    })
+    expect(draftGoalChangeTool.formatResult(result).metadata).toEqual({ rejected: true })
+    expect(cards).toEqual([])
+    expect(writes()).toEqual(before)
+    denied(await confirm(blocked))
+    expect(goals()).toEqual(original)
+    if (independent && sibling) {
+      expect(await draftGoalChangeTool.execute(change, ctx)).toEqual({ drafted: true })
+      expect(cards.map((card) => card.id)).toEqual([independent.id])
+      expect((await confirm(sibling)).status).toBe(200)
+    } else {
+      ctx.draftOperations = { prefix: 'req-separate', seen: {} }
+      expect(await draftGoalChangeTool.execute(create, ctx)).toEqual({ drafted: true })
+      expect(cards[0].id).not.toBe(blocked.id)
+    }
   })
   it('未交付、重送後遭攔截、捨棄的草稿不能找回，舊回應無法替重送版本開啟續編', async () => {
     const { card, body } = await issue()

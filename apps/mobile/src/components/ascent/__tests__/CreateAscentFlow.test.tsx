@@ -74,7 +74,7 @@ it('未逐筆指定公開範圍時交由伺服器判斷', () => {
   expect(v.getByText(/沿用帳號設定/)).toBeTruthy()
   fireEvent.press(v.getByText('新增記錄'))
   expect(apiClient.post).toHaveBeenCalledWith(
-    '/ascents',
+    '/ascents/with-privacy',
     expect.objectContaining({ route_id: 'r' }),
     { params: { expected_user_id: 'alice' } }
   )
