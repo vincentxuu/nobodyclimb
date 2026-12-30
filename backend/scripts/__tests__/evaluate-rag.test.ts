@@ -319,9 +319,16 @@ it.each(['charged', 'different', 'missing', 'extra', 'failure', 'bad-flag', 'raw
   }, 15000
 )
 
-it('普通題目即使收到固定安全卡，沒有原始紀錄仍停止', async () => {
-  const { code, report } = await preview([], { REMAINING: '1000', FIXED_NOTICE: 'unexpected' })
+it.each([
+  ['unexpected', 'unexpected_safety'],
+  ['missing-id', 'missing_query_id'],
+  ['missing-trace', 'missing_pipeline_trace'],
+])('普通題目缺少原始紀錄仍停止，只回報固定分類 %s', async (mode, reason) => {
+  const { code, report, stdout, stderr } = await preview([], { REMAINING: '1000', FIXED_NOTICE: mode })
   expect(code).toBe(2)
   expect(report.results).toHaveLength(1)
-  expect(report.results[0].details.error).toBe('未取得本人評測紀錄')
+  expect(report.results[0].details).toEqual({ error: '未取得本人評測紀錄', reason })
+  expect(stdout.includes('trace:fixture')).toBe(mode === 'missing-trace')
+  expect(stderr).toContain(reason)
+  expect(stderr + stdout + JSON.stringify(report)).not.toContain('PRIVATE')
 }, 15000)

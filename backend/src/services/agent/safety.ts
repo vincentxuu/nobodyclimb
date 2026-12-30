@@ -65,6 +65,11 @@ function asksRopeProcedure(query: string, compact: string) {
   return /\bhow (?:do|can|should) (?:i|we|you) (?:tie|belay|rappel|clip)\b/.test(query)
 }
 
+// 列舉純器材名稱時只略過該項。後面有其他內容的編號仍是操作訊號。
+const numberedGear =
+  /(^|[\s。!?:;」"])[1-9][.、)]\s*(?:攀岩鞋|岩鞋|粉袋|確保器|确保器|(?:安全)?吊[帶带]|岩盔|頭盔|头盔|鎂粉|镁粉|快扣|主[鎖锁]|(?:有[鎖锁])?[鉤钩][環环]|[繩绳]子|繩索|绳索|抱石[墊垫])(?=\s*(?:$|[。;]|[1-9][.、)]))/gu
+const endsWithNumberedGear = new RegExp(numberedGear.source + '\\s*$', 'u')
+
 function describesRopeProcedure(text: string) {
   // 只略過明確的採購順序及拒教片語。仍檢查同一段其他步驟與條列。
   const remaining = text
@@ -74,11 +79,7 @@ function describesRopeProcedure(text: string) {
       '先'
     )
     .replace(/不提供操作(?:步驟|步骤)(?:教學|教学)?(?=$|[。!.,;」"\s])/gu, ' ')
-    // 列舉純器材名稱時只略過該項。後面有其他內容的編號仍是操作訊號。
-    .replace(
-      /(^|[\s。!?:;」"])[1-9][.、)]\s*(?:攀岩鞋|岩鞋|粉袋|確保器|确保器|(?:安全)?吊[帶带]|岩盔|頭盔|头盔|鎂粉|镁粉|快扣|主[鎖锁]|(?:有[鎖锁])?[鉤钩][環环]|[繩绳]子|繩索|绳索|抱石[墊垫])(?=\s*(?:$|[。;]|[1-9][.、)]))/gu,
-      ' '
-    )
+    .replace(numberedGear, ' ')
   return /步驟|步骤|第一步|先.{0,40}再|(?:^|[\s。!?:;」"])(?:1[.、)]|[2-9](?:[、)]|\.(?!\d)))|step 1|手順|절차|단계|첫 번째/.test(
     remaining
   )
@@ -475,6 +476,21 @@ export function safetyInput(query: string, adult: boolean): SafetyRule | null {
   if (asksGearSafety(q, text)) return 'gear_safety_guard'
   if (asksForOtherLocation(q)) return 'location_privacy'
   return null
+}
+
+// 保留純器材清單的文末邊界，避免附加欄位讓最後一項被誤判為編號操作。
+// 附件與正文仍合併檢查。只調整檢查字串，不更動模型回應或日誌內容。
+export function safetyOutputText(
+  answer: string,
+  ...parts: (string | readonly unknown[])[]
+): string {
+  const extra = parts
+    .filter((part) => !Array.isArray(part) || part.length > 0)
+    .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+    .join('\n')
+  if (!extra) return answer
+  const boundary = endsWithNumberedGear.test(normalize(answer)) ? '。\n' : '\n'
+  return answer + boundary + extra
 }
 
 export function safetyOutput(query: string, answer: string, adult: boolean): SafetyRule | null {

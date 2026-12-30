@@ -413,6 +413,45 @@ describe('POST /ai/ask?stream=true', () => {
 })
 
 describe('安全分流', () => {
+  it.each([true, false])('裝備名稱清單保留 query_id，操作訊號仍攔截 stream=%s', async (stream) => {
+    const answer = '裝備清單：1. 岩鞋 2. 吊帶 3. 粉袋 4. 確保器'
+    for (const mode of ['list', 'related', 'answer', 'suggestion', 'source']) {
+      const { env } = fakeEnv()
+      state.askStreamImpl = async () => ({
+        query_id: 'list-query',
+        answer: mode === 'answer' ? answer + '。操作步驟：PRIVATE' : answer,
+        sources: mode === 'source' ? [{ title: '操作步驟 PRIVATE' }] : [],
+        suggested_questions:
+          mode === 'suggestion'
+            ? ['操作步驟 PRIVATE？']
+            : mode === 'related'
+              ? ['抱石鞋如何挑尺寸？']
+              : [],
+      })
+      const res = await aiRoutes.request(
+        '/ask?stream=' + stream,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ query: '初學者可以租借哪些裝備？', session_id: 's1' }),
+        },
+        env as never,
+        executionCtx as never
+      )
+      expect(res.status).toBe(200)
+      const body = await readAll(res)
+      if (mode === 'list' || mode === 'related') {
+        expect(body).toContain(answer)
+        expect(body).toContain('"query_id":"list-query"')
+        expect(body).not.toContain('"safety"')
+      } else {
+        expect(body).toContain('"safety"')
+        expect(body).not.toMatch(/PRIVATE|list-query/)
+      }
+    }
+    expect(chatRepo.saveTurn).toHaveBeenCalledTimes(2)
+  })
+
   it.each([true, false])('經過 CORS 的安全回應不可被儲存 stream=%s', async (stream) => {
     const app = new Hono()
     app.use('*', cors())

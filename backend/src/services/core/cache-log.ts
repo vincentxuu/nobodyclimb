@@ -125,6 +125,17 @@ const privateTurns = z.array(
     })
     .transform((turn) => ({ ...turn, provider: 'redacted', model: 'redacted' }))
 )
+// 僅保留分類器實際選擇的公開類別，不複製參數、提示詞或工具輸出。
+const privateQueryParsing = z.object({
+  tool: z.enum([
+    'search_routes',
+    'search_crags',
+    'general_knowledge',
+    'search_sql',
+    'hybrid',
+    'multi_tool',
+  ]),
+})
 const privateGuard = z.object({
   reason: z.enum([
     'too_short',
@@ -146,7 +157,13 @@ function redactedTrace(
   if (!raw) return marker
   try {
     const trace = JSON.parse(raw)
-    if (trace?.strategy !== 'agent' || !Array.isArray(trace.drafts)) return marker
+    if (trace?.strategy !== 'agent') {
+      const parsing = privateQueryParsing.safeParse(trace?.query_parsing)
+      return parsing.success
+        ? JSON.stringify({ redacted: true, guard: blocked, query_parsing: parsing.data })
+        : marker
+    }
+    if (!Array.isArray(trace.drafts)) return marker
     const drafts = trace.drafts.flatMap((event: unknown) => {
       if (
         !event ||

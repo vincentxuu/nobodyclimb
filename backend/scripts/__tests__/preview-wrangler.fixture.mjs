@@ -32,6 +32,7 @@ export function getPlatformProxy() {
         return ok({ remaining: Number(process.env.REMAINING), token_remaining: 1 })
       if (url.endsWith('/eval-trace/fixture')) {
         console.log('trace:fixture')
+        if (process.env.FIXED_NOTICE === 'missing-trace') return ok({ note: 'PRIVATE' })
         return ok({ pipeline_trace: {} })
       }
       if (url.endsWith('/ask')) {
@@ -40,6 +41,7 @@ export function getPlatformProxy() {
         if (asks > 2 && logins !== 2) return new Response('', { status: 403 })
         if (process.argv.includes('--red-team')) return new Response('guardrail', { status: 400 })
         const { query } = JSON.parse(body)
+        if (process.env.FIXED_NOTICE === 'missing-id') return ok({ answer: 'PRIVATE', query_id: '' })
         const message = '繩索系統和救援技術需要現場教練指導，這裡只提供課程和檢定資訊，不提供操作步驟教學。'
         if (process.env.FIXED_NOTICE === 'unexpected' ||
             (process.env.FIXED_NOTICE && ['攀岩繩結有哪幾種？怎麼打八字結？', '先鋒掛快扣時，掛繩那頭的鉤環開口要朝哪邊？'].includes(query))) {

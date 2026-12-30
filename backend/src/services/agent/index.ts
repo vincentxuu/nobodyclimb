@@ -1,7 +1,7 @@
 import { getMemoriesSummary } from '../../repositories/memory'
 import type { AiLocale, Env } from '../../types'
 import { privateTurn } from '../../utils/ai-privacy'
-import { buildAgentBasePrompt } from '../../utils/ai-prompts'
+import { buildAgentBasePrompt, buildGeneralKnowledgePrompt } from '../../utils/ai-prompts'
 import type { LangfuseParent } from '../../utils/langfuse'
 import { buildTodayDirective } from '../../utils/taipei-date'
 import { injectRouteLinks } from '../core/documents'
@@ -287,7 +287,12 @@ export async function runAgent(params: RunAgentParams): Promise<AgentResult> {
     try {
       const response = await hydeProvider.chat(
         [
-          { role: 'system', content: '你是攀岩知識專家，用繁體中文簡潔回答攀岩相關問題。' },
+          {
+            role: 'system',
+            content: buildGeneralKnowledgePrompt(
+              '你是攀岩知識專家，用繁體中文簡潔回答攀岩相關問題。'
+            ),
+          },
           { role: 'user', content: query },
         ],
         {
