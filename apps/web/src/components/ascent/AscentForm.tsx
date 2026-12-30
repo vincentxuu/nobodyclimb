@@ -1,6 +1,7 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { changedAscentMedia } from '@nobodyclimb/utils'
 import { format } from 'date-fns'
 import { Calendar as CalendarIcon, Instagram, Star, Youtube } from 'lucide-react'
@@ -123,9 +124,12 @@ export function AscentForm({
     )
     try {
       await onSubmit(payload)
-    } catch {
-      // 呼叫端已提示失敗。保留表單及照片，讓使用者決定何時重試。
-      form.setError('root.server', { type: 'server' })
+    } catch (error) {
+      // 保留使用者輸入，結果未明時將提醒留在儲存按鈕旁。
+      form.setError('root.server', {
+        type: 'server',
+        message: !initialData && isAscentSaveUncertain(error) ? t('saveUncertain') : undefined,
+      })
       return
     }
     setPhotos([])
@@ -133,7 +137,7 @@ export function AscentForm({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('title')}</DialogTitle>
@@ -257,11 +261,21 @@ export function AscentForm({
             editing={initialData?.is_public !== undefined}
           />
 
+          {form.formState.errors.root?.server?.message && (
+            <p
+              role="alert"
+              className="text-balance text-sm font-medium text-red-800 dark:text-red-200"
+            >
+              {form.formState.errors.root.server.message}
+            </p>
+          )}
+
           {/* 提交按鈕 */}
           <div className="flex gap-2">
             <Button
               type="button"
               variant="outline"
+              disabled={isLoading}
               onClick={() => onOpenChange(false)}
               className="flex-1"
             >

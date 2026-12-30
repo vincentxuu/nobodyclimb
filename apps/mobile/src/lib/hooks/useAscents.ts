@@ -1,4 +1,6 @@
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { CREATE_ASCENT_PATH } from '@nobodyclimb/constants'
+import { generateOperationId } from '@nobodyclimb/utils'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 import type { AscentType } from '@/lib/constants/ascent'
@@ -114,12 +116,25 @@ function useAscentWrite(owner: string | undefined, operation: string) {
   }
 }
 
+export function getCreateAscentErrorMessage(error: unknown) {
+  return isAscentSaveUncertain(error)
+    ? '無法確認是否已儲存，請先查看個人攀登紀錄，避免重複新增。'
+    : '新增失敗，請確認欄位後再試一次。'
+}
+
 export function useCreateAscent() {
   const owner = useAuthStore(ascentOwner)
   return useMutation({
     ...useAscentWrite(owner, 'create'),
+    retry: false,
+    onError: (error, _body, _result, { client }) => {
+      if (owner && ascentOwner(useAuthStore.getState()) === owner && isAscentSaveUncertain(error)) {
+        void client.invalidateQueries({ queryKey: privateKey(owner) })
+      }
+    },
     mutationFn: async (body: CreateAscentPayload) => {
-      const { data } = await apiClient.post(CREATE_ASCENT_PATH, body, ownerConfig(owner))
+      const payload = { ...body, operation_id: generateOperationId() }
+      const { data } = await apiClient.post(CREATE_ASCENT_PATH, payload, ownerConfig(owner))
       checkOwner(owner)
       return data.data
     },

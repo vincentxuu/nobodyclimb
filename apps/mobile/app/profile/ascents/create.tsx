@@ -20,13 +20,21 @@ export default function CreateAscentPage() {
 
   const handleSuccess = async () => {
     const countKey = getRecommendationCountKey(owner)
-    const storedCount = await AsyncStorage.getItem(countKey)
-    if (!current()) return
-    const count = Number.parseInt(storedCount ?? '0', 10) || 0
-
-    if (count < 3) {
-      await AsyncStorage.setItem(countKey, String(count + 1))
+    let showRecommendation = false
+    try {
+      const storedCount = await AsyncStorage.getItem(countKey)
       if (!current()) return
+      const count = Number(storedCount ?? '0')
+      if (Number.isInteger(count) && count >= 0 && count < 3) {
+        await AsyncStorage.setItem(countKey, String(count + 1))
+        showRecommendation = true
+      }
+    } catch {
+      // 攀登紀錄已儲存。無法確認推薦次數時，僅提示新增成功。
+    }
+    if (!current()) return
+
+    if (showRecommendation) {
       Alert.alert('新增成功', '攀登記錄已新增。要看看 AI 推薦的下一條路線嗎？', [
         { text: '稍後再說', style: 'cancel', onPress: () => current() && router.back() },
         {

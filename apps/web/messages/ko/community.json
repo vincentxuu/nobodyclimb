@@ -208,6 +208,7 @@
       "instagramPost": "Instagram 게시물"
     },
     "form": {
+      "saveUncertain": "저장 여부를 확인할 수 없습니다. 중복 등록을 피하려면 다시 추가하기 전에 내 등반 기록을 확인해 주세요.",
       "title": "등반 기록",
       "type": "등반 유형",
       "date": "등반 날짜",

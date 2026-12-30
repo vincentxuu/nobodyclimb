@@ -70,6 +70,8 @@ describe('useMyAscentStats', () => {
 })
 
 describe('useCreateAscent', () => {
+  const operationId = expect.stringMatching(/^nc1_\d{13}_[a-zA-Z0-9]{24}$/)
+
   it('透過支援隱私設定的 API 新增攀登紀錄', async () => {
     mockedApiClient.post.mockResolvedValueOnce({ data: { data: { id: 'abc' } } })
     const { result } = renderHook(() => useCreateAscent(), { wrapper: createWrapper() })
@@ -77,10 +79,43 @@ describe('useCreateAscent', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(mockedApiClient.post).toHaveBeenCalledWith(
       '/ascents/with-privacy',
-      expect.any(Object),
+      { ascent_type: 'redpoint', route_id: 'r1', operation_id: operationId },
       aliceConfig
     )
   })
+
+  it.each([true, false])('同內容另建使用不同操作識別碼，首次回應遺失 %s', async (lost) => {
+    const body = Object.freeze({
+      route_id: 'r1',
+      ascent_type: 'flash',
+      notes: '保留攀登心得',
+      is_public: false,
+    } as const)
+    const error = { isAxiosError: true, code: 'ERR_NETWORK' }
+    if (lost) mockedApiClient.post.mockRejectedValueOnce(error)
+    else mockedApiClient.post.mockResolvedValueOnce({ data: { data: { id: 'first' } } })
+    mockedApiClient.post.mockResolvedValueOnce({ data: { data: { id: 'second' } } })
+    const { result } = renderHook(() => useCreateAscent(), { wrapper: createWrapper() })
+    act(() => result.current.mutate(body))
+    if (lost) await waitFor(() => expect(result.current.error).toBe(error))
+    else await waitFor(() => expect(result.current.data?.id).toBe('first'))
+    expect(mockedApiClient.post).toHaveBeenCalledTimes(1)
+    expect(result.current.variables).toEqual(body)
+    act(() => result.current.mutate(body))
+    await waitFor(() => expect(result.current.data?.id).toBe('second'))
+    expect(mockedApiClient.post).toHaveBeenCalledTimes(2)
+    const [first, second] = mockedApiClient.post.mock.calls
+    for (const call of [first, second]) {
+      expect(call).toEqual([
+        '/ascents/with-privacy',
+        { ...body, operation_id: operationId },
+        aliceConfig,
+      ])
+    }
+    expect(first[1]).not.toEqual(second[1])
+    expect(body).not.toHaveProperty('operation_id')
+  })
+
   it('舊 API 不支援隱私設定時不退回預設公開的路徑', async () => {
     const error = { response: { status: 404 } }
     mockedApiClient.post.mockRejectedValueOnce(error)
@@ -89,7 +124,43 @@ describe('useCreateAscent', () => {
     act(() => result.current.mutate(body))
     await waitFor(() => expect(result.current.error).toBe(error))
     expect(mockedApiClient.post).toHaveBeenCalledTimes(1)
-    expect(mockedApiClient.post).toHaveBeenCalledWith('/ascents/with-privacy', body, aliceConfig)
+    expect(mockedApiClient.post).toHaveBeenCalledWith(
+      '/ascents/with-privacy',
+      { ...body, operation_id: operationId },
+      aliceConfig
+    )
+  })
+
+  it.each([
+    { owner: 'alice', status: 503, refresh: true },
+    { owner: 'alice', status: 404, refresh: false },
+    { owner: 'bob', status: 503, refresh: false },
+  ])('新增收到 $status 時不自動重送，僅原帳號仍登入時核對結果 ($owner)', async ({
+    owner,
+    status,
+    refresh,
+  }) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity }, mutations: { retry: 1, retryDelay: 0 } },
+    })
+    const alice = ['ascents', 'private', 'alice', 'list', {}]
+    const bob = ['ascents', 'private', 'bob', 'list', {}]
+    const route = ['ascents', 'route', 'r', 5]
+    for (const key of [alice, bob, route]) client.setQueryData(key, {})
+    const error = { isAxiosError: true, response: { status } }
+    mockedApiClient.post.mockImplementation(async () => {
+      mockAuth.user.id = owner
+      throw error
+    })
+    const { result } = renderHook(() => useCreateAscent(), { wrapper: createWrapper(client) })
+    const onError = jest.fn()
+    act(() => result.current.mutate({ route_id: 'r', ascent_type: 'flash' }, { onError }))
+    await waitFor(() => expect(onError.mock.calls[0]?.[0]).toBe(error))
+    expect(mockedApiClient.post).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(alice)?.isInvalidated).toBe(refresh)
+    expect(client.getQueryState(bob)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(route)?.isInvalidated).toBe(false)
+    client.clear()
   })
 })
 

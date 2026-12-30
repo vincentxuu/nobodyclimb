@@ -1,14 +1,16 @@
 'use client'
 
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
+import { useQueryClient } from '@tanstack/react-query'
 import { LogIn, MountainSnow, Plus, Star, Users } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AscentCard, AscentForm } from '@/components/ascent'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/use-toast'
 import { Link } from '@/i18n/navigation'
 import { useAuth } from '@/lib/hooks'
-import { useAscents } from '@/lib/hooks/useAscents'
+import { invalidateMyAscents, useAscents } from '@/lib/hooks/useAscents'
 import type { RouteAscentSummary, UserRouteAscent } from '@/lib/types/ascent'
 
 interface RouteAscentsSectionProps {
@@ -33,6 +35,8 @@ function RouteRecords({
   const isSignedIn = !!owner
   const { getRouteAscents, getRouteAscentSummary, createAscent } = useAscents(owner)
   const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const active = useRef(false)
 
   const [ascents, setAscents] = useState<UserRouteAscent[]>([])
   const [ascentSummary, setAscentSummary] = useState<RouteAscentSummary | null>(null)
@@ -40,59 +44,77 @@ function RouteRecords({
   const [isAscentFormOpen, setIsAscentFormOpen] = useState(false)
   const [isAscentSubmitting, setIsAscentSubmitting] = useState(false)
 
+  const [summaryVersion, setSummaryVersion] = useState(0)
+
   useEffect(() => {
-    let isMounted = true
-
-    const loadData = async () => {
-      setIsLoading(true)
-      try {
-        const [ascentsRes, summaryRes] = await Promise.all([
-          getRouteAscents(routeId, { limit: 5 }),
-          getRouteAscentSummary(routeId),
-        ])
-        if (isMounted) {
-          setAscents(ascentsRes.data)
-          setAscentSummary(summaryRes)
-        }
-      } catch (error) {
-        console.error('Error loading ascents:', error)
-      } finally {
-        if (isMounted) {
-          setIsLoading(false)
-        }
-      }
-    }
-
-    loadData()
-
+    active.current = true
+    let cancelled = false
+    getRouteAscents(routeId, { limit: 5 })
+      .then((result) => {
+        if (cancelled) return
+        // 讀取期間可能已經新增成功，只補入尚未顯示的紀錄。
+        setAscents((saved) => {
+          const ids = new Set(saved.map((row) => row.id))
+          return [...saved, ...result.data.filter((row) => !ids.has(row.id))]
+        })
+      })
+      .catch(() => {
+        // 保留頁面上已儲存的紀錄。
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false)
+      })
     return () => {
-      isMounted = false
+      cancelled = true
+      active.current = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeId])
+  }, [getRouteAscents, routeId])
+
+  // 統計是獨立查詢，讀取失敗不可把已完成的新增改判為失敗。
+  useEffect(() => {
+    let cancelled = false
+    getRouteAscentSummary(routeId)
+      .catch(() => null)
+      .then((summary) => {
+        if (!cancelled) setAscentSummary(summary)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [getRouteAscentSummary, routeId, summaryVersion])
 
   const handleCreateAscent = async (data: Parameters<typeof createAscent>[0]) => {
+    if (!owner) return
     setIsAscentSubmitting(true)
+    let newAscent: UserRouteAscent
     try {
-      const newAscent = await createAscent(data)
-      if (newAscent.is_public) setAscents((prev) => [newAscent, ...prev])
-      const summaryRes = await getRouteAscentSummary(routeId)
-      setAscentSummary(summaryRes)
-      toast({
-        title: t('ascentSuccess'),
-        description: t('ascentSuccessDesc'),
-      })
+      newAscent = await createAscent(data)
     } catch (error) {
-      console.error('Error creating ascent:', error)
-      toast({
-        title: t('ascentFailed'),
-        description: t('ascentFailedDesc'),
-        variant: 'destructive',
-      })
+      if (!active.current) return
+      if (isAscentSaveUncertain(error)) {
+        invalidateMyAscents(queryClient, owner)
+      } else {
+        toast({
+          title: t('ascentFailed'),
+          description: t('ascentFailedDesc'),
+          variant: 'destructive',
+        })
+      }
       throw error
     } finally {
       setIsAscentSubmitting(false)
     }
+    if (!active.current) return
+    invalidateMyAscents(queryClient, owner)
+    if (newAscent.is_public) {
+      setAscents((prev) => [newAscent, ...prev.filter((row) => row.id !== newAscent.id)])
+      setIsLoading(false)
+    }
+    setSummaryVersion((version) => version + 1)
+    toast({
+      title: t('ascentSuccess'),
+      description: t('ascentSuccessDesc'),
+    })
   }
 
   return (

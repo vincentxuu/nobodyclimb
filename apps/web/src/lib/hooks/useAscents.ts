@@ -1,6 +1,8 @@
 'use client'
 
 import { CREATE_ASCENT_PATH } from '@nobodyclimb/constants'
+import { generateOperationId } from '@nobodyclimb/utils'
+import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import apiClient from '@/lib/api/client'
 import type {
@@ -9,6 +11,11 @@ import type {
   UserClimbingStats,
   UserRouteAscent,
 } from '@/lib/types/ascent'
+
+export function invalidateMyAscents(client: QueryClient, userId: string) {
+  void client.invalidateQueries({ queryKey: ['my-ascents', userId] })
+  void client.invalidateQueries({ queryKey: ['my-ascents-stats', userId] })
+}
 
 function ownerConfig(userId?: string) {
   if (!userId) throw new Error('ascent_account_required')
@@ -116,7 +123,7 @@ export function useAscents(userId?: string) {
       try {
         const response = await apiClient.post<ApiResponse<UserRouteAscent>>(
           CREATE_ASCENT_PATH,
-          data,
+          { ...data, operation_id: generateOperationId() },
           ownerConfig(userId)
         )
         return response.data.data

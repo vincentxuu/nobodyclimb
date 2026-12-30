@@ -1,5 +1,6 @@
 'use client'
 
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { ChevronLeft, Grid3X3, Layers, MapPin, Route, Search } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useMemo, useState } from 'react'
@@ -34,6 +35,7 @@ export function CreateAscentDialog({
   isLoading = false,
 }: CreateAscentDialogProps) {
   const t = useTranslations('Ascent.dialog')
+  const common = useTranslations('Common')
   const tForm = useTranslations('Ascent.form')
   const [step, setStep] = useState<Step>('crag')
   const [searchQuery, setSearchQuery] = useState('')
@@ -150,6 +152,7 @@ export function CreateAscentDialog({
 
   // 處理對話框關閉
   const handleOpenChange = (newOpen: boolean) => {
+    if (isLoading && !newOpen) return
     if (!newOpen) {
       resetState()
     }
@@ -353,7 +356,14 @@ export function CreateAscentDialog({
         <DialogHeader>
           <div className="flex items-center gap-2">
             {step !== 'crag' && (
-              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={handleBack}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                aria-label={common('back')}
+                disabled={isLoading}
+                onClick={handleBack}
+              >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
             )}
@@ -706,9 +716,12 @@ function AscentFormContent({
     }
     try {
       await onSubmit(payload)
-    } catch {
-      // 個人頁已提示失敗。保留選定的路線及輸入內容，不自動重送。
-      form.setError('root.server', { type: 'server' })
+    } catch (error) {
+      // 保留使用者輸入，結果未明時將提醒留在儲存按鈕旁。
+      form.setError('root.server', {
+        type: 'server',
+        message: isAscentSaveUncertain(error) ? t('saveUncertain') : undefined,
+      })
     }
   }
 
@@ -825,9 +838,24 @@ function AscentFormContent({
           onChange={(value) => form.setValue('is_public', value)}
         />
 
+        {form.formState.errors.root?.server?.message && (
+          <p
+            role="alert"
+            className="text-balance text-sm font-medium text-red-800 dark:text-red-200"
+          >
+            {form.formState.errors.root.server.message}
+          </p>
+        )}
+
         {/* 提交按鈕 */}
         <div className="flex gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={onCancel} className="flex-1">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            disabled={isLoading}
+            className="flex-1"
+          >
             {t('cancel')}
           </Button>
           <Button type="submit" className="flex-1" disabled={isLoading || uploading}>

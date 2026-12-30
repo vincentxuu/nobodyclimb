@@ -4,6 +4,7 @@
 
 import { API_TIMEOUT, RETRY_CONFIG } from '@nobodyclimb/constants'
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios'
+import { checkAscentReceipt, isAscentCreateRequest } from './ascent'
 import type {
   ApiClientConfig,
   ApiResponse,
@@ -85,7 +86,7 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
 
   // 響應攔截器：處理 Token 過期、重試等
   client.interceptors.response.use(
-    (response) => response,
+    (response) => checkAscentReceipt(response),
     async (error: AxiosError) => {
       const originalRequest = error.config as InternalAxiosRequestConfig & ExtendedRequestConfig
 
@@ -135,7 +136,10 @@ export function createApiClient(config: ApiClientConfig): AxiosInstance {
         }
       }
 
-      // 處理可重試的錯誤（503、502、超時等）
+      // 401 在寫入前已拒絕，可沿用上方的登入續期。其他失敗不可自動重送新增紀錄。
+      if (isAscentCreateRequest(originalRequest)) return Promise.reject(error)
+
+      // 處理可重試的錯誤（503、502、無回應等）
       const retryCount = originalRequest._retryCount || 0
 
       if (shouldRetry(error, retryCount, retryConfig)) {

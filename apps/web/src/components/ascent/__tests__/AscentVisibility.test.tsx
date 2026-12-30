@@ -93,10 +93,13 @@ it.each(['default', 'private', 'public'])('從個人紀錄新增時，可選擇 
 })
 
 it.each([
-  '個人紀錄',
-  '路線頁',
-])('%s 新增失敗保留筆記與可見範圍，手動重試才再次送出', async (entry) => {
-  const onSubmit = jest.fn().mockRejectedValueOnce(new Error('Not Found')).mockResolvedValueOnce({})
+  ['個人紀錄', false],
+  ['路線頁', false],
+  ['個人紀錄', true],
+  ['路線頁', true],
+] as const)('%s 新增失敗保留筆記與可見範圍，手動重試才再次送出（結果未明 %s）', async (entry, uncertain) => {
+  const error = uncertain ? { isAxiosError: true, code: 'ERR_NETWORK' } : new Error('Not Found')
+  const onSubmit = jest.fn().mockRejectedValueOnce(error).mockResolvedValueOnce({})
   const onOpenChange = jest.fn()
   const props = { open: true, onSubmit, onOpenChange }
   if (entry === '個人紀錄') {
@@ -115,6 +118,8 @@ it.each([
   })
   expect(onSubmit).toHaveBeenCalledTimes(1)
   expect(onOpenChange).not.toHaveBeenCalled()
+  if (uncertain) expect(screen.getByRole('alert')).toBeInTheDocument()
+  else expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(note).toHaveValue('保留這筆心得')
   expect(visibility).toHaveValue('private')
   fireEvent.submit(visibility.closest('form')!)
@@ -216,4 +221,20 @@ it('上傳中移除舊照片，完成後只送兩張新照片及清空的影片�
     URL.createObjectURL = create
     URL.revokeObjectURL = revoke
   }
+})
+
+it.each(['個人紀錄', '路線頁'])('%s 等待儲存時不能取消表單而遺失結果提醒', async (entry) => {
+  const props = { open: true, onSubmit: jest.fn(), onOpenChange: jest.fn(), isLoading: true }
+  if (entry === '個人紀錄') {
+    render(<CreateAscentDialog {...props} />)
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Summit' } })
+    fireEvent.click(screen.getByRole('button', { name: /Summit/ }))
+    expect(screen.getByRole('button', { name: '返回' })).toBeDisabled()
+  } else {
+    render(<AscentForm {...props} routeId="test-route" routeName="Summit" />)
+  }
+  const cancel = screen.getByRole('button', { name: /cancel|取消/i })
+  expect(cancel).toBeDisabled()
+  fireEvent.click(cancel)
+  expect(props.onOpenChange).not.toHaveBeenCalled()
 })

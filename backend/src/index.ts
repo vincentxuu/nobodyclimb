@@ -20,7 +20,7 @@ import { adminImportRoutes } from './routes/admin-import'
 import { adminQuestionsRoutes } from './routes/admin-questions'
 import { adminSiteAnalyticsRoutes } from './routes/admin-site-analytics'
 import { aiRoutes } from './routes/ai'
-import { ascentsRoutes } from './routes/ascents'
+import { ascentsRoutes, cleanupExpiredAscentOperations } from './routes/ascents'
 // Import routes
 import { authRoutes } from './routes/auth'
 import { biographiesRoutes } from './routes/biographies'
@@ -285,6 +285,11 @@ export default {
         await cleanupExpiredGoalDrafts(env.DB)
       } catch {
         console.error('[cron] 目標草稿清理失敗')
+      }
+      try {
+        await cleanupExpiredAscentOperations(env.DB)
+      } catch {
+        console.error('[cron] 攀登紀錄操作識別清理失敗')
       }
       // Clarity 每日快照（API 每天 10 次上限）；沒設 CLARITY_API_TOKEN 就跳過
       try {

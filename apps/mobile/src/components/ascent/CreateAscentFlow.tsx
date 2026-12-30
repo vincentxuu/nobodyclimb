@@ -22,7 +22,7 @@ import { ImageUploader } from '@/components/editor/ImageUploader'
 import { apiClient } from '@/lib/api'
 import type { AscentType } from '@/lib/constants/ascent'
 import { useAscentPhotoUpload } from '@/lib/hooks/useAscentPhoto'
-import { useCreateAscent } from '@/lib/hooks/useAscents'
+import { getCreateAscentErrorMessage, useCreateAscent } from '@/lib/hooks/useAscents'
 import { useDebounce } from '@/lib/hooks/useDebounce'
 import { AscentPhoto } from './AscentPhoto'
 import { AscentTypeSelect } from './AscentTypeSelect'
@@ -146,7 +146,7 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
         youtube_url: youtubeUrl.trim() || null,
         instagram_url: instagramUrl.trim() || null,
       },
-      { onSuccess, onError: () => setFormError('新增失敗，請確認欄位後再試一次。') }
+      { onSuccess, onError: (error) => setFormError(getCreateAscentErrorMessage(error)) }
     )
   }
 
@@ -365,7 +365,11 @@ export function CreateAscentFlow({ onSuccess, onCancel }: CreateAscentFlowProps)
           </View>
 
           <Text style={styles.stepSub}>這筆紀錄會沿用帳號設定的公開範圍。</Text>
-          {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
+          {formError ? (
+            <Text style={styles.errorText} accessibilityRole="alert">
+              {formError}
+            </Text>
+          ) : null}
           {createMutation.isPending && <ActivityIndicator color={SEMANTIC_COLORS.success} />}
           <Pressable
             style={[

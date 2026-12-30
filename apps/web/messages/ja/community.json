@@ -208,6 +208,7 @@
       "instagramPost": "Instagram の投稿"
     },
     "form": {
+      "saveUncertain": "保存できたか確認できません。重複を避けるため、再登録の前に自分の登攀記録を確認してください。",
       "title": "登攀を記録",
       "type": "登り方",
       "date": "登った日",

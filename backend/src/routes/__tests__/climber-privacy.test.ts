@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { generateOperationId } from '@nobodyclimb/utils'
 import { Hono } from 'hono'
 import { SignJWT } from 'jose'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +8,7 @@ import { BiographyService } from '../../services/biography-service'
 import { GoalService } from '../../services/domain/goals'
 import { RecommendationService } from '../../services/domain/recommendation'
 import type { Env } from '../../types'
-import { ascentsRoutes } from '../ascents'
+import { ascentsRoutes, cleanupExpiredAscentOperations } from '../ascents'
 import { climberPrivacyRoutes } from '../climber-privacy'
 import { climbingLocationsRoutes } from '../climbing-locations'
 import { quizRoutes } from '../quiz'
@@ -15,6 +16,10 @@ import { localD1 } from './local-d1'
 
 const migration = readFileSync(
   new URL('../../../migrations/0092_climber_privacy.sql', import.meta.url),
+  'utf8'
+)
+const ascentOperations = readFileSync(
+  new URL('../../../migrations/0103_ascent_create_operations.sql', import.meta.url),
   'utf8'
 )
 const schema = readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8')
@@ -36,6 +41,7 @@ beforeEach(() => {
  INSERT INTO routes(id,crag_id,name,grade) VALUES('r','c','路線','5.10a');`)
   sql.exec(schema.match(/CREATE TABLE IF NOT EXISTS user_route_ascents [^;]+;/)![0])
   sql.exec(migration)
+  sql.exec(ascentOperations)
   db = localD1(sql)
   vi.spyOn(RecommendationService.prototype, 'checkDailySystemLimit').mockResolvedValue(false)
   vi.spyOn(GoalService.prototype, 'checkAndUpdateAfterAscent').mockImplementation(
@@ -245,6 +251,114 @@ describe('攀登隱私', () => {
     const saved = await call('/ascents/with-privacy?expected_user_id=bob', 'POST', base)
     expect(saved.status).toBe(403)
     expect(sql.prepare('SELECT id FROM user_route_ascents').all()).toEqual([])
+  })
+  it('同一操作並行抵達兩個新增路徑只寫一次，刻意另開操作可新增相同紀錄', async () => {
+    vi.mocked(RecommendationService.prototype.checkDailySystemLimit).mockResolvedValue(true)
+    const recommend = vi.spyOn(RecommendationService.prototype, 'generate').mockResolvedValue(null)
+    // 即使統計值不變，也要能偵測重送是否重算了路線統計。
+    sql.exec(`CREATE TEMP TABLE refreshes(route_id TEXT);
+      CREATE TEMP TRIGGER count_refreshes AFTER UPDATE OF ascent_count ON routes
+      BEGIN INSERT INTO refreshes VALUES (NEW.id); END;`)
+    const body = { ...base, ...publish, operation_id: generateOperationId() }
+    const [first, replay] = await Promise.all([
+      call('/ascents/with-privacy?expected_user_id=alice', 'POST', body),
+      create(body),
+    ])
+    expect(first).toMatchObject({ status: 201, data: { id: expect.any(String) } })
+    expect(replay).toMatchObject({ status: 201, data: { id: first.data.id } })
+    expect(stats()?.ascent_count).toBe(1)
+    expect(sql.prepare('SELECT route_id FROM refreshes').all()).toEqual([{ route_id: 'r' }])
+    expect(recommend).toHaveBeenCalledTimes(1)
+    expect(GoalService.prototype.checkAndUpdateAfterAscent).toHaveBeenCalledTimes(1)
+
+    const another = await create({ ...body, operation_id: generateOperationId() })
+    expect(another.status).toBe(201)
+    expect(another.data.id).not.toBe(first.data.id)
+    expect(stats()?.ascent_count).toBe(2)
+    expect(recommend).toHaveBeenCalledTimes(2)
+    expect(GoalService.prototype.checkAndUpdateAfterAscent).toHaveBeenCalledTimes(2)
+  })
+  it('回應遺失後重送仍是原私密紀錄，其他帳號可獨立使用相同操作識別碼', async () => {
+    const body = { ...base, operation_id: generateOperationId() }
+    const first = await call('/ascents/with-privacy', 'POST', body)
+    expect(first).toMatchObject({ status: 201, data: { is_public: false } })
+    expect((await call(privacy, 'PUT', adult)).data.default_is_public).toBe(true)
+    const replay = await call('/ascents/with-privacy', 'POST', body)
+    expect(replay).toMatchObject({ status: 201, data: { id: first.data.id, is_public: false } })
+    const other = await create(body, 'bob')
+    expect(other).toMatchObject({ status: 201, data: { user_id: 'bob' } })
+    expect(other.data.id).not.toBe(first.data.id)
+    expect(
+      sql.prepare('SELECT id,user_id,is_public FROM user_route_ascents ORDER BY user_id').all()
+    ).toEqual([
+      { id: first.data.id, user_id: 'alice', is_public: 0 },
+      { id: other.data.id, user_id: 'bob', is_public: 0 },
+    ])
+  })
+  it.each([
+    { offset: -1, cleanup: true, status: 201 },
+    { offset: 0, cleanup: true, status: 410 },
+    { offset: 1, cleanup: true, status: 410 },
+    { offset: 249, cleanup: true, status: 410 },
+    { offset: 0, cleanup: false, status: 410 },
+  ])('重送在到期前進入，D1 寫入時距到期 $offset 毫秒、清理 $cleanup，回覆 $status 且不重複新增', async ({
+    offset,
+    cleanup,
+    status,
+  }) => {
+    const start = 1_800_000_000_250
+    const deadline = start + 86_400_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    let dbTime = start
+    sql.function('unixepoch', { varargs: true }, (modifier) =>
+      modifier === 'subsec' ? dbTime / 1000 : Math.floor(dbTime / 1000)
+    )
+    const body = { ...publish, operation_id: generateOperationId() }
+    const first = await create(body)
+    expect(first.status).toBe(201)
+
+    // 模擬 API 已驗證，請求排隊時 D1 時間前進。排程可能在這次寫入前清掉對照。
+    clock.mockReturnValue(deadline - 1)
+    const batch = db.batch.bind(db)
+    vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+      dbTime = deadline + offset
+      if (cleanup) await cleanupExpiredAscentOperations(db)
+      return batch(statements)
+    })
+    const retry = await create(body)
+    expect(retry.status).toBe(status)
+    if (status === 201) expect(retry.data.id).toBe(first.data.id)
+    expect(sql.prepare('SELECT id FROM user_route_ascents').all()).toEqual([{ id: first.data.id }])
+    expect(sql.prepare('SELECT ascent_id FROM ascent_create_operations').all()).toEqual(
+      cleanup && offset >= 0 ? [] : [{ ascent_id: first.data.id }]
+    )
+    expect(stats()?.ascent_count).toBe(1)
+    expect(RecommendationService.prototype.checkDailySystemLimit).toHaveBeenCalledTimes(1)
+    expect(GoalService.prototype.checkAndUpdateAfterAscent).toHaveBeenCalledTimes(1)
+  })
+  it('同一操作換內容回覆衝突，刪除後重送也不會重新建立', async () => {
+    const body = { operation_id: generateOperationId(), notes: '第一次' }
+    const first = await create(body)
+    expect(first.status).toBe(201)
+    expect((await create({ ...body, notes: '改寫' })).status).toBe(409)
+    expect(sql.prepare('SELECT notes FROM user_route_ascents').all()).toEqual([{ notes: '第一次' }])
+    expect((await call('/ascents/' + first.data.id, 'DELETE')).status).toBe(200)
+    expect((await create(body)).status).toBe(409)
+    expect(sql.prepare('SELECT id FROM user_route_ascents').all()).toEqual([])
+    expect(GoalService.prototype.checkAndUpdateAfterAscent).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['超過一天', -2 * 86400000, 410],
+    ['超前六分鐘', 6 * 60000, 400],
+    ['格式錯誤', null, 400],
+  ] as const)('拒絕%s的操作識別碼，不建立紀錄或觸發進度更新', async (_, offset, status) => {
+    if (offset !== null) vi.spyOn(Date, 'now').mockReturnValueOnce(Date.now() + offset)
+    const saved = await create({
+      operation_id: offset === null ? 'nc1_invalid' : generateOperationId(),
+    })
+    expect(saved.status).toBe(status)
+    expect(sql.prepare('SELECT id FROM user_route_ascents').all()).toEqual([])
+    expect(GoalService.prototype.checkAndUpdateAfterAscent).not.toHaveBeenCalled()
   })
   it('未成年和未填寫時預設私密，舊版硬編碼 true 也不公開', async () => {
     expect((await create()).data.is_public).toBe(false)

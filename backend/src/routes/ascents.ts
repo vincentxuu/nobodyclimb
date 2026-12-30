@@ -1,4 +1,4 @@
-import { isAscentPhotoRef } from '@nobodyclimb/utils'
+import { isAscentPhotoRef, operationIssuedAt } from '@nobodyclimb/utils'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
 import { z } from 'zod'
@@ -70,6 +70,7 @@ const visibilityInput = validator(
   'json',
   z
     .object({
+      operation_id: z.string().max(64).optional(),
       is_public: z.boolean().optional(),
       visibility_confirmed: z.boolean().optional(),
       photos: z
@@ -88,7 +89,7 @@ const visibilityInput = validator(
   (result, c) => {
     if (!result.success)
       return c.json(
-        { success: false, error: 'Bad Request', message: '公開設定或照片格式錯誤' },
+        { success: false, error: 'Bad Request', message: '操作識別碼、公開設定或照片格式錯誤' },
         400
       )
   }
@@ -425,6 +426,28 @@ ascentsRoutes.get(
 // 新客戶端只送 /with-privacy，遇到尚未支援帳號隱私設定的舊 API 就會停止寫入。
 // 保留 / 供既有客戶端使用，兩條路徑共用驗證與隱私規則。
 // ============================================
+const operationConflict = {
+  success: false,
+  error: 'AscentOperationConflict',
+  message: '這次新增已處理，內容已變更或刪除，請先核對個人紀錄',
+}
+const operationExpired = {
+  success: false,
+  error: 'Gone',
+  message: '新增請求已過期，請先查看個人紀錄',
+}
+const operationTtlMs = 24 * 60 * 60 * 1000
+const allowedClockSkewMs = 5 * 60 * 1000
+
+// 寫入、重送和清理都以 D1 的毫秒時間為準，避免同一秒內清理後又寫入過期操作。
+const operationNowSql = "ROUND(unixepoch('subsec') * 1000)"
+
+export async function cleanupExpiredAscentOperations(db: D1Database) {
+  await db
+    .prepare(`DELETE FROM ascent_create_operations WHERE expires_at <= ${operationNowSql}`)
+    .run()
+}
+
 const createAscent = new Hono<{ Bindings: Env }>()
 createAscent.post(
   '/',
@@ -432,12 +455,14 @@ createAscent.post(
     tags: ['Ascents'],
     summary: '新增攀爬記錄',
     description:
-      '為當前使用者新增一筆攀爬記錄，需提供路線 ID、攀爬類型及攀爬日期。可選填嘗試次數、評分、感知難度、筆記、照片、影片連結等',
+      '為當前使用者新增一筆攀爬記錄，需提供路線 ID、攀爬類型及攀爬日期。同一次送出沿用 operation_id，重送回傳原紀錄。舊版未提供時每次均視為新的操作。',
     responses: {
       201: { description: '成功新增攀爬記錄' },
       400: { description: '請求參數錯誤，缺少必要欄位或路線不存在' },
       401: { description: '未授權，需要登入' },
       403: { description: '帳號已停權或無權存取' },
+      409: { description: '原紀錄已刪除、內容不符或照片不可用' },
+      410: { description: '操作識別碼已過期' },
     },
   }),
   authMiddleware,
@@ -479,6 +504,21 @@ createAscent.post(
       )
     }
 
+    const operationId = visibility.operation_id
+    let expiresAt = 0
+    if (operationId !== undefined) {
+      const issuedAt = operationIssuedAt(operationId)
+      const now = Date.now()
+      if (issuedAt == null || issuedAt > now + allowedClockSkewMs) {
+        return c.json(
+          { success: false, error: 'InvalidOperation', message: '請確認裝置時間及操作識別碼' },
+          400
+        )
+      }
+      expiresAt = issuedAt + operationTtlMs
+      if (now >= expiresAt) return c.json(operationExpired, 410)
+    }
+
     // 驗證路線存在
     const route = await c.env.DB.prepare('SELECT id FROM routes WHERE id = ?')
       .bind(body.route_id)
@@ -496,15 +536,8 @@ createAscent.post(
         : visibility.is_public && visibility.visibility_confirmed
           ? 1
           : null
-    const insert = c.env.DB.prepare(
-      `INSERT INTO user_route_ascents (
-       id, user_id, route_id, ascent_type, ascent_date,
-       attempts_count, rating, perceived_grade, notes,
-       photos, youtube_url, instagram_url, is_public
-     ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?,${ASCENT_DEFAULT_SQL}) WHERE ${activeAccount} RETURNING id`
-    ).bind(
-      id,
-      userId,
+    // 以實際儲存的欄位比對重送。操作表不另外保存使用者的內容。
+    const values = [
       body.route_id,
       body.ascent_type,
       body.ascent_date,
@@ -515,13 +548,60 @@ createAscent.post(
       body.photos ? JSON.stringify(body.photos) : null,
       body.youtube_url || null,
       body.instagram_url || null,
+    ] as const
+    const guard = operationId
+      ? `AND ? > ${operationNowSql} AND NOT EXISTS (SELECT 1 FROM ascent_create_operations WHERE user_id=? AND operation_id=?)`
+      : ''
+    const insert = c.env.DB.prepare(
+      `INSERT INTO user_route_ascents (
+       id, user_id, route_id, ascent_type, ascent_date,
+       attempts_count, rating, perceived_grade, notes,
+       photos, youtube_url, instagram_url, is_public
+     ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?,${ASCENT_DEFAULT_SQL})
+       WHERE ${activeAccount} ${guard} RETURNING id`
+    ).bind(
+      id,
+      userId,
+      ...values,
       explicit,
       userId,
-      userId
+      userId,
+      ...(operationId ? [expiresAt, userId, operationId] : [])
     )
-    const write = await saveAscent(c.env.DB, [insert, refreshPublicStats(c.env.DB, body.route_id)])
+    const statements = [insert, refreshPublicStats(c.env.DB, body.route_id)]
+    if (operationId) {
+      // 與新增同批提交。重送沒有寫入新 id，不能登記第二筆操作。
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO ascent_create_operations(ascent_id,user_id,operation_id,expires_at)
+         SELECT id,user_id,?,? FROM user_route_ascents WHERE id=? AND user_id=?`
+        ).bind(operationId, expiresAt, id, userId)
+      )
+    }
+    const write = await saveAscent(c.env.DB, statements)
     if (!write) return c.json(photoConflict, 409)
-    if (!write.results.length) return c.json(forbidden, 403)
+    const created = write.results.length > 0
+    let savedId = id
+    if (!created) {
+      if (!operationId) return c.json(forbidden, 403)
+      // 不重新計算帳號預設，也不覆蓋後續編輯。已刪除的紀錄不能復活。
+      const prior = await c.env.DB.prepare(
+        `SELECT ? <= ${operationNowSql} AS expired, (
+           SELECT a.id FROM ascent_create_operations o
+           JOIN user_route_ascents a ON a.id=o.ascent_id AND a.user_id=o.user_id
+           WHERE o.user_id=? AND o.operation_id=? AND o.expires_at > ${operationNowSql}
+             AND a.route_id=? AND a.ascent_type=? AND a.ascent_date=? AND a.attempts_count=?
+             AND a.rating IS ? AND a.perceived_grade IS ? AND a.notes IS ? AND a.photos IS ?
+             AND a.youtube_url IS ? AND a.instagram_url IS ? AND (? IS NULL OR a.is_public=?)
+             AND ${activeAccount}
+         ) AS id`
+      )
+        .bind(expiresAt, userId, operationId, ...values, explicit, explicit, userId)
+        .first<{ expired: number; id: string | null }>()
+      if (prior?.expired) return c.json(operationExpired, 410)
+      if (!prior?.id) return c.json(operationConflict, 409)
+      savedId = prior.id
+    }
 
     // 取得完整記錄
     const ascent = await c.env.DB.prepare(
@@ -531,28 +611,30 @@ createAscent.post(
      JOIN crags c ON r.crag_id = c.id
      WHERE a.id = ? AND a.user_id = ? AND ${activeAccount}`
     )
-      .bind(id, userId, userId)
+      .bind(savedId, userId, userId)
       .first()
     if (!ascent) return c.json(forbidden, 403)
 
-    // 非同步觸發 AI 推薦（不阻塞回應）
-    const recommendationService = new RecommendationService(c.env)
-    const withinLimit = await recommendationService.checkDailySystemLimit(userId)
-    if (withinLimit) {
-      c.executionCtx.waitUntil(recommendationService.generate(userId, 'ascent'))
+    // 只讓首次寫入觸發推薦與目標進度。推薦異常不能掩蓋已儲存的結果。
+    if (created) {
+      c.executionCtx.waitUntil(
+        (async () => {
+          const service = new RecommendationService(c.env)
+          if (await service.checkDailySystemLimit(userId)) await service.generate(userId, 'ascent')
+        })().catch(() => console.error('[ascents] recommendation failed'))
+      )
+      // 非同步更新目標進度（不阻塞回應）
+      c.executionCtx.waitUntil(
+        new GoalService(c.env.DB)
+          .checkAndUpdateAfterAscent(userId, {
+            route_name: (ascent?.route_name as string) ?? '',
+            grade: (ascent?.route_grade as string) ?? '',
+            route_type: body.ascent_type,
+            crag_name: (ascent?.crag_name as string) ?? null,
+          })
+          .catch((err) => console.error('[goals] auto-update failed', err))
+      )
     }
-
-    // 非同步更新目標進度（不阻塞回應）
-    c.executionCtx.waitUntil(
-      new GoalService(c.env.DB)
-        .checkAndUpdateAfterAscent(userId, {
-          route_name: (ascent?.route_name as string) ?? '',
-          grade: (ascent?.route_grade as string) ?? '',
-          route_type: body.ascent_type,
-          crag_name: (ascent?.crag_name as string) ?? null,
-        })
-        .catch((err) => console.error('[goals] auto-update failed', err))
-    )
 
     return c.json(
       {

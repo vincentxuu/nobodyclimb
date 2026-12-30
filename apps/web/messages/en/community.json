@@ -208,6 +208,7 @@
       "instagramPost": "Instagram post"
     },
     "form": {
+      "saveUncertain": "We couldn’t confirm the save. Check your ascent log before adding this ascent again.",
       "title": "Log an ascent",
       "type": "Ascent type",
       "date": "Date",

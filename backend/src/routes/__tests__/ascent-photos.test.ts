@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { generateOperationId } from '@nobodyclimb/utils'
 import { SignJWT } from 'jose'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanupAscentPhotos } from '../../services/domain/ascent-photos'
@@ -119,6 +120,46 @@ it('全量結構包含增量，重複執行不影響已有照片', async () => {
   const ref = await add()
   db.exec(ddl)
   expect((await get(ref)).status).toBe(200)
+})
+it('照片綁定失敗不能占用操作識別碼，重送成功後也不能重綁或重發推薦', async () => {
+  const operations = readFileSync(
+    new URL('../../../migrations/0103_ascent_create_operations.sql', import.meta.url),
+    'utf8'
+  )
+  expect(schema).toContain(operations.trim())
+  db.exec(operations)
+  const ref = await add()
+  const operation_id = generateOperationId()
+  const saveWith = (photos: string[]) =>
+    call('/with-privacy', 'a', 'POST', {
+      route_id: 'r',
+      ascent_date: '2026-01-01',
+      ascent_type: 'redpoint',
+      photos,
+      operation_id,
+    })
+  const unavailable = await add()
+  await save(unavailable)
+  const rejected = await saveWith([ref, unavailable])
+  expect(rejected.status).toBe(409)
+  expect(db.prepare('SELECT * FROM ascent_create_operations').all()).toEqual([])
+  expect(db.prepare('SELECT COUNT(*) n FROM user_route_ascents').get()).toEqual({ n: 1 })
+  vi.mocked(RecommendationService.prototype.checkDailySystemLimit).mockClear()
+  const first = await saveWith([ref])
+  expect(first.status).toBe(201)
+  const { data } = (await first.json()) as { data: { id: string } }
+  db.exec(operations)
+  const replay = await saveWith([ref])
+  expect(replay.status).toBe(201)
+  expect(await replay.json()).toMatchObject({
+    success: true,
+    data: { id: data.id, photos: [ref], is_public: false },
+  })
+  expect(db.prepare('SELECT ascent_id FROM ascent_create_operations').all()).toEqual([
+    { ascent_id: data.id },
+  ])
+  expect(db.prepare('SELECT COUNT(*) n FROM user_route_ascents').get()).toEqual({ n: 2 })
+  expect(RecommendationService.prototype.checkDailySystemLimit).toHaveBeenCalledTimes(1)
 })
 it('未登入、帳號切換、停權、錯誤格式或未配置儲存時不寫檔', async () => {
   expect((await upload('')).status).toBe(401)

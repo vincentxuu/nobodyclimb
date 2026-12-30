@@ -208,6 +208,7 @@
       "instagramPost": "Instagram 貼文"
     },
     "form": {
+      "saveUncertain": "無法確認是否已儲存。請先查看個人攀登紀錄，避免重複新增。",
       "title": "記錄攀爬",
       "type": "攀爬類型",
       "date": "攀爬日期",

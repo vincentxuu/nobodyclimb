@@ -11,8 +11,8 @@ jest.mock('@/i18n/navigation', () => ({
   Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }))
 jest.mock('@/components/ascent', () => ({
-  AscentCard: () => null,
-  AscentForm: ({ open }: { open: boolean }) => (open ? <input aria-label="攀登筆記" /> : null),
+  AscentCard: ({ ascent }: { ascent: { id: string } }) => <span>public-{ascent.id}</span>,
+  AscentForm: (props: Parameters<typeof MockCreateForm>[0]) => <MockCreateForm {...props} />,
 }))
 let mockUser: string | null
 let mockLoading = false
@@ -34,12 +34,41 @@ jest.mock('@/components/profile/layout/ProfilePageLayout', () => ({
 }))
 jest.mock('@/components/profile/ProfilePageTitle', () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ action }: { action: ReactNode }) => <>{action}</>,
 }))
 jest.mock('@/components/ascent/AscentCard', () => ({
   AscentCard: ({ ascent }: { ascent: { notes: string } }) => <span>{ascent.notes}</span>,
 }))
-jest.mock('@/components/ascent/CreateAscentDialog', () => ({ CreateAscentDialog: () => null }))
+function MockCreateForm({
+  open,
+  onSubmit,
+}: {
+  open: boolean
+  onSubmit: (data: unknown) => Promise<unknown>
+}) {
+  if (!open) return null
+  return (
+    <>
+      <input aria-label="攀登筆記" />
+      <button
+        type="button"
+        onClick={() =>
+          void onSubmit({ route_id: 'r', ascent_type: 'redpoint', ascent_date: '2026-01-01' }).then(
+            mockSaved,
+            mockRejected
+          )
+        }
+      >
+        送出紀錄
+      </button>
+    </>
+  )
+}
+jest.mock('@/components/ascent/CreateAscentDialog', () => ({
+  CreateAscentDialog: (props: Parameters<typeof MockCreateForm>[0]) => (
+    <MockCreateForm {...props} />
+  ),
+}))
 jest.mock('@/components/ascent/AscentForm', () => ({
   AscentForm: ({ initialData }: { initialData: { notes: string } }) => (
     <div>edit-{initialData.notes}</div>
@@ -61,7 +90,10 @@ jest.mock('@/components/ui/confirm-dialog', () => ({
       </button>
     ) : null,
 }))
-jest.mock('@/components/ui/use-toast', () => ({ useToast: () => ({ toast: jest.fn() }) }))
+const mockToast = jest.fn()
+const mockSaved = jest.fn()
+const mockRejected = jest.fn()
+jest.mock('@/components/ui/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }))
 const get = jest.mocked(apiClient.get)
 function result(path: string, id: string | null) {
   return {
@@ -134,9 +166,13 @@ it('舊 API 無法套用帳號隱私設定時保留錯誤，不改用預設公�
     await expect(result.current.createAscent(body)).rejects.toBe(error)
   })
   expect(apiClient.post).toHaveBeenCalledTimes(1)
-  expect(apiClient.post).toHaveBeenCalledWith('/ascents/with-privacy', body, {
-    params: { expected_user_id: 'alice' },
-  })
+  expect(apiClient.post).toHaveBeenCalledWith(
+    '/ascents/with-privacy',
+    { ...body, operation_id: expect.stringMatching(/^nc1_\d{13}_[a-zA-Z0-9]{24}$/) },
+    {
+      params: { expected_user_id: 'alice' },
+    }
+  )
 })
 it('離線刪除不在換帳號後重送', async () => {
   const change = mount()
@@ -182,7 +218,12 @@ it('本人可刪除，請求附帶發起帳號並重讀該帳號的列表與統�
 
 it('從公開路線開啟的私人表單也隨帳號重設，訪客仍能看路線', async () => {
   get.mockImplementation(async () => ({ data: { data: [] } }))
-  const view = () => <RouteAscentsSection routeId="r" routeName="route" />
+  const client = new QueryClient()
+  const view = () => (
+    <QueryClientProvider client={client}>
+      <RouteAscentsSection routeId="r" routeName="route" />
+    </QueryClientProvider>
+  )
   const { rerender } = render(view())
   await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   fireEvent.click(screen.getByText('記錄攀爬'))
@@ -211,4 +252,118 @@ it('拒收不屬於登入者的列表與近期攀登', async () => {
   mount()
   await screen.findByText('尚無攀爬紀錄')
   expect(screen.queryAllByText(/bob/)).toHaveLength(0)
+})
+
+it('路線頁新增完成後統計更新失敗，不誤報失敗或要求再送一次', async () => {
+  const client = new QueryClient()
+  get.mockResolvedValue({ data: { data: [] } })
+  render(
+    <QueryClientProvider client={client}>
+      <RouteAscentsSection routeId="r" routeName="route" />
+    </QueryClientProvider>
+  )
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  get.mockRejectedValueOnce(new Error('統計暫時無法使用'))
+  jest
+    .mocked(apiClient.post)
+    .mockResolvedValueOnce({ data: { data: { id: 'new', is_public: true } } })
+  fireEvent.click(screen.getByText('記錄攀爬'))
+  fireEvent.click(screen.getByText('送出紀錄'))
+  await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))
+  expect(apiClient.post).toHaveBeenCalledTimes(1)
+  expect(get).toHaveBeenCalledTimes(3)
+  expect(mockRejected).not.toHaveBeenCalled()
+  expect(mockToast).toHaveBeenCalledTimes(1)
+  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: '記錄成功' }))
+})
+
+it('個人頁新增結果未明時重查本人的紀錄與統計，不誤報新增失敗', async () => {
+  jest
+    .mocked(apiClient.post)
+    .mockRejectedValueOnce({ isAxiosError: true, response: { status: 503 } })
+  mount()
+  await actions()
+  fireEvent.click(screen.getByRole('button', { name: '新增紀錄' }))
+  fireEvent.click(screen.getByText('送出紀錄'))
+  await waitFor(() => expect(mockRejected).toHaveBeenCalledTimes(1))
+  expect(apiClient.post).toHaveBeenCalledTimes(1)
+  expect(get).toHaveBeenCalledTimes(4)
+  expect(mockToast).not.toHaveBeenCalled()
+  expect(screen.getByText('送出紀錄')).toBeInTheDocument()
+})
+it('推薦計次無法寫入也不會把已儲存的紀錄當成失敗', async () => {
+  const storage = jest.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+    throw new Error('無可用空間')
+  })
+  try {
+    jest.mocked(apiClient.post).mockResolvedValueOnce({ data: { data: { id: 'new' } } })
+    mount()
+    await actions()
+    fireEvent.click(screen.getByRole('button', { name: '新增紀錄' }))
+    fireEvent.click(screen.getByText('送出紀錄'))
+    await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))
+    expect(storage).toHaveBeenCalled()
+    expect(mockRejected).not.toHaveBeenCalled()
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: '新增成功' }))
+    expect(screen.queryByText('送出紀錄')).not.toBeInTheDocument()
+  } finally {
+    storage.mockRestore()
+  }
+})
+
+it.each([
+  '先前快照',
+  '已含新紀錄',
+  '載入失敗',
+])('晚到的公開列表保留剛新增的紀錄且不重複（%s）', async (mode) => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  get.mockImplementation(async (path) => {
+    if (path.endsWith('/summary')) return { data: { data: null } }
+    await gate
+    if (mode === '載入失敗') throw new Error('列表暫時無法使用')
+    return {
+      data: { data: mode === '已含新紀錄' ? [{ id: 'new' }, { id: 'old' }] : [{ id: 'old' }] },
+    }
+  })
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <RouteAscentsSection routeId="r" routeName="route" />
+    </QueryClientProvider>
+  )
+  jest
+    .mocked(apiClient.post)
+    .mockResolvedValueOnce({ data: { data: { id: 'new', is_public: true } } })
+  fireEvent.click(screen.getByText('記錄攀爬'))
+  fireEvent.click(screen.getByText('送出紀錄'))
+  await waitFor(() => expect(mockSaved).toHaveBeenCalledTimes(1))
+  await act(async () => {
+    finish()
+    await gate
+  })
+  expect(screen.getAllByText('public-new')).toHaveLength(1)
+  if (mode !== '載入失敗') expect(screen.getByText('public-old')).toBeInTheDocument()
+})
+
+it('同內容刻意新增兩次會產生不同的操作識別碼，保留原始欄位', async () => {
+  const post = jest.mocked(apiClient.post)
+  post.mockResolvedValue({ data: { success: true, data: { id: 'saved' } } })
+  const { result } = renderHook(() => useAscents('alice'))
+  const body = Object.freeze({
+    route_id: 'r',
+    ascent_type: 'redpoint',
+    ascent_date: '2026-01-01',
+  } as const)
+  await act(async () => {
+    await result.current.createAscent(body)
+    await result.current.createAscent(body)
+  })
+  expect(post).toHaveBeenCalledTimes(2)
+  const ids = post.mock.calls.map(([, data]) => (data as { operation_id: string }).operation_id)
+  expect(ids).toEqual([expect.any(String), expect.any(String)])
+  expect(ids[0]).not.toEqual(ids[1])
+  expect(body).not.toHaveProperty('operation_id')
 })

@@ -1,5 +1,6 @@
 'use client'
 
+import { isAscentSaveUncertain } from '@nobodyclimb/api-client'
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
@@ -34,7 +35,7 @@ import {
 } from '@/components/ui/select'
 import { ToastAction } from '@/components/ui/toast'
 import { useToast } from '@/components/ui/use-toast'
-import { useAscents } from '@/lib/hooks/useAscents'
+import { invalidateMyAscents, useAscents } from '@/lib/hooks/useAscents'
 import {
   ASCENT_TYPE_DISPLAY,
   AscentFormData,
@@ -49,6 +50,19 @@ const currentOwner = (state: AuthStore) =>
 
 const ITEMS_PER_PAGE = 10
 
+// 紀錄已存好，瀏覽器拒絕儲存計數時只略過推薦。
+function shouldSuggestRoutes(userId: string) {
+  try {
+    const key = `daily_recommendation_count:${userId}`
+    const count = Number.parseInt(sessionStorage.getItem(key) ?? '0', 10)
+    if (!Number.isFinite(count) || count < 0 || count >= 3) return false
+    sessionStorage.setItem(key, String(count + 1))
+    return true
+  } catch {
+    return false
+  }
+}
+
 export default function AscentsPage() {
   const userId = useAuthStore(currentOwner)
   return userId ? <UserAscents key={userId} userId={userId} /> : null
@@ -61,10 +75,7 @@ function UserAscents({ userId }: { userId: string }) {
   const { toast } = useToast()
   const { getMyAscents, getMyStats, createAscent, updateAscent, deleteAscent } = useAscents(userId)
   const isOwner = () => currentOwner(useAuthStore.getState()) === userId
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['my-ascents', userId] })
-    queryClient.invalidateQueries({ queryKey: ['my-ascents-stats', userId] })
-  }
+  const invalidate = () => invalidateMyAscents(queryClient, userId)
   // 離線操作不排隊，以免重連時在不同帳號送出。
   const writeOptions = {
     networkMode: 'always' as const,
@@ -121,13 +132,7 @@ function UserAscents({ userId }: { userId: string }) {
       invalidate()
       setIsCreateDialogOpen(false)
 
-      // 完攀後推薦引導：以 sessionStorage 計數（每日上限 3 次）
-      const count = parseInt(
-        sessionStorage.getItem(`daily_recommendation_count:${userId}`) ?? '0',
-        10
-      )
-      if (count < 3) {
-        sessionStorage.setItem(`daily_recommendation_count:${userId}`, String(count + 1))
+      if (shouldSuggestRoutes(userId)) {
         toast({
           title: t('toastCreateSuccess'),
           description: t('toastAscentAiRecommendDesc'),
@@ -147,8 +152,12 @@ function UserAscents({ userId }: { userId: string }) {
         })
       }
     },
-    onError: () => {
+    onError: (error) => {
       if (!isOwner()) return
+      if (isAscentSaveUncertain(error)) {
+        invalidate()
+        return
+      }
       toast({
         title: t('toastCreateFailed'),
         description: t('toastAscentCreateFailedDesc'),

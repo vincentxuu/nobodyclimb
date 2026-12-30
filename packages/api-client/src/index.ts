@@ -19,6 +19,7 @@
  */
 
 // 核心
+export { isAscentSaveUncertain } from './core/ascent'
 export { createApiClient } from './core/client'
 export { matchesGoalDraftOutcome } from './core/goal-draft-outcome'
 export type {
