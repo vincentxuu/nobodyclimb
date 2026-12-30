@@ -15,14 +15,14 @@ import { Text } from '@/components/ui'
 
 // 人格類型對應 Lottie 動畫
 const LOTTIE_MAP: Record<string, any> = {
-  PGB: require('@/../../assets/quiz/lottie/crusher.json'),
-  PGS: require('@/../../assets/quiz/lottie/forger.json'),
-  PFB: require('@/../../assets/quiz/lottie/wildfire.json'),
-  PFS: require('@/../../assets/quiz/lottie/anchor.json'),
-  TGB: require('@/../../assets/quiz/lottie/sniper.json'),
-  TGS: require('@/../../assets/quiz/lottie/cipher.json'),
-  TFB: require('@/../../assets/quiz/lottie/wanderer.json'),
-  TFS: require('@/../../assets/quiz/lottie/zen.json'),
+  PGB: require('../../../assets/quiz/lottie/crusher.json'),
+  PGS: require('../../../assets/quiz/lottie/forger.json'),
+  PFB: require('../../../assets/quiz/lottie/wildfire.json'),
+  PFS: require('../../../assets/quiz/lottie/anchor.json'),
+  TGB: require('../../../assets/quiz/lottie/sniper.json'),
+  TGS: require('../../../assets/quiz/lottie/cipher.json'),
+  TFB: require('../../../assets/quiz/lottie/wanderer.json'),
+  TFS: require('../../../assets/quiz/lottie/zen.json'),
 }
 
 interface QuizResultHeroProps {
