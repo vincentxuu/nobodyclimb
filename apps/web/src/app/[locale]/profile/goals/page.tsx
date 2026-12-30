@@ -29,7 +29,7 @@ function isGoalType(value: string): value is GoalType {
 }
 
 const GOAL_TYPE_COLORS: Record<string, string> = {
-  grade: 'bg-orange-100 text-orange-700',
+  grade: 'bg-orange-100 text-orange-800',
   route: 'bg-blue-100 text-blue-700',
   volume: 'bg-purple-100 text-purple-700',
   custom: 'bg-gray-100 text-gray-700',
@@ -175,7 +175,7 @@ function OwnerGoals({ owner, onDenied }: { owner: string; onDenied: () => void }
   return (
     <ProfilePageLayout>
       <div className="mx-auto max-w-2xl px-4 py-6">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <ProfilePageTitle title={t('pageTitle')} subtitle={t('pageSubtitle')} isAI />
           {!showForm && (
             <Button size="sm" onClick={() => setShowForm(true)} className="flex items-center gap-1">
@@ -260,10 +260,10 @@ function OwnerGoals({ owner, onDenied }: { owner: string; onDenied: () => void }
             <LoadingSpinner />
           </div>
         ) : activeGoals.length === 0 && achievedGoals.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-gray-200 py-12 text-center">
-            <Flag className="mx-auto mb-3 h-8 w-8 text-gray-300" />
-            <p className="text-sm text-gray-400">{t('emptyTitle')}</p>
-            <p className="mx-auto mt-2 max-w-xs text-xs text-gray-300">{t('emptyHint')}</p>
+          <div className="rounded-lg border border-dashed border-gray-200 px-4 py-12 text-center">
+            <Flag className="mx-auto mb-3 h-8 w-8 text-text-subtle" />
+            <p className="text-sm font-medium text-text-main">{t('emptyTitle')}</p>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-text-subtle">{t('emptyHint')}</p>
           </div>
         ) : (
           <>
@@ -359,32 +359,36 @@ function GoalCard({
 
   return (
     <li
-      className={`flex items-start justify-between gap-3 rounded-lg border px-4 py-3 shadow-xs ${
+      className={`flex items-start justify-between gap-3 rounded-lg border px-4 py-3 shadow-xs [overflow-wrap:anywhere] ${
         isAchieved ? 'border-amber-100 bg-amber-50/50' : 'border-gray-100 bg-white'
       }`}
     >
-      <div className="flex flex-1 flex-col gap-1">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-gray-800">{goal.title}</span>
           <Badge
-            className={`px-1.5 py-0 text-[10px] font-medium ${GOAL_TYPE_COLORS[goal.goal_type] ?? ''}`}
+            variant="outline"
+            className={`border-transparent px-1.5 py-0 text-xs font-medium ${GOAL_TYPE_COLORS[goal.goal_type] ?? ''}`}
           >
             {isGoalType(goal.goal_type) ? t(`types.${goal.goal_type}.label`) : goal.goal_type}
           </Badge>
           {isAchieved && (
-            <Badge className="bg-amber-100 px-1.5 py-0 text-[10px] font-medium text-amber-700">
+            <Badge
+              variant="outline"
+              className="border-transparent bg-amber-100 px-1.5 py-0 text-xs font-medium text-amber-800"
+            >
               {t('achievedBadge')}
             </Badge>
           )}
         </div>
-        <div className="flex items-center gap-3 text-xs text-gray-500">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-subtle">
           <span>
             {t('targetValue', { target: goal.target })}
             {goal.current_value && ` / ${t('currentValue', { value: goal.current_value })}`}
           </span>
           {goal.target_date && <span>{t('deadline', { date: goal.target_date })}</span>}
         </div>
-        <p className="text-[11px] text-gray-400">
+        <p className="text-xs text-text-subtle">
           {isAchieved && goal.achieved_at
             ? t('achievedAgo', {
                 time: formatDistanceToNow(new Date(goal.achieved_at), {
@@ -405,7 +409,7 @@ function GoalCard({
           <Button
             variant="ghost"
             size="icon"
-            className="h-7 w-7 text-gray-400 hover:text-emerald-600"
+            className="size-11 text-text-subtle hover:text-emerald-700 md:size-8"
             onClick={onAchieve}
             title={t('markAchieved')}
           >
@@ -415,7 +419,7 @@ function GoalCard({
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-gray-400 hover:text-red-500"
+          className="size-11 text-text-subtle hover:text-red-700 md:size-8"
           onClick={onDelete}
           title={t('delete')}
         >

@@ -359,6 +359,45 @@ const privateGoal = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+it('長名稱與目標值可在卡內換行，保留全文和操作', async () => {
+  const title = 'LongDongClimbingProject'.repeat(3)
+  const target = 'Redpoint'.repeat(6)
+  get.mockImplementation(async (url) =>
+    response(url === '/goals' ? [{ ...privateGoal, title, target }] : [])
+  )
+  setup()
+  const goal = await screen.findByRole('listitem')
+  expect(goal).toHaveTextContent(title)
+  expect(goal).toHaveTextContent(target)
+  expect(goal).toHaveClass('[overflow-wrap:anywhere]')
+  expect(screen.getByText('自訂目標')).not.toHaveClass('hover:bg-primary/80')
+  expect(screen.getByRole('button', { name: '標記達成' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '刪除' })).toBeEnabled()
+})
+
+it('已達成的長目標保留類型與達成標記，不套用按鈕的懸停底色', async () => {
+  const achieved = {
+    ...privateGoal,
+    title: 'LongDongClimbingProject'.repeat(3),
+    status: 'achieved',
+    achieved_at: privateGoal.updated_at,
+  }
+  get.mockImplementation(async (url) => response(url === '/goals' ? [achieved] : []))
+  setup()
+  await click('已達成（1）')
+  expect(screen.getByRole('listitem')).toHaveTextContent(achieved.title)
+  expect(screen.getByText('已達成')).not.toHaveClass('hover:bg-primary/80')
+  expect(screen.queryByRole('button', { name: '標記達成' })).toBeNull()
+  expect(screen.getByRole('button', { name: '刪除' })).toBeEnabled()
+})
+
+it('沒有正式目標時，標題與設定提示使用可讀的文字色', async () => {
+  rows = []
+  setup()
+  expect(await screen.findByText('還沒設定目標')).toHaveClass('text-text-main')
+  expect(screen.getByText(/試試告訴 AI 助理/)).toHaveClass('text-text-subtle')
+})
+
 async function revalidateList(path: string, status: number) {
   let fail = false
   get.mockImplementation(async (url) => {
