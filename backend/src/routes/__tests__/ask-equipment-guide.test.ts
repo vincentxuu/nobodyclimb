@@ -69,9 +69,13 @@ describe.each(['agent', 'pipeline', 'graph'])('%s 入門問題', (mode) => {
             .filter((line) => line.startsWith('data:'))
             .map((line) => JSON.parse(line.slice(5)))
         : []
-      const response = stream
-        ? events.find((event) => event.type === 'done')
-        : (await res.json()).data
+      const response = stream ? events.at(-1) : (await res.json()).data
+      if (stream) {
+        expect(response.type).toBe('done')
+        expect(events.filter((event) => event.type === 'done')).toHaveLength(1)
+        const tokens = events.filter((event) => event.type === 'token')
+        if (tokens.length) expect(tokens.map((event) => event.token).join('')).toBe(response.answer)
+      }
       await Promise.all(tasks)
       expect(
         events.filter((event) => ['error', 'safety', 'draft', 'preview'].includes(event.type))
