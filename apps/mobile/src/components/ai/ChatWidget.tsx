@@ -7,6 +7,7 @@ import {
   Bot,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   ExternalLink,
   History,
   Loader2,
@@ -209,32 +210,75 @@ function toChatMessage(message: SavedChatMessage): ChatMessage {
   }
 }
 
-function SourceList({ sources }: { sources: AISource[] }) {
+type SourceLink = { path: `/crag/${string}` } | { external: string }
+
+function sourceLink(url?: string): SourceLink | null {
+  if (typeof url !== 'string') return null
+  // 來源 id 有時是索引文件 ID。只從站內岩場與路線網址取得 App 路由參數。
+  const match = url.match(/^\/crag\/([\w-]+)(?:\/route\/([\w-]+(?:\.\d+)?))?$/)
+  if (match) {
+    const [, id, routeId] = match
+    return { path: routeId ? `/crag/${id}/route/${routeId}` : `/crag/${id}` }
+  }
+  if (!/^https?:\/\/[^/\\\s]/i.test(url)) return null
+  try {
+    return new URL(url).hostname ? { external: url } : null
+  } catch {
+    return null
+  }
+}
+
+const COLLAPSED_SOURCES = 3
+
+function SourceList({
+  sources,
+  onOpen,
+}: {
+  sources: AISource[]
+  onOpen: (link: SourceLink) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
   if (sources.length === 0) return null
+  const visible = expanded ? sources : sources.slice(0, COLLAPSED_SOURCES)
 
   return (
     <View style={styles.sources}>
       <Text variant="small" color="textMuted">
         參考資料
       </Text>
-      {sources.slice(0, 3).map((source) => (
-        <Pressable
-          key={source.id}
-          style={styles.sourceCard}
-          disabled={!source.url}
-          onPress={() => source.url && Linking.openURL(source.url).catch(() => {})}
+      {visible.map((source) => {
+        const link = sourceLink(source.url)
+        const Icon = link && 'path' in link ? ChevronRight : ExternalLink
+        return (
+          <Pressable
+            key={`${source.type}:${source.id}`}
+            style={styles.sourceCard}
+            accessibilityRole={link ? 'link' : undefined}
+            disabled={!link}
+            onPress={link ? () => onOpen(link) : undefined}
+          >
+            <View style={styles.sourceText}>
+              <Text variant="small" fontWeight="600" numberOfLines={1}>
+                {source.title}
+              </Text>
+              <Text variant="caption" color="textMuted" numberOfLines={2}>
+                {source.excerpt}
+              </Text>
+            </View>
+            {link && <Icon size={14} color={SEMANTIC_COLORS.textMuted} />}
+          </Pressable>
+        )
+      })}
+      {sources.length > COLLAPSED_SOURCES && (
+        <Button
+          variant="ghost"
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((current) => !current)}
         >
-          <View style={styles.sourceText}>
-            <Text variant="small" fontWeight="600" numberOfLines={1}>
-              {source.title}
-            </Text>
-            <Text variant="caption" color="textMuted" numberOfLines={2}>
-              {source.excerpt}
-            </Text>
-          </View>
-          {source.url && <ExternalLink size={14} color={SEMANTIC_COLORS.textMuted} />}
-        </Pressable>
-      ))}
+          {expanded ? '收合來源' : `顯示全部 ${sources.length} 筆來源`}
+        </Button>
+      )}
     </View>
   )
 }
@@ -248,6 +292,7 @@ const MessageBubble = memo(function MessageBubble({
   isPending,
   onRegenerate,
   onDraftChange,
+  onOpenSource,
 }: {
   message: ChatMessage
   ownsSession: () => boolean
@@ -255,6 +300,7 @@ const MessageBubble = memo(function MessageBubble({
   isPending: boolean
   onRegenerate?: () => void
   onDraftChange: (messageId: string, id: string, state: GoalDraftState) => void
+  onOpenSource: (link: SourceLink) => void
 }) {
   const isUser = message.role === 'user'
   if (message.safety) return <SafetyCard notice={message.safety} />
@@ -298,7 +344,7 @@ const MessageBubble = memo(function MessageBubble({
               : (message.notice ?? '生成中斷，內容可能不完整')}
           </Text>
         )}
-        {!isUser && <SourceList sources={message.sources ?? []} />}
+        {!isUser && <SourceList sources={message.sources ?? []} onOpen={onOpenSource} />}
         {!isUser && canRegenerate && (
           <Pressable
             style={[styles.regenerateButton, isPending && styles.disabledButton]}
@@ -852,16 +898,29 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
     [ownsSession, replaceConversation, handleDenied, userId]
   )
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     historyRequestRef.current += 1
     setShowHistory(false)
-  }
+  }, [])
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     handleBack()
     setIsOpen(false)
     setShowConfirmClear(false)
-  }
+  }, [handleBack])
+
+  const handleOpenSource = useCallback(
+    (link: SourceLink) => {
+      if (!ownsSession()) return
+      if ('external' in link) {
+        void Linking.openURL(link.external).catch(() => {})
+        return
+      }
+      handleClose()
+      router.push(link.path)
+    },
+    [handleClose, ownsSession, router]
+  )
 
   const handleLogin = () => {
     setIsOpen(false)
@@ -1037,6 +1096,7 @@ function AccountChatWidget({ userId, onDenied }: { userId?: string; onDenied: ()
                           ownsSession={ownsSession}
                           message={message}
                           onDraftChange={onDraftChange}
+                          onOpenSource={handleOpenSource}
                           canRegenerate={canRegenerate}
                           isPending={canRegenerate && isBusy}
                           onRegenerate={canRegenerate ? handleRegenerate : undefined}
