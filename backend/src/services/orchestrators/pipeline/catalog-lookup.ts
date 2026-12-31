@@ -73,8 +73,36 @@ function unknownLocation(query: string, names: string[]): Match | undefined {
   }
 }
 
-function renderRoute(row: Row, source: AISource, query: string, detail: boolean) {
+// 清單只摘錄原始警示句。避免把不同路線的操作描述與級數合讀成步驟。
+// 裝備或岩質提醒不代表整條路線封閉，封閉狀態仍由 detectRouteClosure 判斷。
+const ROUTE_CAUTION =
+  /⚠|注意|小心|留意|警告|危險|風險|謹慎|審慎|請勿|不要|不建議|禁止|落石|鬆動|鬆脫|崩落|崩岩|斷裂|不穩|易碎|岩質|岩盔|頭盔|老舊|生鏽|無\s*anchor|warning|caution|danger|risk/i
+
+function listExcerpt(row: Row, label: string) {
+  const notes = row.description
+    ?.split(/(?<=[。！？])|\n/u)
+    .filter((sentence) => ROUTE_CAUTION.test(sentence.normalize('NFKC')))
+    .join(' ')
+    .trim()
+  return [label, notes, row.crag_name, row.area_name, row.grade].filter(Boolean).join(' · ')
+}
+
+function renderRoute(row: Row, query: string, detail: boolean) {
   const location = row.crag_name + (row.area_name ?? '')
+  const closure = detectRouteClosure(row.description, row.tips)
+  const label = closure ? ROUTE_CLOSURE_LABELS[closure] : ''
+  const source: AISource = {
+    type: 'route',
+    id: row.id,
+    title: row.name,
+    url: `/crag/${row.crag_id}/route/${row.id}`,
+    score: 1,
+    excerpt: detail && row.description ? row.description : listExcerpt(row, label),
+    latestVideoUrl:
+      row.youtube_id && /^[\w-]+$/.test(row.youtube_id)
+        ? 'https://youtube.com/watch?v=' + row.youtube_id
+        : undefined,
+  }
   const fields = [
     row.grade,
     row.route_type && routeTypeLabel(row.route_type),
@@ -85,14 +113,14 @@ function renderRoute(row: Row, source: AISource, query: string, detail: boolean)
     : /影片|視頻|video/i.test(query)
       ? '，目前查無影片'
       : ''
-  const closure = detectRouteClosure(row.description, row.tips)
-  const warning = closure ? `，${ROUTE_CLOSURE_LABELS[closure]}` : ''
+  const warning = label ? `，${label}` : ''
   const info =
     detail && /難關|難點|crux/i.test(query)
       ? ([row.description, row.tips].find((s) => s && /難關|難點|crux/i.test(s)) ??
         '目前資料未記載難關位置。')
       : ''
-  return `- ${location} [${row.name}](${source.url})${fields.length ? '（' + fields.join('，') + '）' : ''}${video}${warning}。${info}`
+  const line = `- ${location} [${row.name}](${source.url})${fields.length ? '（' + fields.join('，') + '）' : ''}${video}${warning}。${info}`
+  return { source, line }
 }
 
 // 先按完整名稱與場地交集查詢。避免同名路線互相覆蓋，亦避免向量召回其他岩區。
@@ -161,22 +189,10 @@ async function routeList(
   if (selected.length === 1) params.crag_id = selected[0].id
   if (area) params.area_name = area.name
   if (name) params.route_name = name
-  const sources = rows.map(
-    (r): AISource => ({
-      type: 'route',
-      id: r.id,
-      title: r.name,
-      url: `/crag/${r.crag_id}/route/${r.id}`,
-      score: 1,
-      excerpt: r.description || [r.crag_name, r.area_name, r.grade].filter(Boolean).join(' · '),
-      latestVideoUrl:
-        r.youtube_id && /^[\w-]+$/.test(r.youtube_id)
-          ? 'https://youtube.com/watch?v=' + r.youtube_id
-          : undefined,
-    })
-  )
+  const rendered = rows.map((row) => renderRoute(row, query, !!name))
+  const sources = rendered.map((route) => route.source)
   const total = rows[0]?.total ?? 0
-  const lines = rows.map((row, i) => renderRoute(row, sources[i], query, !!name))
+  const lines = rendered.map((route) => route.line)
   if (!total)
     lines.push('目前沒有找到符合名稱與地點的路線，無法確認詳細資訊。請確認岩場或路線名稱。')
   else if (!name || total > rows.length)

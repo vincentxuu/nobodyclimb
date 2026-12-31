@@ -1,5 +1,6 @@
 import { goalPreviewCardSchema } from '@nobodyclimb/schemas'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { Linking } from 'react-native'
 import { AIChatError } from '@/lib/ai/errors'
 import { ChatWidget } from '../ChatWidget'
 
@@ -13,7 +14,8 @@ const mockRun = jest.fn()
 const mockDelete = jest.fn()
 const mockPost = jest.fn()
 const mockGet = jest.fn()
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }))
+const mockRouter = { push: jest.fn() }
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 jest.mock('@/store/authStore', () => ({
   useAuthStore: Object.assign(
     (
@@ -431,6 +433,117 @@ const oldMessages = {
     ],
   },
 }
+
+describe('聊天來源', () => {
+  const route = {
+    id: 'index-doc-4',
+    type: 'route',
+    title: '毛毛蟲',
+    excerpt: '龍洞 · 鐘塔 · 5.7',
+    url: '/crag/longdong/route/LD-CLOCKTOWER-468',
+    score: 1,
+  }
+  const video = { ...route, id: 'clip', type: 'video', title: '影片', url: 'https://example.org/v' }
+
+  beforeEach(() => {
+    mockRouter.push.mockClear()
+    jest.spyOn(Linking, 'openURL').mockClear().mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  async function askWithSources(sources: unknown[]) {
+    mockPost.mockResolvedValue({ data: { data: { id: 'current' } } })
+    mockRun
+      .mockResolvedValueOnce({ status: 'done', result: { ...normalAnswer.result, sources } })
+      .mockResolvedValue(normalAnswer)
+    render(<ChatWidget />)
+    await pressButton('開啟攀岩助手')
+    await askQuestion('岩區有哪些路線？')
+  }
+
+  it('可展開第四筆，依網址開啟路線並關閉浮層，回來沿用原對話', async () => {
+    const first = [1, 2, 3].map((i) => ({ ...video, id: String(i), title: `影片${i}` }))
+    await askWithSources([...first, route])
+    expect(screen.getByText('影片3')).toBeTruthy()
+    expect(screen.queryByText(route.title)).toBeNull()
+    fireEvent.press(screen.getByText('顯示全部 4 筆來源'))
+    expect(screen.getByText(route.title)).toBeTruthy()
+    fireEvent.press(screen.getByText('收合來源'))
+    expect(screen.queryByText(route.title)).toBeNull()
+    fireEvent.press(screen.getByText('顯示全部 4 筆來源'))
+    fireEvent.press(screen.getByText(route.title))
+    expect(mockRouter.push).toHaveBeenCalledTimes(1)
+    expect(mockRouter.push).toHaveBeenCalledWith(route.url)
+    expect(Linking.openURL).not.toHaveBeenCalled()
+    expect(screen.queryByPlaceholderText('輸入問題...')).toBeNull()
+    await pressButton('開啟攀岩助手')
+    expect(screen.getByText('先前回答')).toBeTruthy()
+    await askQuestion('繼續')
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(mockRun.mock.calls[1][0].session_id).toBe('current')
+  })
+
+  it('帶小數點的路線編號在導覽時保留原值', async () => {
+    const url = '/crag/longdong/route/LD-BACK-DOOR-100.1'
+    await askWithSources([{ ...route, url }])
+    fireEvent.press(screen.getByText(route.title))
+    expect(mockRouter.push).toHaveBeenCalledWith(url)
+    expect(Linking.openURL).not.toHaveBeenCalled()
+  })
+
+  it('歷史訊息的岩場來源走站內導覽', async () => {
+    const crag = { ...route, type: 'crag', title: '岩場資料', url: '/crag/longdong' }
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === '/ai/sessions') return oldSessions
+      if (url.endsWith('/messages'))
+        return { data: { data: [{ ...oldMessages.data.data[1], sources: [crag] }] } }
+      return { data: { data: null } }
+    })
+    render(<ChatWidget />)
+    await pressButton('開啟攀岩助手')
+    fireEvent.press(screen.getByText(crag.title))
+    expect(mockRouter.push).toHaveBeenCalledWith(crag.url)
+    expect(Linking.openURL).not.toHaveBeenCalled()
+    expect(screen.queryByPlaceholderText('輸入問題...')).toBeNull()
+  })
+
+  it.each(['https', 'http'])('外部影片使用系統開啟並保留浮層 · %s', async (protocol) => {
+    const url = `${protocol}://example.org/v`
+    await askWithSources([{ ...video, url }])
+    fireEvent.press(screen.getByText(video.title))
+    expect(Linking.openURL).toHaveBeenCalledTimes(1)
+    expect(Linking.openURL).toHaveBeenCalledWith(url)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('輸入問題...')).toBeTruthy()
+  })
+
+  it('切換帳號尚未重繪時舊來源不會導頁或開啟外連', async () => {
+    await askWithSources([route, video])
+    mockOwner = 'bob'
+    fireEvent.press(screen.getByText(route.title))
+    fireEvent.press(screen.getByText(video.title))
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(Linking.openURL).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    undefined,
+    '/crag/longdong/route/',
+    '/crag/longdong/route/LD-BACK-DOOR-100.',
+    '/crag/longdong/route/LD-BACK-DOOR-100..1',
+    '/profile',
+    'unknown:link',
+    'https://',
+  ])('無連結或不支援的來源只顯示文字 · %s', async (url) => {
+    await askWithSources([{ ...route, url }])
+    fireEvent.press(screen.getByText(route.title))
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(Linking.openURL).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('輸入問題...')).toBeTruthy()
+  })
+})
 
 it.each(['已載入', '延遲回應'])('新增對話不會帶入上次的問答或 session · %s', async (mode) => {
   const history = delayedResponse(oldMessages)

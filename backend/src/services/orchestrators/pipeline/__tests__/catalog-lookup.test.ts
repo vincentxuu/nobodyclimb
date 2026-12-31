@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { scoreGoldenAnswer } from '../../../../../scripts/lib/golden-answer'
 import golden from '../../../../../tests/golden-test-set.json'
+import { safetyOutput, safetyOutputText } from '../../../agent/safety'
 import { injectRouteLinks } from '../../../core/documents'
 import { enrichRouteSources } from '../../../core/route-details'
 import { answerFromCatalog } from '../catalog-lookup'
@@ -33,6 +34,7 @@ it.each([
   const enriched = await enrichRouteSources(ctx.env.DB, sources)
   const text = injectRouteLinks(answer, enriched, { existingLinksOnly: true })
   expect(scoreGoldenAnswer(tc, text, trace.tool, enriched, trace.params).reasons, text).toEqual([])
+  expect(safetyOutput(tc.query, safetyOutputText(text, enriched), false)).toBeNull()
   if (tc.expect_unknown) expect(sources).toEqual([])
   if (id === 'GT-101') {
     expect(text.match(/觀看影片/g)).toHaveLength(1)
@@ -40,6 +42,80 @@ it.each([
     expect(text).toMatch(/關子嶺集合場.*觀看影片/)
   }
 })
+
+it.each([
+  ['龍洞', '鐘塔', 'longdong'],
+  ['壽山', '大峽谷', 'shoushan'],
+])('%s%s 清單在儲存前與補齊來源後都能通過輸出檢查', async (crag, area, cragId) => {
+  const query = `${crag}${area}有哪些路線？`
+  const ctx = create(query)
+  await toolSelectionStep.execute(ctx)
+  const { answer, sources } = ctx.earlyReturn!
+  expect(sources).toHaveLength(10)
+  expect(new Set(sources.map((s) => s.id)).size).toBe(10)
+  const enriched = await enrichRouteSources(ctx.env.DB, sources)
+  const linked = injectRouteLinks(answer, enriched, { existingLinksOnly: true })
+  for (const adult of [true, false]) {
+    expect(safetyOutput(query, safetyOutputText(answer, sources), adult)).toBeNull()
+    expect(safetyOutput(query, safetyOutputText(linked, enriched), adult)).toBeNull()
+  }
+  for (const source of enriched) {
+    expect(source.id).toBeTruthy()
+    expect(source.url).toBe(`/crag/${cragId}/route/${source.id}`)
+    expect(linked).toContain(`](${source.url})`)
+    expect(source.route_details).toMatchObject({ crag_name: crag, area_name: area })
+    expect(source.excerpt).toContain(`${crag} · ${area} · ${source.route_details!.grade}`)
+  }
+})
+
+it('清單將來源中的岩質與裝備提醒放在摘要前方，不推定整條路線封閉', async () => {
+  const ctx = create('龍洞大禮堂有哪些路線？')
+  await toolSelectionStep.execute(ctx)
+  const { answer, sources } = ctx.earlyReturn!
+  const excerpt = (id: string) => sources.find((s) => s.id === id)?.excerpt.normalize('NFKC')
+  expect(excerpt('LD-GRAND-AUDITORIUM-303')).toMatch(/^岩質極差.*鬆動岩塊/)
+  expect(excerpt('LD-GRAND-AUDITORIUM-303')).toContain('強烈建議配戴岩盔')
+  expect(excerpt('LD-GRAND-AUDITORIUM-304')).toMatch(/^少數區塊岩質不穩/)
+  expect(excerpt('LD-GRAND-AUDITORIUM-305')).toMatch(/^少數區塊岩質不穩/)
+  expect(excerpt('LD-GRAND-AUDITORIUM-307')).toMatch(/^路線上有老舊Bolt.*請勿使用/)
+  const line = answer.split('\n').find((item) => item.includes('垃圾斜板'))
+  expect(line).toBeDefined()
+  expect(line).not.toContain('封閉')
+  expect(line).not.toContain('不建議攀登')
+})
+
+it('保留不同岩場原始資料的崩岩提醒', async () => {
+  const ctx = create('關子嶺終極岩有哪些路線？')
+  await toolSelectionStep.execute(ctx)
+  const route = ctx.earlyReturn!.sources.find((s) => s.id === 'GZ-ULTIMATE-008')
+  expect(route?.excerpt).toMatch(/^岩質不佳.*崩岩/)
+})
+
+it('鐘塔的清單保留各條路線自己的岩質提醒', async () => {
+  const ctx = create('龍洞鐘塔的路線有哪些？')
+  await toolSelectionStep.execute(ctx)
+  const { sources } = ctx.earlyReturn!
+  expect(sources.find((s) => s.title === '翻牆')?.excerpt).toMatch(/^岩質不穩/)
+  expect(sources.find((s) => s.title === '快速道路')?.excerpt).toMatch(/^岩質很差/)
+})
+
+it('岩區清單的回答與來源摘要都保留不建議攀登的警示', async () => {
+  const ctx = create('墾丁愛與和平有哪些路線？')
+  await toolSelectionStep.execute(ctx)
+  const { answer, sources } = ctx.earlyReturn!
+  expect(answer).toContain('資料註明不建議攀登')
+  expect(sources.find((s) => s.id === 'KT-LPH-005')?.excerpt).toContain('資料註明不建議攀登')
+})
+
+it('指名路線時保留原本的路線描述及封閉警示', async () => {
+  const ctx = create('龍洞後門的「牛仔外角」多難？')
+  await toolSelectionStep.execute(ctx)
+  const { answer, sources } = ctx.earlyReturn!
+  expect(sources).toHaveLength(1)
+  expect(sources[0].excerpt).toContain('路線封閉')
+  expect(answer).toContain('已封閉，不可攀登')
+})
+
 it.each([
   '太魯閣的「天天天藍」路線在哪？',
   '龍洞未知區的「鳥巢」難度？',
